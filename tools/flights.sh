@@ -28,7 +28,7 @@ for a in "$@"; do
 done
 set -- ${args[@]+"${args[@]}"}
 build() {  # build <project folder> <binary>
-  g++ -std=c++17 -O1 -w -I "$1/tests/host" -I "$1/firmware/libraries/PodLink/src" -o "$2" "$1/tests/Flights.cpp"
+  "${CXX:-g++}" -std=c++17 -O1 -w -I "$1/tests/host" -I "$1/firmware/libraries/PodLink/src" -o "$2" "$1/tests/Flights.cpp"
 }
 fly() {  # fly <project folder> <binary> <out folder> [args]: from the project folder, as Flights expects
   local project="$1" binary="$2" out="$3"

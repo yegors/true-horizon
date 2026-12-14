@@ -138,7 +138,7 @@ expect no warning
 
 CI has no full terrain store. `tests/run.sh` flies the 56 flights the showcase's Seattle region holds, over that region (`web/data/terrain.bin`, 2 MB, as `web/refresh/region.py` cuts it; `web/Region.h` reads it for both): from every group, in about 30 s on four cores. Three of them are flown again one after another, and their timelines must be the pool's to the byte: a flight that read the real clock, or anything another flight left, would go otherwise alone than beside the others.
 
-**Continuous integration (CI).** The [manual workflow](../guides/testing.md#repository-checks) compares the Seattle flights with the previous commit on `main`. Extended checks fly repeatable random conditions. Repeat a day with `ENV=<day>`. For private recordings see [replay](blackbox.md#replay).
+**Continuous integration (CI).** The [GitHub Actions workflow](../guides/testing.md#repository-checks) compares the Seattle flights with the first parent of the tested commit. Extended checks fly repeatable random conditions. Repeat a day with `ENV=<day>`. For private recordings see [replay](blackbox.md#replay).
 
 Some of what the flights showed, each now checked by the flight that found it:
 

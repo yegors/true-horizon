@@ -34,7 +34,7 @@ The desktop checks build the panel's own code on your computer and run it agains
 | --- | --- |
 | `.\tests\run.ps1` | `bash tests/run.sh` |
 
-Each runner uses g++ or clang++ when one is installed, otherwise `python -m ziglang c++`. `run.sh` also takes a compiler from `$CXX`. Both end with `All desktop checks passed.` Builds go to `.build`, which Git ignores. Maintainers can run the [repository checks](testing.md#repository-checks) on demand.
+Each runner uses g++ or clang++ when one is installed, otherwise `python -m ziglang c++`. `run.sh` also takes a compiler from `$CXX`. Both end with `All desktop checks passed.` Builds go to `.build`, which Git ignores. The public [repository checks](testing.md#repository-checks) also run on owner pushes and pull requests from forks.
 
 On Windows, `.\tests\run.ps1 -Screens <folder>` also saves every screen `RenderScreens` draws as a PNG (needs Pillow).
 

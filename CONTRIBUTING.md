@@ -29,7 +29,7 @@ Open an issue before you start on any of these, so the work is not done twice or
 
 ## Before you open a pull request
 
-1. **Run the desktop checks.** `tests/run.ps1` on Windows or `tests/run.sh` elsewhere. They must end with `All desktop checks passed.` The [manual workflow](docs/guides/testing.md#repository-checks) also compiles both sketches.
+1. **Run the desktop checks.** `tests/run.ps1` on Windows or `tests/run.sh` elsewhere. They must end with `All desktop checks passed.` The [GitHub Actions workflow](docs/guides/testing.md#repository-checks) also compiles both sketches.
 2. **Compile both sketches** if you touched `firmware/`: `arduino-cli compile --profile panel firmware/panel` and `--profile pod firmware/pod`. Flash the pod and the panel together when the link changes.
 3. **Read the behaviour diff** if you touched anything the pilot sees or hears: Use the [Seattle comparison](docs/guides/testing.md#repository-checks) with the included data. Put what it found in the pull request. [Testing](docs/guides/testing.md)
 4. **Look at the screens you changed.** `tests/run.ps1 -Screens <folder>` writes every screen as a PNG. Include before and after pictures in the pull request.
