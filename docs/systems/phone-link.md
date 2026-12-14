@@ -290,6 +290,8 @@ The simulated panel serves packs as a panel does: the approach pack from its fil
 
 ## Gaps and ideas
 
+The [phone companion proposal](companion.md) covers an iOS client, a read-only display for third-party attitude sources such as Sentry if supported, and local camera and audio experiments. These requests leave the current Android link unchanged.
+
 **The link first ran on a panel on 2026-12-10**, with a phone paired and taking the stream beside the pod's link, for a few minutes on the bench. That first run found three faults, all fixed:
 
 - **The pairing code could not be read.** `QrCode.h` had a helper named `bit`, which `Arduino.h` defines as a macro, so on the panel every format module of the code was dark. `QrChecks` now runs with that macro defined, and the code captured from the panel's screen decodes with the app's reader.

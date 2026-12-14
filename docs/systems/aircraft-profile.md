@@ -100,6 +100,12 @@ The phone receives the 14 figures in their fixed layout and the profile's name: 
 - **No mass and balance.** The panel does not know the mass flown. The figures are the manual's at the mass each file says.
 - **The flaps.** The panel cannot tell whether the flaps are out, so VFE and the limit load with flaps out are shown but never alerted on.
 
+### Take-off performance
+
+**Post-flight experiment.** Compare speed and acceleration against distance from the actual start of the roll, including intersection departures. Align GPS, longitudinal acceleration and airspeed with runway geometry. Match runs by mass, configuration, density altitude, wind, slope and surface where known. A distance to 50 ft in the manual cannot supply an acceleration curve.
+
+Simulate a late start on the runway, reduced power, added rolling resistance and a biased airspeed reading. Compare with [engine sound and vibration](companion.md#engine-sound-and-vibration) and see which cases remain indistinguishable. Measure missed changes and false flags across comparable departures. [Airbus monitors acceleration](https://safetyfirst.airbus.com/takeoff-surveillance-monitoring-functions/?airbus-iframe=true&airbus-post=2108) on transport aircraft. Its thresholds do not transfer here. No take-off decision or live alert is proposed for this trial.
+
 ## Decisions
 
 None recorded yet. [How to add one](../design/decisions.md)

@@ -120,6 +120,7 @@ The tool cannot check:
 | BBX | [Blackbox](../systems/blackbox.md) | Not yet |
 | SIM | [Simulator](../systems/simulator.md) | Not yet |
 | PHN | [Phone link](../systems/phone-link.md) | Not yet |
+| CMP | [Phone companion](../systems/companion.md) | Not yet |
 | TFC | [Traffic](../systems/traffic.md) | Not yet |
 
 To number a system: mark its page, tag its tests, list what is not proven in [Requirements not yet proven](requirements-open.md), change its row here to "Numbered", and run `python tools/trace.py --write`.
@@ -160,7 +161,7 @@ Navigation: airspace, proven in part: ASP- 006, 015, 021, 028, 049, 034, 036, 04
 
 Navigation: airspace, no test: ASP- 001, 002, 007, 008, 024, 030, 039, 044, 045.
 
-Not yet numbered: Flight display (FLT), Terrain awareness (TER), Terrain requirements (TRQ), Navigation (NAV), Navigation: radio (RAD), Guidance (GDN), Guidance: approach data (APD), Guidance: the plate reader (PLT), Engine-out glide (GLD), Aircraft profile (ACP), Blackbox (BBX), Simulator (SIM), Phone link (PHN), Traffic (TFC).
+Not yet numbered: Flight display (FLT), Terrain awareness (TER), Terrain requirements (TRQ), Navigation (NAV), Navigation: radio (RAD), Guidance (GDN), Guidance: approach data (APD), Guidance: the plate reader (PLT), Engine-out glide (GLD), Aircraft profile (ACP), Blackbox (BBX), Simulator (SIM), Phone link (PHN), Phone companion (CMP), Traffic (TFC).
 <!-- trace:end -->
 
 ## Retired numbers

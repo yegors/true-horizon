@@ -307,6 +307,14 @@ Each run that was not as in the default air is a line of the table, with what ca
 
 These changes interact: tried together, items 1–4 and 7 failed 11 of the normal flights (`pass-4500`, the `sys-warn-*` flights, `cytz-circuit`). Make them one at a time, with a full `tools/flights.sh diff` after each. The trial is on branch `flight4/fuzz`, commits `0fe4b51` and `d7f3fe2`.
 
+## Gaps and ideas
+
+### Adaptive stress testing
+
+**Desktop experiment.** Use the [truth monitors](#truth-monitors) to steer the next simulated flight toward cases where the display is confidently wrong. Start with wind changes during a developing pitot blockage, GPS drift with a pressure error, and competing alerts as a glide margin shrinks. Keep variations within plausible bounds. Change timing as well as magnitude.
+
+Compare against [random conditions](#random-conditions) for the same number of runs. Count distinct reproducible failures, reduce each to the smallest synthetic scenario that still fails and check whether the fault lies in the simulated pilot, aircraft model or panel. Keep a regression test for each confirmed panel fault. Compare a proposed correction on and off with identical inputs. The fraction of failures found by a directed search cannot estimate their frequency in flight. [Research on flight management trajectory predictions](https://arxiv.org/abs/2011.02559) describes the method.
+
 ## Decisions
 
 The choices that shape this system, why, and the check that would catch a regression. [How to add one](../design/decisions.md).

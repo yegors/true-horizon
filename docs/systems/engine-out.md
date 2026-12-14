@@ -68,7 +68,13 @@ What it does not know:
 
 ## Gaps and ideas
 
-None is designed.
+### Glide coverage along a route
+
+**Preflight experiment.** At each point along a proposed route, what altitude would keep at least one runway approach within glide reach? Work backwards from each candidate approach over terrain. Compare the last reachable option along the direct route, a higher profile and a detour. Report the longest gap and total time without a modelled option. Mark missing terrain or runway data as unknown.
+
+Start on the desktop with a ridge, a pass and two runways facing different ways. Compare today's straight paths with paths around the ridge. Fly the proposed turns and final alignment in the simulator, accounting for height lost in turns, arrival margin, obstacles and uncertainty in [winds at different heights](traffic.md#wind-at-different-heights). Count cases where the model promises a runway the simulated aircraft cannot reach. The [minimum return altitude study](https://arxiv.org/abs/2407.18056) includes terrain and wind but neglects turns. Reaching the airport does not establish that a runway is usable.
+
+### Other ideas
 
 - **Off-airport fields** ranked from terrain slope and land-use data on the card. Software only.
 - **A runway found by camera** on final, for a glidepath to any strip.

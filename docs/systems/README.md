@@ -24,6 +24,7 @@ True Horizon is an experimental, uncertified prototype that has not been flown. 
 | [Blackbox](blackbox.md) | Built | The flight recorder: sessions on the card, crashes, the computer side |
 | [Simulator](simulator.md) | Built | A DA40 NG flown through the panel's own sensor path, with faults |
 | [Phone link](phone-link.md) | Partial | The panel's own Wi-Fi network for the Android app: the stream, signed commands, pairing |
+| [Phone companion](companion.md) | Exploring | Android and iOS, other attitude sources, local processing, camera and audio |
 | [Traffic](traffic.md) | Exploring | ADS-B IN in the cabin |
 
 **Status** is one of:
@@ -50,10 +51,23 @@ Decisions that belong to no one system stay in the [decision log](../design/deci
 
 The small raised numbers on some pages, such as <sup>ALR-031</sup>, are requirement numbers: each rule has one, and the tests name the numbers they prove. [Requirements and their tests](../certification/requirements.md) says how they work and which systems have them.
 
+## Research roadmap
+
+Five questions connect ten research directions. The links lead to the experiments on each system's page. The [phone companion](companion.md) also covers the requests for iOS and for using the display with third-party instruments.
+
+| Question | Experiments that share the work |
+| --- | --- |
+| Where along a route do we lose the last glide option? | [Glide coverage along a route](engine-out.md#glide-coverage-along-a-route) needs [wind at different heights](traffic.md#wind-at-different-heights). The same receiver can test [dead reckoning](traffic.md#ads-b-aided-dead-reckoning) separately. |
+| Which instrument can we trust when two disagree? | [Comparing sensor faults](sensors.md#comparing-sensor-faults) ties together [airspeed from airflow noise](sensors.md#airspeed-from-airflow-noise) and [a pitot blockage check](sensors.md#pitot-blockage-check). The microphones have different jobs and locations. |
+| Has this aircraft's performance changed? | Compare [take-off performance](aircraft-profile.md#take-off-performance) and [engine sound and vibration](companion.md#engine-sound-and-vibration) over comparable departures. |
+| Did we hear, select and line up with the same runway? | [Clearance and readback](companion.md#clearance-and-readback) and [visual runway identification](companion.md#visual-runway-identification) can each disagree with the selected approach. Keep all three observations separate. |
+| When does an apparently useful correction make things worse? | [Adaptive stress testing](simulator.md#adaptive-stress-testing) compares each proposal with today's instrument on the same flight. |
+
+Start with a synthetic route and simulated faults on the desktop. When the ADSBee arrives, check message availability before building the wind model. The phone work can start independently with [synthetic test messages](companion.md#first-tests).
+
 ## Backlog
 
 Ideas with no system yet, none designed. When one is explored it gets a page, or a section in the system it belongs to.
 
 - **A lightning-detector chip** for a crude storm bearing.
-- **A companion computer.** If the camera and radio work grows, it belongs on a computer feeding the panel, so the panel stays a fast, simple instrument.
 - **Set aside:** forward-looking automotive radar, whose range is a few seconds of flight at light-aircraft speeds.
