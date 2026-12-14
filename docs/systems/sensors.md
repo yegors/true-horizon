@@ -165,7 +165,7 @@ The pod looks after itself: it is on a wing, with no switch, and nothing is ther
 
 ## Gaps and ideas
 
-None of these is designed. They are kept here until one is explored and gets a page of its own.
+These ideas are unbuilt. The experiments below start on the bench or in replay.
 
 - **Airspeed is not calibrated.** It has not been checked against a known pressure difference. A Sensirion SDP3x beside the bridge sensor would measure its zero in flight below about 96 kt. [Better sensors](../design/sensor-hardware.md#airspeed)
 - **Sensors that fail differently.** The cabin and the pod use hobby parts, and the two barometers are one maker's family, so an error they share cancels in ALT DISAGREE. A pair of parts from different makers in each box, chosen so the cabin and the pod share none: [Better sensors](../design/sensor-hardware.md).
@@ -179,6 +179,20 @@ None of these is designed. They are kept here until one is explored and gets a p
 - **When the aircraft's screens go dark:**
   - **The panel's own battery.** The board has a BAT socket. Without a cell the backup dies with the electrical bus.
   - **Attitude from three unrelated sources.** The IMU, a horizon found by a small camera, and attitude derived from GPS velocity alone. The GPS leg is built, as the [attitude cross-check](#what-the-instruments-read); the camera leg is not. With two sources the panel can say they disagree but not which is right; with the camera, two would outvote the third.
+
+### Comparing sensor faults
+
+When airspeed disagrees with GPS and learned wind, can the other readings distinguish a blocked pitot from changing wind, heading drift or bad GPS? Trace each estimate back to its inputs, including what it learned before the fault. A phone repeating panel data adds no independent evidence. Wind learned from the suspect pitot can hide its error.
+
+Start in [simulated flights](simulator.md#adaptive-stress-testing). Inject each fault alone and in pairs, including faults that agree with each other. Compare time to detection, wrong diagnoses and cases left unresolved against today's disagreement checks. Extend the same test to pressure altitude, laser height and terrain, then attitude against a camera horizon. Keep the diagnosis offline when judging the existing alerts.
+
+### Airspeed from airflow noise
+
+Try small flush microphones on a test pod. Compare the spectrum of pressure fluctuations over its skin with an independent reference speed. Vary angle, density, rain and propeller noise. Hold out entire runs and installations when scoring error. Training and scoring on the same pitot could reproduce its bias. [Wind-tunnel and flight experiments on a small unmanned aircraft](https://www.mdpi.com/1424-8220/23/5/2463) motivate the trial. Accuracy on our pod is unknown.
+
+### Pitot blockage check
+
+On a separate bench assembly, compare the acoustic response of a clear pressure path with a cover, partial obstruction and water present. Repeat with vibration and background noise. Check for missed obstructions, false alarms, leaks and any change to pressure response from the test hardware itself. [Bristol's acoustic reflectometry experiments](https://research-information.bris.ac.uk/en/publications/acoustic-reflectometry-for-pitot-tube-blockage-detection/) used a quiet environment. The idea is a ground self-test of the passage, separate from estimating speed in airflow.
 
 ## Decisions
 

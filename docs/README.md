@@ -18,11 +18,11 @@ True Horizon is an experimental, uncertified prototype that has not been flown. 
 
 ## Systems
 
-[The catalogue](systems/README.md) lists every system with its status.
+[The catalogue](systems/README.md) lists every system with its status. The [research roadmap](systems/README.md#research-roadmap) connects the proposed experiments and the [Android and iOS companion](systems/companion.md).
 
 | Built | Partial | Exploring |
 | --- | --- | --- |
-| [Sensors](systems/sensors.md) · [Flight display](systems/flight-display.md) · [Navigation](systems/navigation/README.md) · [Guidance](systems/guidance/README.md) · [Engine-out glide](systems/engine-out.md) · [Aircraft profile](systems/aircraft-profile.md) · [Blackbox](systems/blackbox.md) · [Simulator](systems/simulator.md) | [Alerting](systems/alerting.md) · [Terrain awareness](systems/terrain-awareness.md) | [Radio navigation](systems/navigation/radio-navigation.md) · [Traffic](systems/traffic.md) |
+| [Sensors](systems/sensors.md) · [Flight display](systems/flight-display.md) · [Navigation](systems/navigation/README.md) · [Guidance](systems/guidance/README.md) · [Engine-out glide](systems/engine-out.md) · [Aircraft profile](systems/aircraft-profile.md) · [Blackbox](systems/blackbox.md) · [Simulator](systems/simulator.md) | [Alerting](systems/alerting.md) · [Terrain awareness](systems/terrain-awareness.md) · [Phone link](systems/phone-link.md) | [Radio navigation](systems/navigation/radio-navigation.md) · [Traffic](systems/traffic.md) · [Companion](systems/companion.md) |
 
 ## Certification
 

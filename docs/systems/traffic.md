@@ -28,7 +28,7 @@ The kit is a carrier board for the ADSBee m1421 module (TI CC1314R10 and Semtech
 
 | | |
 | --- | --- |
-| Bands | 1090 MHz ADS-B (DF17 only) and 978 MHz UAT, including the TIS-B and FIS-B uplinks |
+| Bands | 1090 MHz Mode S (optional ADS-B Downlink Format 17 only) and 978 MHz UAT, including the TIS-B and FIS-B uplinks |
 | Sensitivity, 90 % of messages decoded | -89 dBm at 1090 MHz, -94 dBm at 978 MHz |
 | Supply | 1.8 to 3.3 V, 19 mA |
 | Tracks | Up to 400 aircraft, kept in the receiver |
@@ -75,7 +75,7 @@ The panel also has a **UART3-IN** socket (XH2.54, IO28 and IO27). The vendor des
 
 ## What it will and will not show
 
-- **Only aircraft that transmit ADS-B Out.** An aircraft with a Mode C transponder alone never appears. On 1090 MHz this receiver decodes ADS-B messages only, which is all a traffic display can place on a map.
+- **Direct traffic needs a position report.** The receiver also hears other Mode S replies. Those alone do not place an aircraft on the map. An aircraft with only a Mode C transponder cannot appear by direct reception.
 - **978 MHz is a United States service.** Canada uses 1090 MHz only, so there the second band adds nothing. It costs nothing extra, since the kit's one antenna covers both.
 - **No ground rebroadcast without ADS-B Out.** In the United States, ground stations rebroadcast traffic around aircraft that themselves transmit.
 - **Low-altitude coverage in Canada is thin.** Much light traffic there is not required to carry ADS-B Out.
@@ -85,13 +85,57 @@ Traffic from this receiver is an aid to looking outside. It must never be the re
 
 ## Work this adds
 
-1. **Bench.** Plug the kit into a computer through its programmer and compare the seller's live map against a public tracker from the same place.
+1. **Bench.** Plug the kit into a computer through its programmer and compare the seller's live map against a public tracker from the same place. Check [per-packet data](#ads-b-aided-dead-reckoning) before choosing a report format.
 2. **Wire it to J7** and read reports on `Serial3`.
 3. **Panel firmware.** Parse one report format, keep a table of the nearest aircraft with their age, and place them from the panel's own GPS position.
 4. **Display.** Decide what the panel does with traffic: symbols on the synthetic vision, a spoken alert, or both, and how that fits the rule of one alert at a time.
 5. **Flight check.** See what the antenna actually receives from inside the cabin.
 
 The pod protocol and the pod board do not change.
+
+## ADS-B-aided dead reckoning
+
+**Research question.** Can a single cabin receiver use other aircraft to reduce [dead-reckoning drift](sensors.md#position) after the panel loses GPS? This experiment needs no ADS-B Out of our own. Keep it offline. It has no effect on the position shown, the dead-reckoning timeout, guidance or terrain alerts.
+
+### When the 1421 arrives
+
+1. Note the firmware version and check RAW or Beast output in default Mode S mode. The [m1421 guide](https://www.adsbee.aero/wiki/latest/adsbee-1421/m1421/) describes two measurements per 1090 MHz packet. Check both on the shipped unit.
+   - The received signal strength indicator (RSSI) saturates near −53 dBm in this mode. Count missing and saturated readings separately and exclude both from range estimates. Compare with DF17-only mode, which extends the range to 0 dBm but drops arrival timestamps.
+   - A hardware arrival timestamp of zero means unavailable. Check how often that happens as traffic increases. Keep the receiver time separate from the time the computer reads the serial port.
+2. For replay, retain raw packets, signal levels, validity flags and times. Group by aircraft and keep position, altitude and its reference, velocity, report age and integrity indicators. Align these with our GPS reference, heading, pitch, bank, airspeed, pressure altitude and wind estimate. Keep any recordings and identifiers in `.private/`. Use synthetic inputs for shared tests.
+3. Start at a known fixed point. Check whether a passing aircraft's signal follows the change in its calculated three-dimensional distance. Measure how often the signal jumps, clips or disappears. This checks reception only. A moving receiver is a separate test.
+
+### What to try
+
+With known altitude and accurate distances to three well-spaced aircraft, we could solve for horizontal position. The missing measurement is distance. [DART](https://landonmello.com/projects/dart) times the same transmission at separated receivers. One ADSBee hears separate transmissions with [unknown send times](https://tik-db.ee.ethz.ch/file/5d2aaa9a35be99cd693b35ae5d14a501/ADS_B_Combined_Localization_IPIN_2021.pdf#page=3). Subtracting their arrival times cannot give us ranges.
+
+While GPS is reliable, learn each aircraft's signal level at a known distance. In free space, halving distance adds about 6 dB. During a simulated outage, fit the **change** in signal over each pass against the distances predicted by dead reckoning. Allow a separate constant offset per transmitter and estimate the velocity error shared across tracks. Use the whole pass. A peak alone can move away from closest approach when antennas switch or the airframe blocks the signal. A [PLANS 2027 abstract](https://www.ion.org/plans/abstracts.cfm?paperID=17613) proposes similar calibration and ranging. It gives no measured accuracy.
+
+### What the simulation suggested
+
+**Synthetic results only.** In 5,000 five-minute outages per case, four aircraft crossed at constant relative velocities. Their positions were exact. A constant velocity error left us 1 nautical mile (NM) off course after five minutes. Each track had a fixed signal offset and a linear drift over the pass, plus independent noise every 10 seconds. Each of those three effects had a standard deviation of 1 dB.
+
+| Estimate at five minutes | Median horizontal error | 95th percentile |
+| --- | ---: | ---: |
+| Dead reckoning alone | 1.00 NM | 1.00 NM |
+| Signal fit, traffic starting about 19–24 NM away horizontally | 0.52 NM | 1.14 NM |
+| Same fit, initial horizontal distances doubled | 2.14 NM | 4.48 NM |
+
+Even with favorable crossings, the correction sometimes made the estimate worse. The model omitted dropouts and antenna switching. The first question for the bench is how much a real signal varies after accounting for distance.
+
+### How to judge it
+
+Hide GPS from the estimator after calibration and keep it only for scoring. Replay the same 30-second, 5-minute and 15-minute gaps with and without the correction. Compare median and 95th-percentile horizontal error, how often the correction hurts and how often it has to abstain. Test distant or clustered traffic, turns, stale reports and loss of a nearby aircraft. [Regional interference](https://www.faa.gov/about/office_org/headquarters_offices/avs/offices/afx/afs/afs400/afs410/GNSS/GPS_GNSS_Interference_Resource_Guide.pdf) can corrupt several aircraft's reported positions together, even when they agree.
+
+If signal changes follow aircraft attitude, try mapping reception by direction while GPS is good. A later two-receiver experiment could compare the same packet on differently oriented antennas for a rough bearing. Both ideas need separate measurements.
+
+## Wind at different heights
+
+**Experiment for the same bench session.** Can traffic tell us anything about the wind below us? In default Mode S mode, count usable pairs of Enhanced Surveillance reports from the same aircraft, close in time. Look for track, groundspeed and true airspeed (BDS 5,0) and magnetic heading (BDS 6,0). Count by height, area and age. Local coverage depends on which reports ground stations request. A count of ADS-B positions alone tells us little.
+
+Convert heading to true, then subtract the air velocity vector from ground velocity. Reject ambiguous message types, missing fields, turns and stale pairs. A heading error can look like wind. [European work on aircraft weather observations](https://amt.copernicus.org/articles/18/3341/2025/amt-18-3341-2025.html) describes corrections and quality checks.
+
+First build a profile from our own climb. Compare a single wind, our last observations by altitude and a profile augmented by traffic against a simulated descent with known winds. Score the wind error and the change in [glide coverage](engine-out.md#glide-coverage-along-a-route). Leave gaps where observations are too sparse. This would give no assurance about runway wind or wind shear.
 
 ## Open questions
 
@@ -108,7 +152,7 @@ The 1421 line is new, with early firmware. If it proves unreliable, the fallback
 | --- | --- | --- |
 | Supply | 3.3 V, 19 mA | 5 V, 120 mA with Wi-Fi off, about 400 mA with it on |
 | 1090 MHz sensitivity | -89 dBm | -84 dBm |
-| 1090 MHz messages | ADS-B (DF17) | DF4, 5, 11, 17 |
+| 1090 MHz messages | Mode S by default, optional DF17 only | DF4, 5, 11, 17 |
 | Extra radios on board | none | Wi-Fi, to be turned off |
 | J7 wiring | 3V3, GND, IO30, IO32 | 5V on top pin 2, GND, IO30, IO32. UART is 3.3 V logic, 115200 as shipped |
 | Maturity | New | Established, the seller's main product |
