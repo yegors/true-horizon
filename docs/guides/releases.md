@@ -62,4 +62,4 @@ A release is a commit on `main` with a tag, built from a clean checkout.
 
 ## Checks
 
-The desktop checks hold the version to its form, and read the blackbox log they record: its `BOOT` record and its start-up report line must carry the version in `FirmwareVersion.h` (`tools/version.py --check`). The manual workflow stamps the firmware before compiling each board.
+The desktop checks hold the version to its form, and read the blackbox log they record: its `BOOT` record and its start-up report line must carry the version in `FirmwareVersion.h` (`tools/version.py --check`). The GitHub Actions workflow stamps the firmware before compiling each board.

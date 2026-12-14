@@ -1,6 +1,10 @@
 name: True Horizon checks
 
 on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       extended:
@@ -12,41 +16,48 @@ permissions:
   contents: read
 
 concurrency:
-  group: true-horizon-checks
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  checks:
-    if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, linux, x64, true-horizon]
-    timeout-minutes: 120
+  verify:
+    # Only public runs use hosted machines. Branch pushes already cover in-repository pull requests.
+    if: >-
+      github.event.repository.visibility == 'public' &&
+      !github.event.repository.fork &&
+      ((github.event_name == 'push' && !github.event.deleted &&
+        (github.ref == 'refs/heads/main' || github.actor_id == github.repository_owner_id)) ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      extended: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.extended == true }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
       - name: Verify committed files
         run: python3 tools/check_private.py --staged
+
+  desktop:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CXX: ${{ github.workspace }}/tools/zig-cxx
+    steps:
+      - *checkout
+      - &compiler
+        name: Install the pinned compiler and image tools
+        run: |
+          python3 -m pip install --target "$RUNNER_TEMP/packages" -c requirements.txt ziglang numpy Pillow
+          echo "PYTHONPATH=$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
       - name: Desktop checks and Seattle flights
         run: bash tests/run.sh
-      - name: Compile both firmware profiles
-        run: |
-          for board in panel pod; do
-            python3 tools/version.py --stamp
-            arduino-cli compile --profile "$board" --build-path ".build/$board" "firmware/$board"
-          done
-      - name: Android tests and debug build
-        working-directory: app/android
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug
-      - name: Web panel, phone display and research simulator
-        run: |
-          npm ci --prefix sim-nxi
-          npm run typecheck --prefix sim-nxi
-          python3 web/build.py --check
-          test -s .build/web/g1000nxi-sim/simcore.wasm
-          test -s .build/web/app/app.mjs
-          node web/smoke.js
-      - name: Compare flight behaviour with the previous main commit
+      - name: Compare flight behaviour with the first parent
         run: |
           if git rev-parse --verify --quiet HEAD^ >/dev/null; then
             TERRAIN=web/data/terrain.bin bash tools/flights.sh diff HEAD^ only=ci
@@ -54,14 +65,9 @@ jobs:
           else
             echo "Initial commit. No previous flights to compare."
           fi
-      - name: Browser scenarios
-        if: inputs.extended
-        run: npm test --prefix sim-nxi
       - name: Randomized flight conditions
-        if: inputs.extended
+        if: needs.verify.outputs.extended == 'true'
         run: |
-          mkdir -p .build
-          g++ -std=c++17 -O1 -w -I tests/host -I firmware/libraries/PodLink/src -o .build/Flights tests/Flights.cpp
           from=$(( 10#$(date -u +%j) * 100 ))
           normal=dep-bfi,bfi-rnav-14r,pae-touch-go,pattern-kawo,map-turn,direct-past,class-b
           abnormal=abn-gps-final,abn-pitot-climb,abn-static-desc,abn-baro-300,abn-engine-flat,dep-engine,pae-sink-rate,pae-low-slow,ups-stall-off,ups-spiral,dep-goaround
@@ -83,3 +89,59 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+
+  firmware:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - name: Install Arduino CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o arduino.tgz https://github.com/arduino/arduino-cli/releases/download/v1.6.0/arduino-cli_1.6.0_Linux_64bit.tar.gz
+          echo "321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250  arduino.tgz" | sha256sum --check
+          tar -xzf arduino.tgz arduino-cli
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Compile both firmware profiles
+        run: |
+          for board in panel pod; do
+            python3 tools/version.py --stamp
+            arduino-cli compile --profile "$board" --build-path ".build/$board" "firmware/$board"
+          done
+
+  android:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - name: Android tests and debug build
+        working-directory: app/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.31.6"
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+
+  web:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - *checkout
+      - *compiler
+      - name: Web panel, phone display and research simulator
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          npm ci --prefix sim-nxi
+          npm run typecheck --prefix sim-nxi
+          python3 web/build.py --check
+          test -s .build/web/g1000nxi-sim/simcore.wasm
+          test -s .build/web/app/app.mjs
+          node web/smoke.js
+      - name: Browser scenarios
+        if: needs.verify.outputs.extended == 'true'
+        working-directory: sim-nxi
+        run: |
+          ./node_modules/.bin/playwright install --with-deps chromium
+          npm test

@@ -68,15 +68,24 @@ TERRAIN=web/data/terrain.bin bash tools/flights.sh diff "$(git merge-base origin
 
 Summarize the differences in your pull request. Explain changes to `expect`, `allow` and `CHECK`. Never post real flight records.
 
-### Maintainer workflow
+### GitHub Actions
 
-[True Horizon checks](../../.github/workflows/true-horizon.yml) runs only when a maintainer selects **Actions → True Horizon checks → Run workflow** on `main`. Pushes, pull requests and schedules do not start jobs. There is no comparison on the first commit. Later runs compare with the previous commit on `main`.
+[True Horizon checks](../../.github/workflows/true-horizon.yml) uses standard GitHub-hosted Ubuntu machines. The jobs stay off while the repository is private.
 
-Use a dedicated disposable Linux x64 runner with the additional label `true-horizon`. Only register it for this repository. Give it no personal files, signing credentials, deployment access or access to private networks. Review changes to the workflow and build scripts before running them. See [GitHub's runner guidance](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
+| Event in the public repository | Checks |
+| --- | --- |
+| Push to `main`, including a merged pull request | Extended |
+| Repository owner pushes another branch | Standard |
+| Pull request from a fork targets `main` | Standard |
+| **Actions → True Horizon checks → Run workflow** on `main` | Standard unless you select **extended** |
 
-Install Git, Bash, GNU C++, Python 3.11 or later with the pinned `ziglang` package from `requirements.txt`, Node.js 22 with npm, a Java 21 development kit, the [Android tools](../../app/android/README.md) and the [Arduino tools](getting-started.md#set-up-arduino-cli). The job runs the desktop suite, builds both boards, tests the Android app and builds the website and simulator. It never flashes a device or publishes a build.
+A newer run of the same event on the same branch or pull request cancels the older run. Branch checks use the account that pushed. A pull request from an owner branch already has its push checks. Tags and branch deletions do not start jobs.
 
-For **extended** checks, provision [Linux Chromium for Playwright](../../sim-nxi/README.md#tests). The job also tests the browser simulator and flies 30 normal and eight abnormal days with repeatable random conditions.
+Standard checks scan committed files for private data. Then four jobs run in parallel. They test the desktop simulation, compile both firmware profiles, test and build the Android debug app, and build and smoke-test the website and simulator. The workflow has read-only repository access. It never flashes hardware or publishes a build.
+
+The desktop job compares Seattle flights with the first parent of the tested commit when one exists. On a fork pull request, GitHub tests a temporary merge, so its first parent is the target branch. To use the same compiler locally, install the pinned `ziglang` from `requirements.txt` and set `export CXX="$PWD/tools/zig-cxx"` from the project root before running the Linux commands above.
+
+Extended checks also run the simulator in [Linux Chromium](../../sim-nxi/README.md#tests) and fly 30 normal and eight abnormal days with repeatable random conditions.
 
 ## Read the results
 

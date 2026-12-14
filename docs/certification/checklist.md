@@ -25,7 +25,7 @@ No approval is needed for the cabin unit. The stage is finished when the system 
 | ID | What is needed | What exists | What is missing | Weight | Status |
 | --- | --- | --- | --- | --- | --- |
 | S0-1 | The panel running on live sensors | [Runs on the bench](../../README.md#where-it-stands) with the cabin and pod sensors | | 2 | Done |
-| S0-2 | Checks that run on every change | [Desktop checks and simulated flights](../guides/getting-started.md#run-the-desktop-checks) can run locally or through a [manual workflow](../guides/testing.md#repository-checks) | Automatic checks on every change | 2 | Partial |
+| S0-2 | Checks that run on every change | [Desktop checks and simulated flights](../guides/getting-started.md#run-the-desktop-checks) can run locally or through a [GitHub Actions workflow](../guides/testing.md#repository-checks) | Confirm automatic runs on the public repository | 2 | Partial |
 | S0-3 | A recording of every flight | [The blackbox](../systems/blackbox.md), bench-verified | | 1 | Done |
 | S0-4 | A pod that can be flown | [MK2-C](../../hardware/pod-mk2c/README.md), designed to the camera exception | Printed, built, weighed | 2 | Partial |
 | S0-5 | A cabin case holding every sensor and its battery | [Case v2](../../hardware/cabin-case-v2/README.md), designed; v1 in use | Printed and fitted | 1 | Partial |
