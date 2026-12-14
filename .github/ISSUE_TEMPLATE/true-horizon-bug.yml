@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work, and it is not a wrong indication on the display.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples. Omit locations, identifiers, keys and raw logs. See SECURITY.md for private reports.
+  - type: textarea
+    id: did
+    attributes:
+      label: What you did
+      description: The command, the page, the taps.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      options:
+        - Panel firmware
+        - Pod firmware
+        - Android app
+        - Desktop checks or flights
+        - Web showcase or bench
+        - Data tools (terrain, navigation, airspace, approaches)
+        - Hardware designs
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build or commit
+      description: "The panel's Firmware row (Settings → Blackbox → This session), or the commit you built from."
+  - type: textarea
+    id: more
+    attributes:
+      label: Diagnostic summary
+      description: Summarize the error. Do not attach logs, dumps, device identifiers or private data.

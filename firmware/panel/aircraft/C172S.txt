@@ -1,0 +1,100 @@
+# Cessna 172S Skyhawk SP, a True Horizon aircraft profile (docs/guides/aircraft-profiles.md).
+# From the Pilot's Operating Handbook as copied in the Information Manuals 172SIMAUS (NAV III,
+# Rev. 3, 2006) and 172SPHUS (Rev. 5, 2004), which agree. They are not kept current: check
+# every figure against the POH and supplements carried in your aircraft.
+true-horizon-aircraft 1
+name          Cessna 172S Skyhawk SP
+short         C172S
+type          C172
+manual        Cessna 172S POH, 172SPHUS / 172SIMAUS
+engine        Lycoming IO-360-L2A
+fuel          100LL, 100
+
+# Speeds, knots indicated (KIAS), at 2,550 lb.
+vs0           40    # Stall, flaps FULL (figure 5-3): the bottom of the white arc (figure 2-2).
+vs1           48    # Stall, flaps UP: the bottom of the green arc.
+vfe           85    # Flaps 10 to FULL (figure 2-1): the top of the white arc.
+vfe-takeoff   110   # Flaps 10 degrees (figure 2-1): take-off flaps are 0 to 10.
+takeoff-flaps 10
+vno           129   # The top of the green arc.
+vne           163
+va            105   # At 2,550 lb (figure 2-1). 98 at 2,200 lb, 90 at 1,900 lb.
+vr            55    # "Lift nosewheel at 55 KIAS", normal take-off (section 4).
+vx            62    # At sea level (section 4),
+vx-high       10000 67  # and 67 at 10,000 ft.
+vy            74    # At sea level (section 4),
+vy-high       10000 72  # and 72 at 10,000 ft.
+vref          65    # The middle of the normal approach, flaps FULL, 60 to 70 (section 4).
+                    # Short field: 61.
+vg            68    # Flaps UP (section 3).
+flc-climb     74    # VY: the speed of the climb table below. Normal climb is 75 to 85.
+flc-descent   110   # Not in the handbook: under VNO, with room for turbulence.
+
+glide-ratio   9.1   # Read from the maximum glide chart (figure 3-1): about 18 NM from 12,000 ft,
+                    # 68 KIAS, propeller windmilling, flaps UP, no wind.
+glide-arrival-ft 1000   # Not in the handbook: a circuit's worth.
+crosswind-kt  15    # Demonstrated (section 4).
+ceiling-ft    14000 # Service ceiling (introduction).
+
+mass-lb       2550  # Maximum take-off and landing, normal category (page 2-8).
+landing-mass-lb 2550
+wing-area-sqft 174
+power-hp      180   # (page 2-6)
+max-rpm       2700  # (page 2-6)
+propeller     Fixed pitch  # McCauley 1A170E/JHA7660, two blades (page 2-6).
+usable-fuel-gal 53  # (page 2-16)
+fuel-total-gal 56   # 2 x 28.0, 3.0 unusable (page 2-16).
+load-limits   3.8 -1.52   # Normal category, flaps UP (page 2-11). Utility: +4.4 and -1.76.
+load-limit-flaps 3.0
+
+# Cruise, 2,550 lb, recommended lean, the standard temperature column (figure 5-8): pressure
+# altitude ft, % power, KTAS, US gal/h.
+cruise-row    2000   73  115  9.9   # 2,500 RPM
+cruise-row    4000   61  109  8.5   # 2,400
+cruise-row    6000   65  114  9.0   # 2,500
+cruise-row    6000   73  119  9.9   # 2,600
+cruise-row    8000   54  106  7.8   # 2,400
+cruise-row    8000   72  122  9.9   # 2,650
+cruise-row    10000  51  104  7.5   # 2,400
+cruise-row    10000  64  117  9.0   # 2,600
+
+# Short-field take-off, flaps 10, 2,550 lb, lift-off 51 KIAS, 56 at 50 ft, paved, level, dry, no
+# wind (figure 5-5), at standard temperature (worked out between the printed columns, rounded up;
+# at 8,000 ft the 0 degree column): pressure altitude ft, ground roll and to 50 ft, feet.
+takeoff-row-ft 0     960  1633
+takeoff-row-ft 1000  1034 1759
+takeoff-row-ft 2000  1119 1905
+takeoff-row-ft 3000  1206 2065
+takeoff-row-ft 4000  1305 2243
+takeoff-row-ft 5000  1410 2445
+takeoff-row-ft 6000  1531 2673
+takeoff-row-ft 7000  1659 2936
+takeoff-row-ft 8000  1820 3265
+unpaved-takeoff 0.15  # Dry grass: 15 % of the ground roll added.
+
+# Maximum rate of climb, flaps UP, full throttle, 2,550 lb (figure 5-6), at standard temperature
+# (worked out between the printed columns, rounded down): pressure altitude ft, ft/min.
+climb-kt      74
+climb-row     0      728
+climb-row     2000   656
+climb-row     4000   596
+climb-row     6000   504
+climb-row     8000   407
+climb-row     10000  314
+climb-row     12000  221
+
+# Short-field landing, flaps FULL, 61 KIAS at 50 ft, power off, maximum braking, paved, level,
+# dry, no wind, 2,550 lb (figure 5-11), at standard temperature (worked out between the printed
+# columns, rounded up; at 8,000 ft the 0 degree column): pressure altitude ft, ground roll and
+# over a 50 ft obstacle, feet.
+landing-row-ft 0     575  1335
+landing-row-ft 1000  591  1361
+landing-row-ft 2000  612  1389
+landing-row-ft 3000  628  1421
+landing-row-ft 4000  648  1450
+landing-row-ft 5000  668  1480
+landing-row-ft 6000  688  1512
+landing-row-ft 7000  708  1550
+landing-row-ft 8000  735  1585
+unpaved-roll  0.45  # Dry grass: 45 % of the ground roll added.
+landing-distance-ft 1350   # 1,335 ft, entered as the next 50 ft above it.

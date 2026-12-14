@@ -1,0 +1,5 @@
+# The Kotlin/JS build's output and caches.
+/build/
+/.gradle/
+/.kotlin/
+/kotlin-js-store/

@@ -1,0 +1,45 @@
+Designators,Qty,Value,Package,Manufacturer,MPN,LCSC,Description,Unit USD,Ext USD,Assembly,Note
+U1,1,ESP32-S3-MINI-1-N8,ESP32-S3-MINI-1,Espressif,ESP32-S3-MINI-1-N8,C2913206,"Wi-Fi MCU module, 8 MB flash, PCB antenna, native USB",4.71,4.71,smt,
+U2,1,BQ25173-Q1,VSON-10 3x3,Texas Instruments,BQ25173QWDRCRQ1,C20345235,"Linear charger, 3 to 18 V in, adjustable end voltage, charges from 0 V, -40 C",2.83,2.83,smt,"Sold for supercapacitors: constant current, then constant voltage, with no timer and no cold cut-off"
+U3,1,TPS63001,VSON-10 3x3,Texas Instruments,TPS63001DRCR,C28060,"Buck-boost, fixed 3.3 V, from the 1.8 to 2.8 V cell",1.63,1.63,smt,Power save on: about 50 uA when the pod sleeps
+U4,1,TPS61023,SOT-563,Texas Instruments,TPS61023DRLR,C919459,"Boost to 5 V for the laser and the airspeed sensor, switched by the controller",0.28,0.28,smt,
+U5,1,BMP585,LGA-9 3.25x3.25,Bosch Sensortec,BMP585,C18184976,"Barometer, static pressure",3.59,3.59,smt,
+U7,1,ICM-42688-P,LGA-14 2.5x3,TDK InvenSense,ICM-42688-P,C1850418,"Backup IMU: 3-axis gyro and accelerometer, SPI",24.80,24.80,smt,
+U8,1,IIS2MDC,LGA-12 2x2,STMicroelectronics,IIS2MDCTR,C2655002,"Magnetometer, +-50 gauss, I2C 0x1E: heading for the backup attitude solution",3.82,3.82,smt,"At the nose end, as far as the board allows from the gear bolt, the cell and the turbine"
+U11,1,USBLC6-2SC6,SOT-23-6,STMicroelectronics,USBLC6-2SC6,C7519,USB ESD protection,0.18,0.18,smt,
+J1,1,USB-C,USB-C 16P SMD,Korean Hroparts,TYPE-C-31-M-12,C165948,"USB-C receptacle, 16 pin: charging, flashing, serial log",0.19,0.19,smt,
+J2,1,cell,JST PH 2P top entry SMD,JST,B2B-PH-SM4-TB(LF)(SN),C160352,"Cell connector, JST PH 2 pin, plugs in from above",0.21,0.21,smt,
+J5,1,turbine,JST PH 3P top entry SMD,JST,B3B-PH-SM4-TB(LF)(SN),C160353,"Three phase leads of the turbine's brushless motor, any order",0.25,0.25,smt,
+SW1,1,power,MSK12C02,SHOU HAN,MSK12C02,C431540,"Master switch, inside the pod: off for storage and shipping",0.05,0.05,smt,
+SW2,1,BOOT,TS-1088 3.9x2.9,XUNPU,TS-1088R-02026,C455280,Tactile switch 3.9 x 2.9 mm,0.05,0.05,smt,
+SW3,1,RESET,TS-1088 3.9x2.9,XUNPU,TS-1088R-02026,C455280,Tactile switch 3.9 x 2.9 mm,0.05,0.05,smt,
+L1,1,2.2 uH,L 2.5x2.0,cjiang,FTC252012S2R2MBCA,C5832372,"Molded inductor 2.5 x 2.0 mm, 3.8 A saturation",0.06,0.06,smt,
+L2,1,1 uH,L 2.5x2.0,cjiang,FTC252012S1R0MBCA,C5832370,"Molded inductor 2.5 x 2.0 mm, 5.6 A saturation",0.06,0.06,smt,
+FB1,1,600 R bead,FB 0603,Murata,BLM18KG601SN1D,C85833,"Ferrite bead 600 R, 1.3 A, 0.15 R",0.02,0.02,smt,
+D1,1,green,LED 0603,XINGLIGHT,XL-1608UGC-04,C965804,Status light,0.01,0.01,smt,
+D3 D4 D5 D6 D7 D8 D9,7,B5819W,SOD-123,Changjing,B5819W,C8598,"Schottky 40 V 1 A: USB into the charger, and keeps turbine voltage off the USB port",0.02,0.17,smt,
+D10,1,SMF15A,SOD-123F,MDD,SMF15A,C123802,"Clamp, 15 V stand-off: a backstop if the turbine overspeeds unloaded",0.03,0.03,smt,
+Q1,1,AO3401A,SOT-23,Alpha and Omega,AO3401A,C15127,"P-channel MOSFET, laser supply switch",0.08,0.08,smt,
+Q2 Q3 Q4,3,BSS138,SOT-23,onsemi,BSS138,C52895,N-channel MOSFET,0.07,0.21,smt,
+R1 R2,2,5.1 k,R 0402,,,C25905,1 %,0.00,0.00,smt,
+R3 R6 R7 R9 R11 R12 R14 R21 R22 R26 R27,11,100 k,R 0402,,,C25741,1 %,0.00,0.01,smt,
+R4,1,470 R,R 0402,,,C25117,1 %,0.00,0.00,smt,"Charge current 0.64 A, half the cell's capacity per hour"
+R5,1,240 k,R 0402,,,C64043,1 %,0.00,0.00,smt,End of charge 2.72 V
+R8,1,100 R,R 0402,,,C25076,1 %,0.00,0.00,smt,
+R10,1,732 k,R 0402,,,C27016,1 %,0.00,0.00,smt,
+R13 R16 R23,3,10 k,R 0402,,,C25744,1 %,0.00,0.00,smt,
+R15 R24,2,1 k,R 0402,,,C11702,1 %,0.00,0.00,smt,
+R17 R18,2,2.2 k,R 0402,,,C25879,1 %,0.00,0.00,smt,
+R19 R20,2,4.7 k,R 0402,,,C25900,1 %,0.00,0.00,smt,
+R25,1,1 M,R 0402,,,C26083,1 %,0.00,0.00,smt,"Charger input, 11:1: 18 V reads 1.64 V"
+C1,1,4.7 uF,C 0603,,,C19666,16 V X5R,0.01,0.01,smt,
+C2 C15 C23,3,1 uF,C 0402,,,C52923,25 V X5R,0.01,0.02,smt,
+C3 C4 C6 C7 C8 C12 C16,7,10 uF,C 0603,,,C19702,10 V X5R,0.01,0.08,smt,
+C5 C11 C14 C17 C18 C19 C20 C25 C28 C30,10,100 nF,C 0402,,,C1525,16 V X7R,0.00,0.02,smt,
+C9 C10 C13 C26 C27,5,22 uF,C 0805,,,C45783,25 V X5R,0.09,0.46,smt,
+C21,1,2.2 uF,C 0402,,,C107369,10 V X5R,0.01,0.01,smt,
+C22,1,10 nF,C 0402,,,C15195,50 V X7R,0.00,0.00,smt,
+C24,1,220 nF,C 0402,,,C16772,16 V X7R,0.00,0.00,smt,
+F1,1,2 A PTC,F 1206,BHFUSE,BSMD1206-200-6V,C883134,"Resettable fuse, 2 A hold: a shorted lead cannot dump the cell",0.05,0.05,smt,
+U6,1,MS4525DO,MS4525DO DIP-8 12.7,TE Connectivity,4525DO-DS5AI001DP,C6688944,"Differential pressure, 1 psi, I2C 0x28, 5 V: airspeed",32.20,32.20,hand,Same part as on the Matek ASPD-4525 now on the bench
+J3,1,laser,wire pads 6 x 2.0,,,,Solder pads for the LR1200E2's six-core lead,0.00,0.00,hand,

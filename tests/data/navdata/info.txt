@@ -1,0 +1,7 @@
+True Horizon nav data, for the panel's card (tools/navdata.py). The panel reads navdata.bin, not this file.
+region North America (part)
+airports 81 (OurAirports, file of 2026-12-06)
+navaids 27 (OurAirports, file of 2026-12-06)
+fixes 167 (FAA NASR, effective 2026-11-26)
+bytes 6401
+crc32 981ab8db

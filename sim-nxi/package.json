@@ -1,0 +1,19 @@
+{
+  "name": "true-horizon-g1000nxi-sim",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A functional simulation of the G1000 NXi in a DA40 NG, for A/B testing True Horizon against it.",
+  "license": "GPL-3.0",
+  "type": "module",
+  "scripts": {
+    "build": "python3 build.py",
+    "pretypecheck": "python3 build.py --layout-only",
+    "typecheck": "tsc --noEmit",
+    "test": "python3 build.py --test"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "playwright": "^1.50.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window is the display's own night colour from the first moment, so nothing lighter or
+         blacker than the display is ever seen while the app starts. -->
+    <color name="night">#04070C</color>
+    <style name="TrueHorizon" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:navigationBarColor">@color/night</item>
+        <item name="android:statusBarColor">@color/night</item>
+    </style>
+</resources>

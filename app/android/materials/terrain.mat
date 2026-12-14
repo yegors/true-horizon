@@ -1,0 +1,198 @@
+// The ground. Its colour says height and steepness and nothing else: the panel's own earth,
+// stone and snow. The sun shades it and the ground throws its own shadows, hollows are darker
+// than ridges, and the air fades it with distance. Thin lines mark every 500 feet of height and every minute of arc, so its shape and
+// its scale can be read. Over all of that the terrain warning colours are laid exactly, by the
+// panel's own rule, so no light or haze can change what they say.
+material {
+    name : terrain,
+    shadingModel : unlit,
+    flipUV : false,
+    culling : back,
+    requires : [ uv0, uv1, custom0, custom1 ],
+    parameters : [
+        { type : float3, name : sun, precision : high },
+        { type : float4, name : light, precision : high },  // rgb the sun's light, a night 0..1
+        { type : float4, name : warn, precision : high },   // x the aircraft's GPS altitude m, y strength 0..1, z blend, w 1 red / 0 amber
+        { type : float4, name : look, precision : high },   // x visibility m, y snow line m, z grid strength, w 1 no terrain data
+        { type : float4, name : air, precision : high }     // x the eye's height m above the sea, y contour strength, z fine detail 0..1
+    ],
+    variables : [ nrm, grid ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.nrm = getCustom0();
+        material.grid = getCustom1();
+    }
+}
+fragment {
+    precision highp float;
+//#include sky.glsl
+    float hash(vec2 p) {
+        p = fract(p * vec2(0.1031, 0.1030));
+        p += dot(p, p.yx + 33.33);
+        return fract((p.x + p.y) * p.x);
+    }
+    float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    // Noise that repeats every `period` cells, with its slope: x the value, yz how it changes
+    // east and north. The ground's fine grain is laid in minutes of arc counted from the tile's
+    // own corner, so it must repeat each minute to meet itself across tiles.
+    vec3 grain(vec2 p, float period) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+        float a = hash(mod(i, period)), b = hash(mod(i + vec2(1.0, 0.0), period));
+        float c = hash(mod(i + vec2(0.0, 1.0), period)), e = hash(mod(i + vec2(1.0, 1.0), period));
+        float k1 = b - a, k2 = c - a, k3 = a - b - c + e;
+        return vec3(a + k1 * u.x + k2 * u.y + k3 * u.x * u.y, du * vec2(k1 + k3 * u.y, k2 + k3 * u.x));
+    }
+    // A line one pixel wide where `v` crosses a whole number, gone where such lines would crowd.
+    float lineAt(float v, float width) {
+        float w = max(fwidth(v), 1e-6);
+        float px = abs(fract(v - 0.5) - 0.5) / w;
+        return (1.0 - smoothstep(width * 0.5, width * 0.5 + 1.0, px)) * (1.0 - smoothstep(0.10, 0.32, w));
+    }
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 rel = getWorldPosition() - getWorldCameraPosition();
+        float dist = length(rel);
+        vec3 d = rel / max(dist, 1.0);
+        // A vertex carries its slope's east and north, the water's edge (below nought land, above it
+        // water), how deep in a hollow it lies, its height, and how high the ground stands toward the sun.
+        vec3 n = vec3(variable_nrm.x, sqrt(max(1.0 - dot(variable_nrm.xy, variable_nrm.xy), 0.02)), variable_nrm.y);
+        float shore = variable_nrm.z;
+        float open = variable_nrm.w;
+        float h = getUV0().x;
+        float skyline = getUV0().y;
+        float night = materialParams.light.a;
+        vec3 sun = materialParams.sun;
+        vec2 cell = variable_grid.xy;
+
+        // The ground's grain: broad patches that hold still at any distance, and near the eye a fine
+        // roughness that also tilts the light, so close ground is not a smooth sheet.
+        float patches = noise(getUV1() * 6.0) * 0.6 + noise(getUV1() * 23.0) * 0.4;
+        vec2 cw = fwidth(cell);
+        // Each size of grain goes before its cells are smaller than the pixels, so nothing sparkles.
+        float coarse = max(cw.x, cw.y);
+        // The shore: where the edge number crosses nought, a pixel or so wide, and near the eye broken
+        // a little so it does not run ruler-straight from one sample to the next.
+        // (Worked out only at and near water: over plain land the edge number stands at -1.)
+        vec3 lap = vec3(0.5, 0.0, 0.0);
+        if (shore > -0.6) lap = grain(cell * 31.0, 31.0);
+        float ragged = (lap.x - 0.5) * 0.09 * (1.0 - smoothstep(0.010, 0.030, coarse));
+        float wide = max(fwidth(shore) * 0.8, 0.003);
+        float water = smoothstep(-wide, wide, shore + ragged);
+        float show1 = materialParams.air.z * (1.0 - smoothstep(0.0035, 0.0100, coarse));
+        float show2 = materialParams.air.z * (1.0 - smoothstep(0.0009, 0.0026, coarse));
+        float show3 = materialParams.air.z * (1.0 - smoothstep(0.00022, 0.00065, coarse));
+        float show4 = materialParams.air.z * (1.0 - smoothstep(0.000055, 0.00016, coarse));
+        vec3 g1 = vec3(0.5, 0.0, 0.0), g2 = vec3(0.5, 0.0, 0.0), g3 = vec3(0.5, 0.0, 0.0), g4 = vec3(0.5, 0.0, 0.0);
+        if (show1 > 0.0) g1 = grain(cell * 48.0, 48.0);
+        if (show2 > 0.0) g2 = grain(cell * 192.0, 192.0);
+        if (show3 > 0.0) g3 = grain(cell * 768.0, 768.0);
+        if (show4 > 0.0) g4 = grain(cell * 3072.0, 3072.0);
+        // The broad grain is kept faint, or it reads as blotches from low down; most of what shows near
+        // the eye is the finer grain, and the way it tilts the light more than the way it tints the ground.
+        float rough = (g1.x - 0.5) * 0.20 * show1 + (g2.x - 0.5) * 0.30 * show2 + (g3.x - 0.5) * 0.30 * show3 + (g4.x - 0.5) * 0.26 * show4;
+        vec2 tilt = (g1.yz * 0.30 * show1 + g2.yz * 0.50 * show2 + g3.yz * 0.45 * show3 + g4.yz * 0.40 * show4) * 0.16;
+        // Where the light only grazes the slope, a grain that tilts it turns single pixels fully lit beside
+        // fully dark ones: a sparkle along every shadow's edge. So the tilt is let in only as the slope
+        // turns to face its light (the sun by day, the night's fixed light by night).
+        vec3 plain = normalize(vec3(n.x * 1.7, n.y, n.z * 1.7));
+        float facing = max(dot(plain, sun), dot(plain, normalize(vec3(-0.45, 0.75, 0.35))) * night);
+        tilt *= smoothstep(0.03, 0.34, facing);
+        vec3 nd = normalize(vec3(n.x - tilt.x, n.y, n.z + tilt.y));
+
+        // Height and steepness, in the panel's colours: dark earth, stone, snow.
+        float scaled = h * 2300.0 / materialParams.look.y;
+        vec3 low = toLinear(vec3(0.245, 0.262, 0.205));
+        vec3 mid = toLinear(vec3(0.330, 0.300, 0.245));
+        vec3 high = toLinear(vec3(0.415, 0.398, 0.385));
+        vec3 rock = toLinear(vec3(0.305, 0.303, 0.318));
+        vec3 snow = toLinear(vec3(0.880, 0.905, 0.940));
+        vec3 albedo = mix(low, mid, smoothstep(0.0, 700.0, scaled));
+        albedo = mix(albedo, high, smoothstep(700.0, 1700.0, scaled));
+        float steep = 1.0 - smoothstep(0.62, 0.86, n.y);
+        albedo = mix(albedo, rock, steep * 0.75);
+        float snowy = smoothstep(2050.0, 2420.0, scaled + (patches - 0.5) * 420.0 - open * 500.0) * (1.0 - steep * 0.75);
+        albedo = mix(albedo, snow, snowy);
+        albedo *= (0.92 + 0.16 * patches * (1.0 - snowy)) * (1.0 + rough * 0.24 * (1.0 - snowy * 0.6));
+        if (materialParams.look.w > 0.5) albedo = toLinear(vec3(0.150, 0.165, 0.180));
+
+        // Light: the sun on the slope, the sky's own light from above, and less of both in a hollow.
+        // The slope is drawn a little steeper than it is, as a relief map does, so low hills still read;
+        // and a low sun is partly made up for, so level ground does not go dark at four o'clock.
+        // By night the ground is still drawn, under a dim cool light that never moves: the view is made
+        // from the terrain store, not from daylight, and the pilot needs it most in the dark.
+        vec3 relief = normalize(vec3(nd.x * 1.7, nd.y, nd.z * 1.7));
+        float lambert = max(dot(relief, sun), 0.0) / (0.42 + 0.58 * clamp(sun.y * 2.4, 0.0, 1.0));
+        // The ground's own shadow: the sun reaches this place only while it stands higher than the ground
+        // toward it. A soft edge, and softer the lower the sun.
+        float sunTan = sun.y / max(length(sun.xz), 0.001);
+        float inSun = smoothstep(skyline - 0.05, skyline + 0.05, sunTan) * smoothstep(-0.03, 0.02, sunTan);
+        lambert *= inSun;
+        float shade = clamp(1.0 - open * 2.6, 0.34, 1.25);
+        // By day the open sky lights what the sun does not, about a fifth as strongly: shadows are blue-grey
+        // ground, never holes.
+        vec3 skyLight = mix(vec3(0.0100, 0.0150, 0.0260), vec3(0.300, 0.345, 0.430), 1.0 - night) * (0.30 + 0.70 * relief.y);
+        vec3 moon = vec3(0.230, 0.300, 0.440) * night * (0.25 + 0.75 * max(dot(relief, normalize(vec3(-0.45, 0.75, 0.35))), 0.0));
+        // Snow sends back fifteen times the light dark earth does. By day that is how it looks; in a dark
+        // cockpit it would glare, so the night's own light is held back on snow: still plainly snow, about
+        // twice as bright as the ground beside it, and no more.
+        float glare = 1.0 - 0.74 * snowy * night;
+        vec3 lit = albedo * (materialParams.light.rgb * lambert * 1.95 * mix(1.0, shade, 0.55) + (skyLight + moon) * shade * glare);
+
+        // Water: dark and deep below, the sky in it toward the horizon, and the sun's glitter broken by its ripple.
+        vec2 ripple = vec2(0.0);
+        if (water > 0.0) ripple = lap.yz * 0.022 * (1.0 - smoothstep(0.006, 0.016, coarse)) +
+                                  grain(cell * 96.0, 96.0).yz * 0.020 * (1.0 - smoothstep(0.0020, 0.0052, coarse));
+        vec3 wn = normalize(vec3(ripple.x, 1.0, ripple.y));
+        vec3 r = reflect(d, wn);
+        r.y = abs(r.y);
+        float fresnel = 0.025 + 0.975 * pow(1.0 - max(dot(-d, wn), 0.0), 5.0);
+        vec3 deep = toLinear(vec3(0.050, 0.130, 0.220)) * (0.06 + 0.94 * (1.0 - night));
+        vec3 sea = mix(deep, skyColor(r, sun, night), clamp(fresnel * 0.85 + 0.06, 0.0, 1.0));
+        float glitter = (pow(max(dot(r, sun), 0.0), 520.0) * 5.0 + pow(max(dot(r, sun), 0.0), 60.0) * 0.22) * inSun;
+        vec3 c = mix(lit, sea, water);
+
+        // Every 500 feet of height, and every minute of arc: thin lines, lighter than dark ground and
+        // darker than snow, fading out with distance. Never amber or red.
+        float feet = h * (3.28084 / 500.0);
+        // Near the eye the height lines are firm; further off, where the hills' own light and shadow
+        // show their shape, they are let go fainter, so high ground seen from high up is not a mesh of lines.
+        float contour = lineAt(feet, 1.0) * (1.0 - water) * step(30.0, h) * (1.0 - smoothstep(9000.0, 70000.0, dist)) *
+                        mix(1.0, 0.5, smoothstep(2500.0, 14000.0, dist));
+        float minute = max(lineAt(cell.x, 1.0), lineAt(cell.y, 1.0)) * (1.0 - smoothstep(5000.0, 34000.0, dist)) * (1.0 - 0.45 * water);
+        float bright = dot(c, vec3(0.3, 0.6, 0.1));
+        // Etched in the ground's own colour, lighter on dark ground and darker on light, with a little of
+        // the sky's blue: a map's contour, not a wireframe laid over it.
+        vec3 etch = c * 1.85 + vec3(0.016, 0.026, 0.042) * (0.35 + 0.65 * (1.0 - night));
+        vec3 ink = mix(etch, c * 0.50, smoothstep(0.16, 0.42, bright));
+        c = mix(c, ink, clamp(contour * materialParams.air.y + minute * materialParams.look.z, 0.0, 1.0));
+
+        // The air between: the horizon's own colour, so the far ground ends in the sky with no edge.
+        float eye = materialParams.air.x;
+        float air = airBetween(dist, eye, eye + rel.y, materialParams.look.x);
+        // The last of the ground before the sky: seen from the air the Earth's edge is never a line, the
+        // lowest air being the thickest. So ground that lies far off and within a hair of the horizon's
+        // own angle is given over to the sky; hills standing above that angle keep their own distance's air.
+        float reach = sqrt(12742000.0 * max(eye, 30.0));
+        float dip = reach / 6371000.0;
+        float limb = (1.0 - smoothstep(0.0, 0.35 * dip + 0.0015, abs(d.y + dip))) * smoothstep(0.35, 0.70, dist / reach);
+        air = mix(air, 1.0, limb);
+        c = mix(c, skyColor(vec3(d.x, 0.0, d.z), sun, night), air);
+        c = tone(c);
+        c += materialParams.light.rgb * glitter * water * (1.0 - air);
+
+        // Terrain at or above the aircraft, as the panel marks it. Laid over everything else, in the
+        // instrument's own amber and red, shaded only enough to keep the ground's shape.
+        float mark = smoothstep(-45.0, -15.0, h - materialParams.warn.x) * materialParams.warn.y * (1.0 - water);
+        vec3 amber = toLinear(vec3(1.0, 0.698, 0.141));
+        vec3 red = toLinear(vec3(0.898, 0.282, 0.302));
+        float form = clamp(0.64 + 0.36 * (max(dot(relief, normalize(vec3(-0.45, 0.75, 0.35))), 0.0) * 1.25 + 0.1) * shade, 0.64, 1.0);
+        c = mix(c, mix(amber, red, materialParams.warn.w) * form, mark * materialParams.warn.z);
+        material.baseColor = vec4(c, 1.0);
+    }
+}

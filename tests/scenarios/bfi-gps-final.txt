@@ -1,0 +1,21 @@
+# Out of Boeing Field to Paine's ILS, GPS failing on the final: the path is withdrawn, the altitude held, and
+# nothing louder than a caution is said. An example of a flight written as text (tests/flights/Scenarios.h);
+# tests/run.sh flies it over the showcase's Seattle region.
+start runway KBFI 14R
+wind 200 12
+takeoff
+hand 330 3000
+fly 90
+direct KPAE
+director 3000
+fly 60
+destination KPAE 16R
+approach KPAE "ILS Z RWY 16R" "Vectors to final"
+fly 1500 until final
+fly 600 until agl < 1500
+fail gps
+fly 30
+snap path-lost
+expect alert GPS LOST
+expect no warning
+expect no crash

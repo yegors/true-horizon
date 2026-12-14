@@ -1,0 +1,22 @@
+# Python packages for the tools, the desktop checks and the web build.
+#   python -m pip install -r requirements.txt
+# Versions are the ones the project is built and checked with.
+
+# Desktop checks and the WebAssembly build, when no g++ or clang++ is installed
+ziglang==0.17.1
+
+# Data tools: terrain, airspace, approach packs, fonts
+numpy>=2.3
+shapely>=2.1
+fonttools>=4.61
+Pillow>=12.1
+
+# Approach plates: reading the PDFs (PyMuPDF is AGPL-3.0)
+PyMuPDF>=1.26
+pypdf>=6.8
+
+# Bench tools that talk to the panel over USB
+pyserial>=3.5
+
+# Spoken alerts: tools/make_voice.py (Piper is GPL-3.0)
+piper-tts>=1.9

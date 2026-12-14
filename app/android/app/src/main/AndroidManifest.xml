@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Every permission here is used, and says why. The app makes no internet calls at all:
+         no accounts, no analytics, no downloads. It talks only to the panel, on the panel's own
+         Wi-Fi network. -->
+
+    <!-- Opening the socket of the local link to the panel. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- From Android 17 a phone asks its owner before an app may talk to a device on a local
+         network. The panel at 192.168.5.1 is one. Asked when the first panel is joined. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Asking the phone to join the panel's network, and hearing when it has joined or lost it. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Reading the code on the panel's Phone page. The phone itself reads it; no picture is kept or sent. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <!-- The short buzz when a key is touched. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Keeping the link to the panel while the screen briefly shows something else. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- The one quiet line that says the link is being kept. Asked when a panel first connects. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- allowBackup, dataExtractionRules: the pairing key and the owner's data packs stay on this
+         phone. Nothing is copied to a cloud backup or to another phone.
+         largeHeap: a terrain region is unpacked in memory before the panel's code reads it. -->
+    <application
+        android:label="True Horizon"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:largeHeap="true"
+        android:theme="@style/TrueHorizon">
+        <!-- configChanges: turning the phone over, folding it or resizing the window must not
+             start the display again; nor must a change of the phone's text size or language. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".service.LinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+    </application>
+</manifest>

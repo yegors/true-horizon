@@ -1,0 +1,16 @@
+header.magic=18516
+header.version=6
+header.type=128
+header.sequence=1
+header.size=48
+nonce=16909060
+challenge=168496141
+phoneName="Pixel 9 Pro"
+mac[0]=225
+mac[1]=160
+mac[2]=171
+mac[3]=29
+mac[4]=116
+mac[5]=152
+mac[6]=112
+mac[7]=56

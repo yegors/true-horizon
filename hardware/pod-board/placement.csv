@@ -1,0 +1,98 @@
+ref,value,package,x_mm,y_mm,rotation_deg,side,fit
+U1,ESP32-S3-MINI-1-N8,ESP32-S3-MINI-1,15.70,10.25,180,top,smt
+U2,BQ25173-Q1,VSON-10 3x3,26.15,14.00,90,top,smt
+U3,TPS63001,VSON-10 3x3,35.50,15.65,0,top,smt
+U4,TPS61023,SOT-563,14.10,28.60,0,top,smt
+U5,BMP585,LGA-9 3.25x3.25,47.00,11.00,0,top,smt
+U6,MS4525DO,MS4525DO DIP-8 12.7,48.50,25.50,0,top,hand
+U7,ICM-42688-P,LGA-14 2.5x3,21.80,23.00,0,top,smt
+U8,IIS2MDC,LGA-12 2x2,57.40,15.50,0,top,smt
+U11,USBLC6-2SC6,SOT-23-6,33.00,10.30,0,top,smt
+J1,USB-C,USB-C 16P SMD,33.00,0.00,0,top,smt
+J2,cell,JST PH 2P top entry SMD,4.00,27.00,270,top,smt
+J3,laser,wire pads 6 x 2.0,1.75,13.00,90,top,hand
+J5,turbine,JST PH 3P top entry SMD,34.00,33.50,0,top,smt
+SW1,power,MSK12C02,44.50,1.75,0,top,smt
+SW2,BOOT,TS-1088 3.9x2.9,5.70,8.60,90,top,smt
+SW3,RESET,TS-1088 3.9x2.9,5.70,14.70,90,top,smt
+L1,2.2 uH,L 2.5x2.0,31.80,15.65,90,top,smt
+L2,1 uH,L 2.5x2.0,17.10,28.60,180,top,smt
+FB1,600 R bead,FB 0603,25.85,25.50,90,top,smt
+D1,green,LED 0603,50.60,0.95,0,top,smt
+D3,B5819W,SOD-123,30.50,28.20,180,top,smt
+D4,B5819W,SOD-123,35.50,28.20,180,top,smt
+D5,B5819W,SOD-123,30.50,25.80,180,top,smt
+D6,B5819W,SOD-123,35.50,25.80,180,top,smt
+D7,B5819W,SOD-123,30.50,23.40,180,top,smt
+D8,B5819W,SOD-123,35.50,23.40,180,top,smt
+D9,B5819W,SOD-123,29.00,18.50,270,top,smt
+D10,SMF15A,SOD-123F,33.00,21.00,180,top,smt
+Q1,AO3401A,SOT-23,21.90,27.60,90,top,smt
+Q2,BSS138,SOT-23,21.90,31.20,90,top,smt
+Q3,BSS138,SOT-23,45.30,34.80,90,top,smt
+Q4,BSS138,SOT-23,49.40,34.80,90,top,smt
+R1,5.1 k,R 0402,29.90,9.00,0,top,smt
+R2,5.1 k,R 0402,36.10,9.00,0,top,smt
+R3,100 k,R 0402,26.80,19.80,0,top,smt
+R4,470 R,R 0402,26.00,11.50,0,top,smt
+R5,240 k,R 0402,24.90,19.80,0,top,smt
+R6,100 k,R 0402,26.80,18.70,0,top,smt
+R7,100 k,R 0402,24.90,18.70,0,top,smt
+R8,100 R,R 0402,38.05,15.20,90,top,smt
+R9,100 k,R 0402,39.20,4.60,90,top,smt
+R10,732 k,R 0402,11.70,29.00,90,top,smt
+R11,100 k,R 0402,10.60,29.00,90,top,smt
+R12,100 k,R 0402,20.50,34.70,0,top,smt
+R13,10 k,R 0402,20.50,33.60,0,top,smt
+R14,100 k,R 0402,22.60,33.60,0,top,smt
+R15,1 k,R 0402,5.70,20.60,0,top,smt
+R16,10 k,R 0402,2.00,20.10,0,top,smt
+R17,2.2 k,R 0402,48.00,16.60,0,top,smt
+R18,2.2 k,R 0402,50.00,16.60,0,top,smt
+R19,4.7 k,R 0402,52.60,33.60,0,top,smt
+R20,4.7 k,R 0402,52.60,34.70,0,top,smt
+R21,100 k,R 0402,11.20,23.60,0,top,smt
+R22,100 k,R 0402,13.20,23.60,0,top,smt
+R23,10 k,R 0402,5.70,18.40,0,top,smt
+R24,1 k,R 0402,50.60,3.90,0,top,smt
+R25,1 M,R 0402,29.80,10.40,180,top,smt
+R26,100 k,R 0402,26.00,10.40,0,top,smt
+R27,100 k,R 0402,15.60,25.50,0,top,smt
+C1,4.7 uF,C 0603,29.30,13.40,90,top,smt
+C2,1 uF,C 0402,24.55,10.90,270,top,smt
+C3,10 uF,C 0603,26.00,17.00,0,top,smt
+C4,10 uF,C 0603,33.10,12.90,180,top,smt
+C5,100 nF,C 0402,38.05,17.10,90,top,smt
+C6,10 uF,C 0603,32.90,18.55,180,top,smt
+C7,10 uF,C 0603,35.95,18.55,0,top,smt
+C8,10 uF,C 0603,12.80,26.60,180,top,smt
+C9,22 uF,C 0805,14.70,31.10,180,top,smt
+C10,22 uF,C 0805,18.10,31.10,0,top,smt
+C11,100 nF,C 0402,22.60,34.70,0,top,smt
+C12,10 uF,C 0603,21.50,36.00,0,top,smt
+C13,22 uF,C 0805,26.20,7.60,90,top,smt
+C14,100 nF,C 0402,24.60,8.90,90,top,smt
+C15,1 uF,C 0402,5.70,19.50,0,top,smt
+C16,10 uF,C 0603,25.85,22.50,90,top,smt
+C17,100 nF,C 0402,44.00,16.60,0,top,smt
+C18,100 nF,C 0402,46.00,16.60,0,top,smt
+C19,100 nF,C 0402,52.60,35.80,0,top,smt
+C20,100 nF,C 0402,19.20,22.40,90,top,smt
+C21,2.2 uF,C 0402,24.45,22.40,90,top,smt
+C22,10 nF,C 0402,19.20,24.50,90,top,smt
+C23,1 uF,C 0402,56.30,17.60,0,top,smt
+C24,220 nF,C 0402,57.40,13.50,0,top,smt
+C25,100 nF,C 0402,58.40,17.60,0,top,smt
+C26,22 uF,C 0805,39.40,27.40,90,top,smt
+C27,22 uF,C 0805,39.40,23.80,90,top,smt
+C28,100 nF,C 0402,27.90,10.40,0,top,smt
+C30,100 nF,C 0402,15.20,23.60,0,top,smt
+TP1,TP TX0,testpad,40.00,4.00,0,bottom,dnp
+TP2,TP RX0,testpad,43.00,4.00,0,bottom,dnp
+TP3,TP 3V3,testpad,46.00,4.00,0,bottom,dnp
+TP4,TP GND,testpad,49.00,4.00,0,bottom,dnp
+TP5,TP 5V,testpad,52.00,4.00,0,bottom,dnp
+TP6,TP VBAT,testpad,12.00,35.00,0,bottom,dnp
+TP7,TP VGEN,testpad,41.50,26.00,0,bottom,dnp
+TP8,TP BOOT,testpad,56.60,12.50,0,bottom,dnp
+F1,2 A PTC,F 1206,9.00,33.60,0,top,smt

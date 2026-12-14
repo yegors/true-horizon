@@ -1,0 +1,17 @@
+header.magic=18516
+header.version=6
+header.type=16
+header.sequence=0
+header.size=64
+counter=20
+result=4
+command=20
+note="No approach data on the card"
+mac[0]=22
+mac[1]=128
+mac[2]=254
+mac[3]=146
+mac[4]=151
+mac[5]=124
+mac[6]=131
+mac[7]=157

@@ -1,0 +1,7 @@
+header.magic=18516
+header.version=6
+header.type=129
+header.sequence=0
+header.size=16
+appMs=123456
+nonce=202374880

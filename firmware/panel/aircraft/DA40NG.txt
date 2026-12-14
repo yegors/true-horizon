@@ -1,0 +1,99 @@
+# Diamond DA40 NG, a True Horizon aircraft profile (docs/guides/aircraft-profiles.md).
+# From the Airplane Flight Manual, Doc. 6.01.15-E, Revision 3 (1 July 2014). That is not the
+# current revision: check every figure against the manual and supplements for your aircraft.
+true-horizon-aircraft 1
+name          Diamond DA40 NG
+short         DA40 NG
+type          DA40
+manual        DA 40 NG AFM, Doc. 6.01.15-E, Rev. 3
+engine        Austro Engine E4-A
+fuel          Jet A, Jet A-1
+
+# Speeds, knots indicated (KIAS).
+vs0           60    # Stall, flaps LDG, 1,310 kg (5.3.5): the bottom of the white arc.
+vs1           66    # Stall, flaps UP, 1,310 kg: the bottom of the green arc.
+vfe           98    # Flaps LDG (2.2): the top of the white arc.
+vfe-takeoff   110   # Flaps T/O (2.2).
+takeoff-flaps T/O
+vno           130   # The top of the green arc.
+vne           172
+vo            113   # Operating manoeuvring speed above 1,180 kg (2.2). No VA is published.
+vr            67    # Flaps T/O, 1,280 kg and above (4A.2, 5.3.7). Lighter is slower.
+vy            72    # Flaps T/O, the take-off climb (4A.5.8, 5.3.8). No VX is published.
+vref          77    # Final approach, flaps LDG, 1,280 kg (4A.5.12, 4B.7).
+vg            88    # Best glide angle, flaps UP, one speed for every mass (3.1.2).
+flc-climb     88    # Cruise climb, flaps UP (4A.2, 5.3.9).
+flc-descent   120   # Not in the manual: under VNO, with room for turbulence.
+
+glide-ratio   9.7   # 1.59 NM for each 1,000 ft, still air, propeller windmilling (3.6, 5.3.15).
+                    # 9.4 without wheel fairings.
+glide-arrival-ft 1000   # Not in the manual: about what a full turn at 30 degrees of bank costs.
+crosswind-kt  25    # Demonstrated (section 5, page 5-10).
+ceiling-ft    16400 # Maximum operating altitude (2.11).
+
+mass-kg       1310  # Maximum take-off mass with MAM 40-662 (2.7); 1,280 without it.
+landing-mass-kg 1216  # Maximum landing mass (2.7); 1,280 with MAM 40-574.
+wing-area-m2  13.244
+power-kw      123.5 # Maximum take-off power, 5 minutes (2.4). Continuous: 92 %.
+max-rpm       2300  # Propeller, take-off, 5 minutes (2.4). Continuous: 2,100.
+propeller     Constant speed  # mt MTV-6-R/190-69, three blades (2.4).
+turbo-to-ft   16400 # Not in the manual: the simulator holds full power to the ceiling.
+usable-fuel-gal 28  # Standard tanks, 2 x 14.0 (2.14). 39 with the long-range tanks.
+fuel-total-gal 30   # 2 x 15.0 (2.14). 41 with the long-range tanks.
+load-limits   3.8 -1.52   # At VO, flaps UP (2.10).
+load-limit-flaps 2.0      # Flaps T/O or LDG.
+
+# Cruise, 1,310 kg, the ISA column (5.3.11): pressure altitude ft, % power, KTAS, US gal/h.
+cruise-row    2000   60  113  5.1
+cruise-row    2000   75  125  6.6
+cruise-row    4000   60  114  5.1
+cruise-row    6000   75  129  6.6
+cruise-row    8000   60  118  5.1
+cruise-row    8000   75  131  6.6
+cruise-row    10000  75  134  6.6
+cruise-row    12000  60  122  5.1
+
+# Take-off, flaps T/O, 1,310 kg, VR 67, 72 KIAS at 50 ft, MAX power, dry, paved, level, no wind,
+# the ISA column (5.3.7): pressure altitude ft, ground roll and to 50 ft, metres.
+takeoff-row-m 0      397  590
+takeoff-row-m 1000   418  616
+takeoff-row-m 2000   439  646
+takeoff-row-m 3000   463  677
+takeoff-row-m 4000   490  708
+takeoff-row-m 5000   519  745
+takeoff-row-m 6000   549  783
+takeoff-row-m 7000   585  828
+takeoff-row-m 8000   628  881
+takeoff-row-m 9000   674  937
+takeoff-row-m 10000  729  1000
+
+# Cruise climb, flaps UP, 88 KIAS, 92 % power, 1,310 kg, the ISA column (5.3.9):
+# pressure altitude ft, rate of climb ft/min.
+climb-kt      88
+climb-power   92
+climb-row     0      651
+climb-row     2000   644
+climb-row     4000   633
+climb-row     6000   621
+climb-row     8000   609
+climb-row     10000  596
+climb-row     12000  581
+climb-row     14000  568
+climb-row     16000  561
+climb-row     16400  546
+
+# Landing, flaps LDG, 1,310 kg, VREF 77, power idle, dry, paved, level, no wind, the ISA column
+# (5.3.12): pressure altitude ft, ground roll and over a 50 ft obstacle, metres.
+landing-row-m 0      318  650
+landing-row-m 1000   327  660
+landing-row-m 2000   336  670
+landing-row-m 3000   345  681
+landing-row-m 4000   356  692
+landing-row-m 5000   366  704
+landing-row-m 6000   378  717
+landing-row-m 7000   404  746
+landing-row-m 8000   452  806
+landing-row-m 9000   508  875
+landing-row-m 10000  565  936
+unpaved-roll  0.45  # Grass: 30 % more ground roll up to 5 cm, at least 45 % longer.
+landing-distance-ft 2150   # 650 m (2,133 ft), entered as the next 50 ft above it.

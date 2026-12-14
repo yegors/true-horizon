@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Try the simulator
+    url: https://true.aero/#fly
+    about: The panel's real firmware in your browser. Most questions about what it does are answered by flying it.
+  - name: Documentation
+    url: https://github.com/yegors/true-horizon/blob/main/docs/README.md
+    about: Guides, one page per system, and the certification track.

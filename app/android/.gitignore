@@ -1,0 +1,16 @@
+# Machine-local: where the Android SDK is.
+local.properties
+# Build output.
+.gradle/
+build/
+app/build/
+app/.cxx/
+.kotlin/
+# The key that signs release builds. Never committed.
+*.jks
+*.keystore
+keystore.properties
+# Android Studio.
+.idea/
+*.iml
+captures/

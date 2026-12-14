@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>True Horizon blackbox</title>
+<!-- online-map-style -->
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="app">
+  <header class="bar">
+    <div class="brand"><b>True Horizon</b><span title="Use --online-map only with non-sensitive data">Offline</span></div>
+    <button class="session" id="session" aria-expanded="false" aria-controls="list" title="All the logs">
+      <span class="n" id="sN"></span>
+      <span class="when"><b id="sDay"></b><span id="sTime"></span></span>
+    </button>
+    <button class="key step" id="kOlder" title="The log before this one">‹</button>
+    <button class="key step" id="kNewer" title="The log after this one">›</button>
+    <div class="figures" id="figures"></div>
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="log">Log</button>
+      <button class="tab" role="tab" data-tab="records">Records</button>
+      <button class="tab" role="tab" data-tab="figures">Figures</button>
+    </nav>
+  </header>
+
+  <div class="list" id="list" hidden>
+    <div class="list-head"><span>Session</span><span>Started</span><span>Ran</span><span>Went</span><span>Top</span><span>Alerts</span><span>Ended</span><span>Firmware</span><span>Size</span></div>
+    <div class="logs" id="logs" role="listbox" aria-label="Logs"></div>
+    <footer class="foot" id="folders"></footer>
+  </div>
+
+  <section class="map" id="mapCell">
+    <div id="map"></div>
+    <div class="legend" id="legend" hidden></div>
+    <div class="mapkeys">
+      <button class="key" id="kBase" title="Streets, or a satellite picture">Satellite</button>
+      <button class="key" id="kFollow" aria-pressed="false" title="Keep the cursor in the picture">Follow</button>
+      <button class="key" id="kFit" title="The whole track">Fit</button>
+    </div>
+  </section>
+
+  <aside class="side" id="side">
+    <div class="pane" id="paneLog">
+      <div class="filters" id="logFilters"></div>
+      <div class="lines" id="lines"></div>
+    </div>
+    <div class="pane" id="paneRecords" hidden></div>
+    <div class="pane" id="paneFigures" hidden></div>
+  </aside>
+
+  <div class="split" id="split" title="Drag to resize"></div>
+
+  <section class="timeline" id="timeline">
+    <div class="transport">
+      <div class="tp-keys">
+        <button class="key" id="kPlay" title="Play (space)" aria-pressed="false">Play</button>
+        <button class="key" id="kRate" title="How fast it plays">8×</button>
+      </div>
+      <span class="clock" id="clock"></span>
+      <div class="views" id="views"></div>
+    </div>
+    <div class="axis"><button class="key axis-gut" id="span" title="How much of the log is shown. Press for all of it"></button><canvas id="axisCanvas"></canvas></div>
+    <div class="lanes" id="lanes"></div>
+    <div class="cursor" id="cursor" hidden></div>
+    <div class="cursor peek" id="peek" hidden></div>
+  </section>
+
+  <div class="drop" id="drop" hidden>Drop a .BIN log</div>
+  <div class="status" id="status" hidden></div>
+</div>
+<!-- online-map-script -->
+<script type="module" src="app.js"></script>
+</body>
+</html>

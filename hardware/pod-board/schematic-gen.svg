@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 202.0 64.6" width="1616" height="517" font-family="Barlow, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="202.0" height="64.6" fill="#fbfaf7"/>
+<text x="6" y="8.6" font-size="4.2" font-weight="600" fill="#16191c">2  Turbine generator: three-phase rectifier and clamp</text>
+<path d="M6 11.2 H196.0" stroke="#16191c" stroke-width="0.25"/>
+<text x="6.0" y="18.6" font-size="2.9" font-weight="600" fill="#16191c">J5</text>
+<text x="15.0" y="18.6" font-size="2.5" fill="#16191c">turbine</text>
+<text x="6.0" y="21.7" font-size="1.9" fill="#6b757c">Three phase leads of the turbine&#x27;s brushless motor, any order</text>
+<rect x="32.0" y="23.5" width="34.0" height="15.6" fill="#ffffff" stroke="#16191c" stroke-width="0.25"/>
+<path d="M66.0 25.8 H70.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="65.0" y="26.6" font-size="2.0" fill="#16191c" text-anchor="end">phase A</text>
+<text x="66.6" y="25.4" font-size="1.35" fill="#6b757c">1</text>
+<text x="71.0" y="26.6" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">PH_A</text>
+<path d="M66.0 29.2 H70.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="65.0" y="30.0" font-size="2.0" fill="#16191c" text-anchor="end">phase B</text>
+<text x="66.6" y="28.8" font-size="1.35" fill="#6b757c">2</text>
+<text x="71.0" y="30.0" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">PH_B</text>
+<path d="M66.0 32.6 H70.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="65.0" y="33.4" font-size="2.0" fill="#16191c" text-anchor="end">phase C</text>
+<text x="66.6" y="32.2" font-size="1.35" fill="#6b757c">3</text>
+<text x="71.0" y="33.4" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">PH_C</text>
+<path d="M66.0 36.0 H70.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="65.0" y="36.8" font-size="2.0" fill="#16191c" text-anchor="end">tab</text>
+<text x="66.6" y="35.6" font-size="1.35" fill="#6b757c">MP</text>
+<text x="71.0" y="36.8" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#6b757c">n/c</text>
+<text x="102.0" y="18.6" font-size="2.5" font-weight="600" fill="#16191c" letter-spacing="0.2">PASSIVES AND SMALL PARTS</text>
+<text x="102.0" y="23.2" font-size="2.3" font-weight="600" fill="#16191c">D10</text>
+<text x="111.5" y="23.2" font-size="2.2" fill="#16191c">SMF15A</text>
+<text x="133.0" y="23.2" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">VGEN</text>
+<text x="158.0" y="23.2" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="23.2" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99">GND</text>
+<text x="102.0" y="26.6" font-size="2.3" font-weight="600" fill="#16191c">D3</text>
+<text x="111.5" y="26.6" font-size="2.2" fill="#16191c">B5819W</text>
+<text x="133.0" y="26.6" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">PH_B</text>
+<text x="158.0" y="26.6" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="26.6" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99">GND</text>
+<text x="102.0" y="30.0" font-size="2.3" font-weight="600" fill="#16191c">D4</text>
+<text x="111.5" y="30.0" font-size="2.2" fill="#16191c">B5819W</text>
+<text x="133.0" y="30.0" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">VGEN</text>
+<text x="158.0" y="30.0" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="30.0" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">PH_B</text>
+<text x="102.0" y="33.4" font-size="2.3" font-weight="600" fill="#16191c">D5</text>
+<text x="111.5" y="33.4" font-size="2.2" fill="#16191c">B5819W</text>
+<text x="133.0" y="33.4" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">PH_A</text>
+<text x="158.0" y="33.4" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="33.4" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99">GND</text>
+<text x="102.0" y="36.8" font-size="2.3" font-weight="600" fill="#16191c">D6</text>
+<text x="111.5" y="36.8" font-size="2.2" fill="#16191c">B5819W</text>
+<text x="133.0" y="36.8" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">VGEN</text>
+<text x="158.0" y="36.8" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="36.8" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">PH_A</text>
+<text x="102.0" y="40.2" font-size="2.3" font-weight="600" fill="#16191c">D7</text>
+<text x="111.5" y="40.2" font-size="2.2" fill="#16191c">B5819W</text>
+<text x="133.0" y="40.2" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">PH_C</text>
+<text x="158.0" y="40.2" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="40.2" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99">GND</text>
+<text x="102.0" y="43.6" font-size="2.3" font-weight="600" fill="#16191c">D8</text>
+<text x="111.5" y="43.6" font-size="2.2" fill="#16191c">B5819W</text>
+<text x="133.0" y="43.6" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">VGEN</text>
+<text x="158.0" y="43.6" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="43.6" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">PH_C</text>
+<text x="102.0" y="47.0" font-size="2.3" font-weight="600" fill="#16191c">C26</text>
+<text x="111.5" y="47.0" font-size="2.2" fill="#16191c">22 uF</text>
+<text x="133.0" y="47.0" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">VGEN</text>
+<text x="158.0" y="47.0" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="47.0" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99">GND</text>
+<text x="102.0" y="50.4" font-size="2.3" font-weight="600" fill="#16191c">C27</text>
+<text x="111.5" y="50.4" font-size="2.2" fill="#16191c">22 uF</text>
+<text x="133.0" y="50.4" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">VGEN</text>
+<text x="158.0" y="50.4" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="50.4" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99">GND</text>
+</svg>

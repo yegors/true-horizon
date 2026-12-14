@@ -1,0 +1,86 @@
+// The instruments: every shape and letter on the flight display, drawn in one pass over the
+// outside view. Colours are the display's own (sRGB) and are written as given.
+material {
+    name : ui,
+    shadingModel : unlit,
+    vertexDomain : device,
+    flipUV : false,
+    blending : transparent,
+    culling : none,
+    depthWrite : false,
+    depthCulling : false,
+    requires : [ uv0, uv1, color, custom0 ],
+    parameters : [
+        { type : sampler2d, name : atlas },
+        { type : sampler2d, name : scene },
+        { type : float4, name : frame, precision : high }   // xy 1 / the scene's size in pixels of the screen, z 1 when the scene's rows run upward, w dim 0..1
+    ],
+    variables : [ how ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.how = getCustom0();
+    }
+}
+fragment {
+    precision highp float;
+    float box(vec2 p, vec2 size, float r) {
+        vec2 q = abs(p) - size + r;
+        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    }
+    float grain(vec2 p) {
+        return fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    }
+    vec3 sceneAt(vec2 uv, float lod) {
+        if (materialParams.frame.z > 0.5) uv.y = 1.0 - uv.y;
+        return textureLod(materialParams_scene, uv, lod).rgb;
+    }
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 how = variable_how;
+        vec4 c = getColor();
+        vec2 uv = getUV0();
+        vec2 more = getUV1();
+        float cover = 1.0;
+        int mode = int(how.w + 0.5);
+        if (mode == 1) {
+            cover = texture(materialParams_atlas, uv).r;
+        } else if (mode == 2 || mode == 5) {
+            float d = box(uv, how.xy, how.z);
+            if (more.x > 0.0) cover = clamp(0.5 - (abs(d + more.x * 0.5) - more.x * 0.5), 0.0, 1.0);
+            else if (more.x < 0.0) {
+                // A soft edge: nothing at the edge itself, whole this far inside it.
+                float t = clamp(d / more.x, 0.0, 1.0);
+                cover = t * t * (3.0 - 2.0 * t);
+            } else cover = clamp(0.5 - d, 0.0, 1.0);
+        } else if (mode == 3) {
+            if (more.x > 0.0) {
+                // A glow: brightest along the line, gone `more.x` pixels beyond its edge.
+                float t = clamp(1.0 - (abs(uv.x) - how.x) / more.x, 0.0, 1.0);
+                cover = t * t;
+            } else cover = clamp(how.x + 0.5 - abs(uv.x), 0.0, 1.0);
+            if (how.y > 0.0) cover *= clamp((how.z * 0.5 - abs(mod(uv.y, how.y) - how.y * 0.5)) + 0.5, 0.0, 1.0);
+        }
+        vec2 at = gl_FragCoord.xy * materialParams.frame.xy;
+        if (mode == 4) {
+            // The outside view itself, a little darker toward the screen's edges, where the tapes are read.
+            vec2 q = (at - 0.5) * vec2(2.0, 1.55);
+            float edge = 1.0 - more.x * smoothstep(0.35, 1.45, dot(q, q));
+            c = vec4(sceneAt(uv, 0.0) * c.rgb * edge, 1.0);
+        } else if (mode == 5) {
+            // Glass: the outside view behind it, blurred, under the tint the vertex gives.
+            vec2 px = materialParams.frame.xy;
+            float lod = more.y;
+            vec2 s = at;
+            s.y = 1.0 - s.y;
+            float w = exp2(lod) * 0.75;
+            vec3 behind = (sceneAt(s + vec2(-w, -w) * px, lod) + sceneAt(s + vec2(w, -w) * px, lod) + sceneAt(s + vec2(-w, w) * px, lod) +
+                           sceneAt(s + vec2(w, w) * px, lod) + sceneAt(s, lod + 1.0) * 2.0) / 6.0;
+            c = vec4(mix(behind, c.rgb, c.a), 1.0);
+        }
+        float a = c.a * cover;
+        // Soft shades are broken up by a grain too fine to see, so they never show steps.
+        if (mode != 1 && mode != 4 && a > 0.004 && a < 0.996) a = clamp(a + grain(gl_FragCoord.xy) / 255.0, 0.0, 1.0);
+        material.baseColor = vec4(c.rgb * a * materialParams.frame.w, a);
+    }
+}

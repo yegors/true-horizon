@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 78.00 60.00" width="1092" height="840" font-family="Barlow, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="78.00" height="60.00" fill="#0e1113"/>
+<text x="9.00" y="5.58" fill="#e9eef0" font-size="2.3" font-weight="600" letter-spacing="0.12">SENSOR POD REV B  ·  UNDERSIDE</text>
+<rect x="9.00" y="13.00" width="60.00" height="38.00" rx="1.5" fill="#10352b" stroke="#6fd6a8" stroke-width="0.12"/>
+<path d="M44.20 51.20 V46.60 Q44.20 46.00 44.80 46.00 H61.80 Q62.40 46.00 62.40 46.60 V51.20 Z" fill="#0e1113"/>
+<path d="M44.20 51.00 V46.60 Q44.20 46.00 44.80 46.00 H61.80 Q62.40 46.00 62.40 46.60 V51.00" fill="none" stroke="#6fd6a8" stroke-width="0.12"/>
+<circle cx="66.50" cy="48.50" r="2.50" fill="none" stroke="#d7b56a" stroke-width="0.35" stroke-opacity="0.75"/>
+<circle cx="66.50" cy="48.50" r="1.10" fill="#0e1113"/>
+<circle cx="11.50" cy="48.50" r="2.50" fill="none" stroke="#d7b56a" stroke-width="0.35" stroke-opacity="0.75"/>
+<circle cx="11.50" cy="48.50" r="1.10" fill="#0e1113"/>
+<circle cx="66.50" cy="15.50" r="2.50" fill="none" stroke="#d7b56a" stroke-width="0.35" stroke-opacity="0.75"/>
+<circle cx="66.50" cy="15.50" r="1.10" fill="#0e1113"/>
+<circle cx="11.50" cy="15.50" r="2.50" fill="none" stroke="#d7b56a" stroke-width="0.35" stroke-opacity="0.75"/>
+<circle cx="11.50" cy="15.50" r="1.10" fill="#0e1113"/>
+<circle cx="28.00" cy="40.00" r="1.80" fill="none" stroke="#d7b56a" stroke-width="0.35" stroke-opacity="0.75"/>
+<circle cx="28.00" cy="40.00" r="1.10" fill="#0e1113"/>
+<circle cx="16.00" cy="40.00" r="1.80" fill="none" stroke="#d7b56a" stroke-width="0.35" stroke-opacity="0.75"/>
+<circle cx="16.00" cy="40.00" r="1.10" fill="#0e1113"/>
+<polygon points="40.820,45.300 39.820,45.300 39.820,43.500 40.820,43.500" fill="#d7b56a" fill-opacity="1"/>
+<polygon points="32.180,45.300 31.180,45.300 31.180,43.500 32.180,43.500" fill="#d7b56a" fill-opacity="1"/>
+<polygon points="40.820,49.300 39.820,49.300 39.820,47.500 40.820,47.500" fill="#d7b56a" fill-opacity="1"/>
+<polygon points="32.180,49.300 31.180,49.300 31.180,47.500 32.180,47.500" fill="#d7b56a" fill-opacity="1"/>
+<circle cx="16.690" cy="19.150" r="0.800" fill="#d7b56a"/>
+<circle cx="16.690" cy="19.150" r="0.400" fill="#0e1113"/>
+<circle cx="19.230" cy="19.150" r="0.800" fill="#d7b56a"/>
+<circle cx="19.230" cy="19.150" r="0.400" fill="#0e1113"/>
+<circle cx="21.770" cy="19.150" r="0.800" fill="#d7b56a"/>
+<circle cx="21.770" cy="19.150" r="0.400" fill="#0e1113"/>
+<circle cx="24.310" cy="19.150" r="0.800" fill="#d7b56a"/>
+<circle cx="24.310" cy="19.150" r="0.400" fill="#0e1113"/>
+<circle cx="24.310" cy="31.850" r="0.800" fill="#d7b56a"/>
+<circle cx="24.310" cy="31.850" r="0.400" fill="#0e1113"/>
+<circle cx="21.770" cy="31.850" r="0.800" fill="#d7b56a"/>
+<circle cx="21.770" cy="31.850" r="0.400" fill="#0e1113"/>
+<circle cx="19.230" cy="31.850" r="0.800" fill="#d7b56a"/>
+<circle cx="19.230" cy="31.850" r="0.400" fill="#0e1113"/>
+<circle cx="16.690" cy="31.850" r="0.800" fill="#d7b56a"/>
+<circle cx="16.690" cy="31.850" r="0.400" fill="#0e1113"/>
+<circle cx="29.000" cy="47.000" r="0.750" fill="#d7b56a"/>
+<polygon points="28.250,47.750 29.750,47.750 29.750,46.250 28.250,46.250" fill="#1b1f23" fill-opacity="0.25" stroke="#5b6770" stroke-width="0.07" stroke-dasharray="0.3 0.25"/>
+<circle cx="26.000" cy="47.000" r="0.750" fill="#d7b56a"/>
+<polygon points="25.250,47.750 26.750,47.750 26.750,46.250 25.250,46.250" fill="#1b1f23" fill-opacity="0.25" stroke="#5b6770" stroke-width="0.07" stroke-dasharray="0.3 0.25"/>
+<circle cx="23.000" cy="47.000" r="0.750" fill="#d7b56a"/>
+<polygon points="22.250,47.750 23.750,47.750 23.750,46.250 22.250,46.250" fill="#1b1f23" fill-opacity="0.25" stroke="#5b6770" stroke-width="0.07" stroke-dasharray="0.3 0.25"/>
+<circle cx="20.000" cy="47.000" r="0.750" fill="#d7b56a"/>
+<polygon points="19.250,47.750 20.750,47.750 20.750,46.250 19.250,46.250" fill="#1b1f23" fill-opacity="0.25" stroke="#5b6770" stroke-width="0.07" stroke-dasharray="0.3 0.25"/>
+<circle cx="17.000" cy="47.000" r="0.750" fill="#d7b56a"/>
+<polygon points="16.250,47.750 17.750,47.750 17.750,46.250 16.250,46.250" fill="#1b1f23" fill-opacity="0.25" stroke="#5b6770" stroke-width="0.07" stroke-dasharray="0.3 0.25"/>
+<circle cx="57.000" cy="16.000" r="0.750" fill="#d7b56a"/>
+<polygon points="56.250,16.750 57.750,16.750 57.750,15.250 56.250,15.250" fill="#1b1f23" fill-opacity="0.25" stroke="#5b6770" stroke-width="0.07" stroke-dasharray="0.3 0.25"/>
+<circle cx="27.500" cy="25.000" r="0.750" fill="#d7b56a"/>
+<polygon points="26.750,25.750 28.250,25.750 28.250,24.250 26.750,24.250" fill="#1b1f23" fill-opacity="0.25" stroke="#5b6770" stroke-width="0.07" stroke-dasharray="0.3 0.25"/>
+<circle cx="12.400" cy="38.500" r="0.750" fill="#d7b56a"/>
+<polygon points="11.650,39.250 13.150,39.250 13.150,37.750 11.650,37.750" fill="#1b1f23" fill-opacity="0.25" stroke="#5b6770" stroke-width="0.07" stroke-dasharray="0.3 0.25"/>
+<path d="M9.00 55.20 H69.00 M9.00 54.40 V56.00 M69.00 54.40 V56.00" stroke="#8a959c" stroke-width="0.08" fill="none"/>
+<text x="39.00" y="54.50" fill="#8a959c" font-size="1.5" text-anchor="middle">60 mm</text>
+<path d="M73.20 51.00 V13.00 M72.40 51.00 H74.00 M72.40 13.00 H74.00" stroke="#8a959c" stroke-width="0.08" fill="none"/>
+<text x="74.10" y="32.00" fill="#8a959c" font-size="1.5" transform="rotate(-90 74.10 32.00)" text-anchor="middle" dy="1.6">38 mm</text>
+<path d="M17.00 10.40 H10.00 m1.20 -0.7 l-1.20 0.7 l1.20 0.7" stroke="#6fd6a8" stroke-width="0.14" fill="none"/>
+<text x="18.00" y="10.90" fill="#6fd6a8" font-size="1.3" text-anchor="start" letter-spacing="0.14">FORWARD</text>
+</svg>

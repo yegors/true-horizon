@@ -1,0 +1,93 @@
+# Local work. Agents need explicit permission to read these folders.
+.private/
+.scratch/
+.secrets/
+.env
+.env.*
+*.local
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+local.properties
+*.log
+*.part
+.logview.json
+*.feed
+*.tsv
+!/tests/mutation/equivalent.tsv
+*.csv
+!/firmware/panel/partitions.csv
+!/hardware/pod-board/*.csv
+!/hardware/pod-board/fab/*.csv
+*.elf
+*.dmp
+*.pcap
+*.pcapng
+*.apk
+*.aab
+*.p8
+*.mobileprovision
+*.ovpn
+*.tfstate*
+.netrc
+.npmrc
+*.kml
+*.kmz
+*.fit
+*.tcx
+*.nmea
+*.igc
+*.[bB][iI][nN]
+!tests/data/**/*.bin
+!web/data/**/*.bin
+*.gpx.gz
+*.bin.gz
+/.idea/
+/.vscode/
+
+# Build output, downloaded data and the project-local Arduino cache
+/.build/
+/.arduino-cli/
+firmware/*/.theia/
+
+# The pod link's private Wi-Fi key (see docs/guides/getting-started.md)
+firmware/libraries/PodLink/src/PodLinkSecret.h
+
+# The commit one build was made from, written by tools/version.py --stamp (see docs/guides/releases.md)
+firmware/libraries/PodLink/src/FirmwareStamp.h
+
+# Blackbox logs, crash dumps and tracks pulled from a panel: they hold where it has been
+# (docs/certification/drives.md; tools/check_private.py refuses one that is tracked)
+LOGS/
+*.[cC][oO][rR][eE]
+*.[gG][pP][xX]
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# CAD editor backups and lock files
+*.sc.bak
+.~*.lock
+
+# Sensor pod build output: intermediate CAD scripts, renders and check reports
+/hardware/pod-mk2/build/
+/hardware/pod-board/build/
+/hardware/pod-board/kicad/build/
+
+# KiCad per-user state, footprint cache and lock files
+*.kicad_prl
+fp-info-cache
+~*.lck
+
+# zig's cache folders and a stray compiler listing, left by builds run from this folder
+/h/
+/o/
+/tmp/
+/z/
+/-

@@ -1,0 +1,85 @@
+name: True Horizon checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      extended:
+        description: Include Linux browser tests and randomized flight conditions
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: true-horizon-checks
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, true-horizon]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify committed files
+        run: python3 tools/check_private.py --staged
+      - name: Desktop checks and Seattle flights
+        run: bash tests/run.sh
+      - name: Compile both firmware profiles
+        run: |
+          for board in panel pod; do
+            python3 tools/version.py --stamp
+            arduino-cli compile --profile "$board" --build-path ".build/$board" "firmware/$board"
+          done
+      - name: Android tests and debug build
+        working-directory: app/android
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - name: Web panel, phone display and research simulator
+        run: |
+          npm ci --prefix sim-nxi
+          npm run typecheck --prefix sim-nxi
+          python3 web/build.py --check
+          test -s .build/web/g1000nxi-sim/simcore.wasm
+          test -s .build/web/app/app.mjs
+          node web/smoke.js
+      - name: Compare flight behaviour with the previous main commit
+        run: |
+          if git rev-parse --verify --quiet HEAD^ >/dev/null; then
+            TERRAIN=web/data/terrain.bin bash tools/flights.sh diff HEAD^ only=ci
+            head -c 60000 .build/flights-diff.txt >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Initial commit. No previous flights to compare."
+          fi
+      - name: Browser scenarios
+        if: inputs.extended
+        run: npm test --prefix sim-nxi
+      - name: Randomized flight conditions
+        if: inputs.extended
+        run: |
+          mkdir -p .build
+          g++ -std=c++17 -O1 -w -I tests/host -I firmware/libraries/PodLink/src -o .build/Flights tests/Flights.cpp
+          from=$(( 10#$(date -u +%j) * 100 ))
+          normal=dep-bfi,bfi-rnav-14r,pae-touch-go,pattern-kawo,map-turn,direct-past,class-b
+          abnormal=abn-gps-final,abn-pitot-climb,abn-static-desc,abn-baro-300,abn-engine-flat,dep-engine,pae-sink-rate,pae-low-slow,ups-stall-off,ups-spiral,dep-goaround
+          status=0
+          FUZZ=30 FUZZFROM=$from FUZZJOBS=4 FUZZDIR=.build/fuzz-normal FUZZONLY=$normal \
+            .build/Flights web/data/terrain.bin - - only=fuzz > .build/fuzz-normal.txt 2>&1 || status=$?
+          FUZZ=8 FUZZFROM=$from FUZZSET=abnormal FUZZJOBS=4 FUZZDIR=.build/fuzz-abnormal FUZZONLY=$abnormal \
+            .build/Flights web/data/terrain.bin - - only=fuzz > .build/fuzz-abnormal.txt 2>&1 || status=$?
+          {
+            echo "## Seeded days $from on"
+            for set in normal abnormal; do
+              echo
+              echo "### ${set^} flights"
+              echo
+              echo '```text'
+              sed -n '/^flight /,$p' ".build/fuzz-$set.txt" > ".build/fuzz-$set-summary.txt"
+              head -c 40000 ".build/fuzz-$set-summary.txt"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

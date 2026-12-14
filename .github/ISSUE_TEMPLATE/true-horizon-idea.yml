@@ -1,0 +1,35 @@
+name: Feature proposal
+description: A new function, a change to a rule, a new aircraft or new hardware.
+title: "Idea: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples. Omit locations, identifiers, keys and raw logs. See SECURITY.md for private reports.
+  - type: textarea
+    id: need
+    attributes:
+      label: The situation in the aircraft
+      description: What the pilot is doing, and what the display does not give them today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: What the pilot would see or hear. Say what it should do when its data is missing or doubted.
+    validations:
+      required: true
+  - type: textarea
+    id: basis
+    attributes:
+      label: What it rests on
+      description: A standard, a flight manual, how a certified instrument does it, a data source and its licence.
+  - type: checkboxes
+    id: will
+    attributes:
+      label: Your part
+      options:
+        - label: I can write it
+        - label: I can test it on hardware
+        - label: I can fly it in the simulator and report

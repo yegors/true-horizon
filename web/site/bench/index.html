@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>True Horizon Panel Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* One visual world, the panel's own: its night background, ink and ice, with amber kept for
+   caution. Layout: the panel on the left at its real pixels, a single column of bench
+   controls on the right; they stack under 1040px. */
+:root {
+  color-scheme: dark;
+  --night: #04070c;
+  --card: #0b1119;
+  --key: #141b25;
+  --rule: #1b2633;
+  --ink: #f2f6fa;
+  --dim: #93a5b8;
+  --faint: #5b6b7c;
+  --ice: #9be3ff;
+  --amber: #ffb224;
+  --danger: #ff5a5a;
+  --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+  --label: "Barlow Semi Condensed", "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--night);
+  color: var(--ink);
+  font: 400 14px/1.4 var(--body);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 348px;
+}
+button, input { font: inherit; color: inherit; }
+
+/* ---- The panel ---- */
+.stage {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+}
+.bezel {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 10px;
+  border-radius: 14px;
+  background: #010203;
+  box-shadow: 0 0 0 1px var(--rule), 0 30px 80px -30px #000;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 800 / 480;
+  border-radius: 4px;
+  background: var(--night);
+  touch-action: none;
+  cursor: crosshair;
+}
+.strip {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  color: var(--dim);
+  font-size: 13px;
+  min-height: 20px;
+}
+.strip .said { color: var(--ink); }
+.strip .said[data-level="2"] { color: var(--amber); }
+.strip .said[data-level="3"] { color: var(--danger); }
+
+/* ---- The bench ---- */
+.bench {
+  border-left: 1px solid var(--rule);
+  background: var(--card);
+  overflow-y: auto;
+  padding: 20px 20px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+h1 {
+  margin: 0;
+  font: 600 19px/1.2 var(--label);
+  letter-spacing: .02em;
+}
+.lede { margin: 4px 0 0; color: var(--dim); font-size: 13px; }
+section { display: flex; flex-direction: column; gap: 8px; }
+h2 {
+  margin: 0;
+  font: 600 11px/1 var(--label);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.key, .seg button {
+  border: 1px solid var(--rule);
+  background: var(--key);
+  border-radius: 7px;
+  padding: 6px 10px;
+  font: 500 13px/1.2 var(--label);
+  letter-spacing: .02em;
+  color: var(--dim);
+  cursor: pointer;
+}
+.key:hover, .seg button:hover { color: var(--ink); border-color: #2a3a4c; }
+/* What is selected is lit, not filled: only the source switch is a solid block. */
+.key[aria-pressed="true"], .seg button[aria-pressed="true"] {
+  color: var(--ink);
+  background: #1b2634;
+  border-color: #3a4d62;
+  box-shadow: inset 0 -2px 0 var(--ice);
+}
+.mode button[aria-pressed="true"] {
+  color: var(--night);
+  background: var(--ice);
+  border-color: var(--ice);
+  box-shadow: none;
+}
+/* A sensor that is not reporting normally says so in amber. */
+.seg button[data-off][aria-pressed="true"] { color: var(--amber); box-shadow: inset 0 -2px 0 var(--amber); }
+/* An area still on its way in. */
+.seg button[aria-busy="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--faint); }
+:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+.seg { display: flex; }
+.seg button { border-radius: 0; margin-left: -1px; flex: 1 1 auto; padding: 6px 8px; }
+.seg button:first-child { border-radius: 7px 0 0 7px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 7px 7px 0; }
+.seg button[aria-pressed="true"] { position: relative; z-index: 1; }
+.mode button { padding: 9px 10px; font-size: 14px; }
+.row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.row > span { color: var(--dim); font-size: 13px; }
+.row .seg button { font-size: 12px; padding: 5px 4px; }
+.dial {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 62px;
+  align-items: center;
+  gap: 10px;
+}
+.dial label { color: var(--dim); font-size: 13px; }
+.dial output {
+  text-align: right;
+  font: 500 13px/1 var(--label);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: var(--rule); }
+input[type="range"]::-moz-range-track { height: 2px; background: var(--rule); }
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px; height: 12px; margin-top: -5px;
+  border-radius: 50%;
+  background: var(--ice);
+  border: 0;
+}
+input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--ice); border: 0; }
+.note { margin: 0; color: var(--faint); font-size: 12px; }
+[hidden] { display: none !important; }
+.failed { padding: 40px; color: var(--amber); }
+
+@media (max-width: 1040px) {
+  html, body { height: auto; }
+  body { grid-template-columns: minmax(0, 1fr); }
+  .stage { padding: 16px; }
+  .bench { border-left: 0; border-top: 1px solid var(--rule); overflow: visible; }
+}
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="bezel"><canvas id="panel" width="800" height="480" aria-label="The panel's display. The mouse is a finger."></canvas></div>
+  <div class="strip">
+    <span id="hint"></span>
+    <span class="said" id="said" aria-live="polite"></span>
+  </div>
+</main>
+
+<aside class="bench">
+  <header>
+    <h1>Panel prototype</h1>
+    <p class="lede">The panel's own code, running here. Touch it with the mouse.</p>
+  </header>
+
+  <section>
+    <h2>Source</h2>
+    <div class="seg mode" id="mode">
+      <button type="button" id="mode-live" data-command="L">Bench sensors</button>
+      <button type="button" id="mode-sim" data-command="M">Simulator</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Terrain</h2>
+    <div class="seg" id="areas"></div>
+    <p class="note" id="area-note"></p>
+  </section>
+
+  <section>
+    <h2>Screen</h2>
+    <div class="keys" id="screens">
+      <button type="button" class="key" id="screen-flight" data-command="F">Flight</button>
+      <button type="button" class="key" id="screen-direct" data-command="D">Direct-to</button>
+      <button type="button" class="key" id="screen-plan" data-command="P">Plan</button>
+      <button type="button" class="key" id="screen-baro" data-command="A">Altimeter</button>
+      <button type="button" class="key" id="screen-director" data-command="T">Targets set</button>
+    </div>
+    <div class="keys" id="settings">
+      <button type="button" class="key" id="tab-0" data-command="1">Settings</button>
+      <button type="button" class="key" id="tab-1" data-command="2">Aircraft</button>
+      <button type="button" class="key" id="tab-2" data-command="3">Systems</button>
+      <button type="button" class="key" id="tab-3" data-command="4">Calibrate</button>
+      <button type="button" class="key" id="tab-4" data-command="5">Pod</button>
+      <button type="button" class="key" id="tab-5" data-command="6">Simulator</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Power</h2>
+    <div class="keys">
+      <button type="button" class="key" id="power-on" data-command="B" data-arg="0">Switch on again</button>
+      <button type="button" class="key" id="power-late" data-command="B" data-arg="1">Attitude 4 s late</button>
+      <button type="button" class="key" id="sound" aria-pressed="false">Voice</button>
+    </div>
+  </section>
+
+  <section id="sim-controls" hidden>
+    <h2>Put the aircraft in</h2>
+    <div class="keys">
+      <button type="button" class="key" id="sim-0" data-command="s" data-arg="0">Level flight</button>
+      <button type="button" class="key" id="sim-1" data-command="s" data-arg="1">Standard-rate turn</button>
+      <button type="button" class="key" id="sim-2" data-command="s" data-arg="2">Steep turn, 2 G</button>
+      <button type="button" class="key" id="sim-3" data-command="s" data-arg="3">Climb</button>
+      <button type="button" class="key" id="sim-4" data-command="s" data-arg="4">Descent</button>
+      <button type="button" class="key" id="sim-5" data-command="s" data-arg="5">Overbank</button>
+      <button type="button" class="key" id="sim-6" data-command="s" data-arg="6">Nose high</button>
+      <button type="button" class="key" id="sim-7" data-command="s" data-arg="7">Nose low</button>
+      <button type="button" class="key" id="sim-8" data-command="s" data-arg="8">Stall</button>
+      <button type="button" class="key" id="sim-9" data-command="s" data-arg="9">Dive at the ground</button>
+      <button type="button" class="key" id="sim-10" data-command="s" data-arg="10">Low and level</button>
+    </div>
+    <div class="keys">
+      <button type="button" class="key" id="sim-pause" data-command="p">Pause</button>
+      <button type="button" class="key" id="sim-air" data-command="k">Air data</button>
+    </div>
+    <p class="note">Drag the outside view to roll and pitch. Tap the aircraft symbol to level.</p>
+  </section>
+
+  <section id="live-scenes">
+    <h2>Bench</h2>
+    <div class="keys">
+      <button type="button" class="key" id="bench-0" data-command="b" data-arg="0">Parked</button>
+      <button type="button" class="key" id="bench-1" data-command="b" data-arg="1">Cruise</button>
+      <button type="button" class="key" id="bench-2" data-command="b" data-arg="2">Pod and fix lost</button>
+    </div>
+  </section>
+
+  <section id="live-sources">
+    <h2>Sensors</h2>
+    <div id="sources"></div>
+  </section>
+
+  <section id="live-readings">
+    <h2>Readings</h2>
+    <div id="readings"></div>
+  </section>
+
+  <p class="note">Terrain: Copernicus DEM GLO-90 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA. <a href="../terrain-notice.txt">Terrain licence and notice</a>. Runways: OurAirports. Obstacles: US FAA. Settings last until the page is reloaded.</p>
+</aside>
+
+<script src="../runtime.js"></script>
+<script>
+const W = 800, H = 480;
+const $ = id => document.getElementById(id);
+
+// Value ids, as in WebPanel.cpp.
+const ID = { live: 100, page: 101, tab: 102, booting: 103, paused: 104, air: 105, director: 106, brightness: 107,
+  speechSerial: 108, speechClip: 109, speechSamples: 110, soundGain: 111, alertLevel: 112, ground: 136 };
+const sources = [
+  { id: 20, name: "Attitude", options: [[1, "Reporting"], [0, "Silent"]] },
+  { id: 21, name: "Compass", options: [[3, "Magnetic"], [2, "Estimated"], [1, "Relative"], [0, "None"]] },
+  { id: 22, name: "Cabin static", options: [[1, "Reporting"], [0, "Silent"]] },
+  { id: 27, name: "GPS", options: [[2, "3D fix"], [1, "Searching"], [0, "Silent"]] },
+  { id: 23, name: "Pod", options: [[2, "Linked"], [1, "Out of reach"], [0, "Not paired"]] },
+  { id: 24, name: "Pitot", options: [[1, "Reporting"], [0, "Fault"]] },
+  { id: 25, name: "Laser", options: [[2, "Measuring"], [1, "No echo"], [0, "Fault"]] },
+  { id: 26, name: "Pod static", options: [[1, "Reporting"], [0, "Silent"]] },
+];
+const signed = (digits, unit) => v => {
+  const figure = Math.abs(v).toFixed(digits);
+  return (+figure === 0 ? "" : v > 0 ? "+" : "−") + figure + unit;
+};
+const plain = (digits, unit) => v => v.toFixed(digits) + unit;
+const readings = [
+  { id: 1, name: "Roll", min: -75, max: 75, step: 1, show: signed(0, "°") },
+  { id: 2, name: "Pitch", min: -35, max: 35, step: .5, show: signed(1, "°") },
+  { id: 3, name: "Heading", min: 0, max: 359, step: 1, show: v => String(Math.round(v) % 360).padStart(3, "0") + "°" },
+  { id: 5, name: "Turn rate", min: -9, max: 9, step: .1, show: signed(1, "°/s") },
+  { id: 4, name: "Load", min: -.5, max: 3.5, step: .05, show: plain(2, " G") },
+  { id: 6, name: "Slip", min: -12, max: 12, step: .5, show: signed(1, "°") },
+  { id: 7, name: "Airspeed", min: 0, max: 200, step: 1, show: plain(0, " kt") },
+  { id: 11, name: "Groundspeed", min: 0, max: 200, step: 1, show: plain(0, " kt") },
+  { id: 8, name: "Altitude", min: -500, max: 12000, step: 10, show: plain(0, " ft") },
+  { id: 9, name: "Vertical speed", min: -3000, max: 3000, step: 50, show: signed(0, " fpm") },
+  { id: 10, name: "Above ground", min: 0, max: 500, step: 1, show: plain(0, " ft") },
+];
+
+// Terrain the bench can load, each around an airport (web/build.py's AREAS cuts the same files).
+// at: where the simulator starts, [latitude, longitude, feet, true heading], a few miles from the
+// airport, which becomes the direct-to.
+const AREAS = [
+  { name: "none", label: "None",
+    note: "No terrain: the outside view keeps its flat grid, as the panel does without a card." },
+  { name: "toronto", label: "Toronto", airport: "CYYZ", at: [43.62, -79.83, 2500, 70],
+    note: "Flat. Farmland and suburbs around Toronto Pearson (CYYZ), 569 ft, Lake Ontario to the south-east." },
+  { name: "finger-lakes", label: "Finger Lakes", airport: "KITH", at: [42.60, -76.66, 2000, 145],
+    note: "Hills, gorges, rivers and long lakes. Low over Cayuga Lake, 11 NM from Ithaca Tompkins (KITH), 1,099 ft." },
+  { name: "aspen", label: "Aspen", airport: "KASE", at: [39.17, -106.92, 12000, 200],
+    note: "Mountains. 4 NM south-west of Aspen–Pitkin County (KASE), 7,820 ft, facing the Maroon Bells and Pyramid Peak, 14,000 ft." },
+];
+let area = "none", areaWanted = "none";
+
+let panel, memory, hand;
+const canvas = $("panel"), context = canvas.getContext("2d");
+let image = null, imageBuffer = null;
+
+function cString(at) {
+  const m = new Uint8Array(memory.buffer);
+  let end = at;
+  while (m[end]) end++;
+  return new TextDecoder().decode(m.subarray(at, end));
+}
+
+// ---- Sound: the panel's recorded phrases (16 kHz mu-law), played by the page. ----
+let audio = null, playing = null, spoken = 0, saidUntil = 0;
+function say() {
+  const serial = panel.get(ID.speechSerial);
+  if (serial === spoken) return;
+  spoken = serial;
+  const at = panel.get(ID.speechClip), samples = panel.get(ID.speechSamples);
+  const phrase = cString(panel.text(1));
+  $("said").textContent = at ? "“" + phrase + "”" : "Chime";
+  $("said").dataset.level = String(panel.get(ID.alertLevel));
+  saidUntil = performance.now() + 3500;
+  const gain = panel.get(ID.soundGain);
+  if (!audio || !gain) return;
+  if (playing) try { playing.stop(); } catch (e) {}
+  const volume = audio.createGain();
+  volume.gain.value = gain;
+  volume.connect(audio.destination);
+  if (!at) {  // An alert with no recording: two notes.
+    [880, 1175].forEach((hz, i) => {
+      const tone = audio.createOscillator();
+      tone.frequency.value = hz;
+      tone.connect(volume);
+      tone.start(audio.currentTime + i * .18);
+      tone.stop(audio.currentTime + i * .18 + .16);
+    });
+    return;
+  }
+  const ulaw = new Uint8Array(memory.buffer, at, samples);
+  const buffer = audio.createBuffer(1, samples, 16000), pcm = buffer.getChannelData(0);
+  for (let i = 0; i < samples; i++) {
+    const u = ~ulaw[i] & 255, magnitude = (((u & 15) << 3) + 132 << (u >> 4 & 7)) - 132;
+    pcm[i] = (u & 128 ? -magnitude : magnitude) / 32768;
+  }
+  playing = audio.createBufferSource();
+  playing.buffer = buffer;
+  playing.connect(volume);
+  playing.start();
+}
+$("sound").addEventListener("click", () => {
+  const on = $("sound").getAttribute("aria-pressed") !== "true";
+  $("sound").setAttribute("aria-pressed", String(on));
+  if (on) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      audio.resume().catch(() => {});
+    } catch (refused) {  // No sound here: the caption under the panel still says what was spoken.
+      audio = null;
+      $("sound").setAttribute("aria-pressed", "false");
+    }
+  } else {
+    if (playing) try { playing.stop(); } catch (e) {}
+    audio = null;
+  }
+});
+
+// ---- Terrain ----
+const areaFiles = new Map();  // Each area's file, once fetched: choosing it again is instant.
+async function areaFile(name) {
+  if (!areaFiles.has(name)) {
+    const response = await fetch(`../areas/${name}.txt`);
+    if (!response.ok) throw new Error(`areas/${name}.txt: ${response.status}`);
+    const text = (await response.text()).trim(), letters = atob(text), bytes = new Uint8Array(letters.length);
+    for (let i = 0; i < letters.length; i++) bytes[i] = letters.charCodeAt(i);
+    const unzipped = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    areaFiles.set(name, new Uint8Array(await new Response(unzipped).arrayBuffer()));
+  }
+  return areaFiles.get(name);
+}
+function setDirect(ident) {
+  if (!ident) { panel.directTo(1); return; }
+  const m = new Uint8Array(memory.buffer, panel.identBuffer(), 8);
+  m.fill(0);
+  m.set(new TextEncoder().encode(ident).slice(0, 7));
+  panel.directTo(0);
+}
+async function chooseArea(name) {
+  const a = AREAS.find(each => each.name === name);
+  areaWanted = name;
+  syncAreas();
+  try {
+    const region = name === "none" ? null : await areaFile(name);
+    if (areaWanted !== name) return;  // Another was chosen while this one loaded.
+    if (!region) {
+      panel.regionClear();
+      setDirect(null);
+    } else {
+      if (hand(region, panel.regionBuffer, panel.regionReady) < 0) throw new Error(name + " is not a terrain region");
+      const [lat, lon, ft, hdg] = a.at;
+      panel.origin(lat, lon, ft, hdg, 0, 0);
+      setDirect(null);
+      panel.tick(clock());  // A frame with no leg first, as the showcase does: then the new leg is the airport.
+      setDirect(a.airport);
+    }
+    area = name;
+  } catch (error) {
+    console.error(error);
+    areaWanted = area;
+    $("area-note").textContent = `${a.label} could not be loaded: ${error.message || error}`;
+    syncAreas(false);
+    return;
+  }
+  syncAreas();
+  sync();
+}
+function groundNote() {
+  const ft = panel.get(ID.ground), a = AREAS.find(each => each.name === area);
+  return area === "none" || !isFinite(ft) ? "" : ` Over ${a.label}, ground ${Math.round(ft).toLocaleString("en-US")} ft.`;
+}
+function syncAreas(withNote = true) {
+  for (const a of AREAS) {
+    const b = $("area-" + a.name);
+    press(b.id, a.name === area && areaWanted === area);
+    b.setAttribute("aria-busy", String(a.name === areaWanted && areaWanted !== area));
+  }
+  if (withNote) {
+    const a = AREAS.find(each => each.name === areaWanted);
+    $("area-note").textContent = areaWanted !== area ? `Loading ${a.label}…` : a.note;
+  }
+}
+
+// ---- The bench controls ----
+const held = new Set();  // Readings being dragged: the page does not write back over them.
+function build() {
+  for (const a of AREAS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.id = "area-" + a.name;
+    b.textContent = a.label;
+    b.addEventListener("click", () => chooseArea(a.name));
+    $("areas").append(b);
+  }
+  syncAreas();
+  for (const s of sources) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const seg = document.createElement("div");
+    seg.className = "seg";
+    seg.id = "source-" + s.id;
+    for (const [value, label] of s.options) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.id = `source-${s.id}-${value}`;
+      b.textContent = label;
+      if (value !== s.options[0][0]) b.dataset.off = "";
+      b.addEventListener("click", () => { panel.set(s.id, value); sync(); });
+      seg.append(b);
+    }
+    const name = document.createElement("span");
+    name.textContent = s.name;
+    row.append(name, seg);
+    $("sources").append(row);
+  }
+  for (const r of readings) {
+    const row = document.createElement("div");
+    row.className = "dial";
+    const label = document.createElement("label"), input = document.createElement("input"), out = document.createElement("output");
+    input.type = "range";
+    input.id = "reading-" + r.id;
+    input.min = r.min;
+    input.max = r.max;
+    input.step = r.step;
+    label.htmlFor = input.id;
+    label.textContent = r.name;
+    out.id = "shown-" + r.id;
+    out.htmlFor = input.id;
+    input.addEventListener("input", () => { panel.set(r.id, +input.value); out.textContent = r.show(+input.value); });
+    input.addEventListener("pointerdown", () => held.add(r.id));
+    for (const end of ["pointerup", "pointercancel", "blur"]) input.addEventListener(end, () => held.delete(r.id));
+    // Double-click returns a reading to rest.
+    input.addEventListener("dblclick", () => {
+      const rest = r.id === 4 ? 1 : 0;
+      if (rest < r.min || rest > r.max) return;
+      panel.set(r.id, rest);
+      sync();
+    });
+    row.append(label, input, out);
+    $("readings").append(row);
+  }
+  for (const b of document.querySelectorAll("[data-command]"))
+    b.addEventListener("click", () => {
+      panel.command(b.dataset.command.charCodeAt(0), +(b.dataset.arg || 0));
+      sync();
+    });
+}
+const press = (id, on) => $(id).setAttribute("aria-pressed", String(!!on));
+function sync() {
+  const live = !!panel.get(ID.live), page = panel.get(ID.page), tab = panel.get(ID.tab);
+  press("mode-live", live);
+  press("mode-sim", !live);
+  $("sim-controls").hidden = live;
+  for (const id of ["live-scenes", "live-sources", "live-readings"]) $(id).hidden = !live;
+  press("screen-flight", page === 0);
+  press("screen-direct", page === 2);
+  press("screen-baro", page === 3);
+  press("screen-director", panel.get(ID.director));
+  for (let i = 0; i < 6; i++) press("tab-" + i, page === 1 && tab === i);
+  press("sim-pause", panel.get(ID.paused));
+  press("sim-air", panel.get(ID.air));
+  for (const s of sources) {
+    const now = panel.get(s.id);
+    for (const [value] of s.options) press(`source-${s.id}-${value}`, value === now);
+  }
+  for (const r of readings) {
+    if (held.has(r.id)) continue;
+    const v = panel.get(r.id);
+    $("reading-" + r.id).value = v;
+    $("shown-" + r.id).textContent = r.show(v);
+  }
+  $("hint").textContent = live
+    ? panel.get(ID.booting) ? "Switching on. Each instrument joins when its sensor reports." : "Bench sensors. The readings are set on the right."
+    : "Simulator. Drag the outside view to fly." + groundNote();
+  canvas.style.filter = `brightness(${(.25 + .75 * panel.get(ID.brightness) / 100).toFixed(3)})`;
+}
+
+// ---- The mouse as a finger ----
+function at(event) {
+  const box = canvas.getBoundingClientRect();
+  return [Math.round((event.clientX - box.left) * W / box.width), Math.round((event.clientY - box.top) * H / box.height)];
+}
+canvas.addEventListener("pointerdown", e => {
+  if (!panel || (e.pointerType === "mouse" && e.button !== 0)) return;
+  canvas.setPointerCapture(e.pointerId);
+  panel.touch(0, ...at(e));
+  e.preventDefault();
+});
+canvas.addEventListener("pointermove", e => { if (panel && canvas.hasPointerCapture(e.pointerId)) panel.touch(1, ...at(e)); });
+for (const end of ["pointerup", "pointercancel"])
+  canvas.addEventListener(end, e => {
+    if (!panel) return;
+    panel.touch(2, ...at(e));
+    sync();
+  });
+
+// ---- Running ----
+const clock = () => (performance.now() + 1000) >>> 0;
+let synced = 0;
+function frame() {
+  const now = clock();
+  panel.tick(now);
+  if (imageBuffer !== memory.buffer) {
+    imageBuffer = memory.buffer;
+    image = new ImageData(new Uint8ClampedArray(imageBuffer, panel.pixels(), W * H * 4), W, H);
+  }
+  context.putImageData(image, 0, 0);
+  say();
+  if (saidUntil && performance.now() > saidUntil) {
+    saidUntil = 0;
+    $("said").textContent = "";
+  }
+  if (now - synced > 200) {
+    synced = now;
+    sync();
+  }
+  requestAnimationFrame(frame);
+}
+async function boot() {
+  // The program sits beside this folder (web/build.py puts it there); runtime.js speaks WASI to it.
+  const response = await fetch("../panel.wasm");
+  if (!response.ok) throw new Error("../panel.wasm: " + response.status + ". Run python web/build.py --serve.");
+  ({ panel, memory, hand } = await TrueHorizon.start(await response.arrayBuffer(), { log: line => console.log(line) }));
+  const utc = new Date();
+  panel.start(clock(), utc.getUTCHours() * 3600 + utc.getUTCMinutes() * 60 + utc.getUTCSeconds());
+  build();
+  sync();
+  requestAnimationFrame(frame);
+}
+boot().catch(error => {
+  console.error(error);
+  document.querySelector(".stage").innerHTML = '<p class="failed">The panel could not start in this browser: ' + String(error.message || error) + "</p>";
+});
+</script>
+</body>
+</html>

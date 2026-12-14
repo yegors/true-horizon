@@ -1,0 +1,175 @@
+@font-face {
+  font-family: "Roboto";
+  src: url("fonts/Roboto.ttf") format("truetype");
+  font-weight: 100 900;
+  font-stretch: 75% 100%;
+}
+:root {
+  --bezel: #2a2c30;
+  --bezel-edge: #17181a;
+  --bezel-hi: #3a3d42;
+  --key: #1d1f22;
+  --key-text: #e8e8e8;
+  --panel: #0d0e10;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #050506; color: #ddd; font-family: "Roboto", system-ui, sans-serif; overflow: hidden; }
+#stage { position: absolute; inset: 0 0 18px 0; display: flex; align-items: center; justify-content: center; }
+#panel { position: relative; transform-origin: 0 0; }
+#notice { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; font-size: 10px; line-height: 18px; text-align: center; color: #666; background: #050506; }
+
+#loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: #050506; z-index: 50; color: #aaa; font-size: 14px; }
+#loading.done { display: none; }
+#loading .spin { width: 36px; height: 36px; border: 3px solid #333; border-top-color: #0bd; border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---- A display unit: the bezel around a 1024 x 768 screen ---- */
+.gdu { position: absolute; background: linear-gradient(180deg, var(--bezel-hi), var(--bezel) 8%, var(--bezel) 92%, #222427); border-radius: 18px; box-shadow: inset 0 0 0 2px var(--bezel-edge), 0 10px 30px rgba(0,0,0,.6); }
+.gdu .screen { position: absolute; background: #000; border: 3px solid #000; box-shadow: 0 0 0 2px #111; overflow: hidden; }
+.gdu .screen canvas { position: absolute; left: 0; top: 0; width: 1024px; height: 768px; }
+.gdu .label { position: absolute; color: #bfc3c8; font-size: 12px; letter-spacing: .04em; text-align: center; pointer-events: none; user-select: none; }
+.gdu .brand { position: absolute; color: #7a7f86; font-size: 13px; letter-spacing: .3em; }
+
+.key { position: absolute; background: linear-gradient(180deg, #34373c, var(--key)); border: 1px solid #0c0d0e; border-radius: 5px; color: var(--key-text); font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; box-shadow: 0 2px 0 #0a0a0b, inset 0 1px 0 rgba(255,255,255,.08); letter-spacing: .03em; }
+.key:active, .key.down { transform: translateY(1px); box-shadow: 0 1px 0 #0a0a0b; background: linear-gradient(180deg, #2a2d31, #18191c); }
+.key.soft { border-radius: 3px; font-size: 0; height: 22px; }
+.key.small { font-size: 11px; }
+.key .lit { position: absolute; bottom: 3px; left: 50%; width: 14px; margin-left: -7px; height: 3px; border-radius: 2px; background: #333; }
+.key .lit.on { background: #3cff6a; box-shadow: 0 0 6px #3cff6a; }
+
+.knob { position: absolute; border-radius: 50%; cursor: grab; user-select: none; touch-action: none; }
+.knob .face { position: absolute; pointer-events: none; }
+.knob svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.knob .hl { stroke: transparent; transition: stroke .12s; }
+.knob.hover-outer .hl-outer, .knob.hover-inner .hl-inner, .knob.hover-push .hl-push { stroke: rgba(140, 200, 255, .85); filter: drop-shadow(0 0 2px rgba(140, 200, 255, .9)); }
+.knob.hover-push { cursor: pointer; }
+.knob.hover-outer, .knob.hover-inner { cursor: grab; }
+.knob:active { cursor: grabbing; }
+.knob .tip { display: none; }
+/* The tip sits under the knob's drawing, not under its (larger) hit area, after a moment's hover. */
+@keyframes tipIn { from { opacity: 0; } to { opacity: 1; } }
+.knob:hover .tip { display: block; animation: tipIn .2s .6s both; position: absolute; top: 88%; left: 50%; transform: translateX(-50%); white-space: nowrap; background: #000c; color: #bbb; font-size: 10px; padding: 2px 5px; border-radius: 3px; margin-top: 4px; z-index: 5; pointer-events: none; }
+
+.joystick { position: absolute; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #55595f, #1c1d20 70%); box-shadow: 0 2px 4px #000, inset 0 0 0 2px #111; cursor: pointer; }
+
+/* ---- The audio panel ---- */
+.gma { position: absolute; background: linear-gradient(180deg, var(--bezel-hi), var(--bezel) 6%, var(--bezel)); border-radius: 12px; box-shadow: inset 0 0 0 2px var(--bezel-edge), 0 10px 30px rgba(0,0,0,.6); }
+.gma .key { font-size: 11px; flex-direction: column; }
+.gma .key .ann { width: 18px; height: 4px; border-radius: 2px; background: #2b2b2b; margin-top: 3px; }
+.gma .key .ann.on { background: #3cff6a; box-shadow: 0 0 5px #3cff6a; }
+.gma .title { position: absolute; left: 0; right: 0; text-align: center; color: #7a7f86; font-size: 10px; letter-spacing: .2em; }
+
+/* The GMA 1347 at its native layout (cns): keys, triangular annunciators, brackets, knob, DISPLAY BACKUP. */
+.gma > div { position: absolute; }
+.gma .brk { border: 1.5px solid #d9dbde; border-radius: 6px; box-sizing: border-box; pointer-events: none; }
+.gma .brk-lbl { background: #2b2d31; color: #e9e9e9; font: 700 8px/10px Roboto, Arial, sans-serif; text-align: center; letter-spacing: .02em; pointer-events: none; }
+.gma .tri { clip-path: polygon(0 0, 100% 0, 50% 100%); background: #c9ccd0; outline: 2px solid #2b2d31; pointer-events: none; }
+.gma .tri.on { background: #3cff6a; }
+.gma .gkey { box-sizing: border-box; border-radius: 5px; background: linear-gradient(180deg, #46494e, #26282b 55%, #1d1e21); box-shadow: 0 1.5px 0 #0b0b0c, inset 0 0 0 1px #121315, inset 0 1px 0 rgba(255,255,255,.12); color: #f1f1f1; font: 700 8.5px/9px Roboto, Arial, sans-serif; display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; user-select: none; }
+.gma .gkey:active { transform: translateY(1px); box-shadow: 0 .5px 0 #0b0b0c, inset 0 0 0 1px #121315; }
+.gma .gkey .mkr { display: inline-block; border-bottom: 1px solid #f1f1f1; line-height: 8px; }
+.gma .photocell { border-radius: 50%; background: radial-gradient(circle at 40% 35%, #3a3c40, #0d0e10); pointer-events: none; }
+.gma .gma-txt { color: #e9e9e9; font: 700 8.5px/11px Roboto, Arial, sans-serif; text-align: center; white-space: nowrap; letter-spacing: .03em; pointer-events: none; }
+.gma .gma-txt .pp { margin: 0 1px; }
+.gma .gma-txt .ring { display: inline-block; width: 7px; height: 7px; border: 1.3px solid #e9e9e9; border-radius: 50%; vertical-align: -1px; }
+.gma .gma-ann { color: #d9dbde; font: 700 8.5px/11px Roboto, Arial, sans-serif; text-align: center; pointer-events: none; }
+.gma .gma-ann.on { color: #3cff6a; text-shadow: 0 0 4px #3cff6a; }
+.gma .knob { border-radius: 50%; }
+.gma .dbkup { border-radius: 50%; cursor: pointer; background: radial-gradient(circle at 42% 38%, #ff5a4a, #e3261c 55%, #a8140e); box-shadow: 0 0 0 3px #1b1c1e, 0 2px 3px #000; }
+.gma .dbkup:active { transform: translateY(1px); }
+body.nxi-lamptest .gma .tri { background: #3cff6a; }
+
+/* ---- The switch panel below the displays ---- */
+.switches { position: absolute; display: flex; gap: 14px; align-items: flex-start; padding: 10px 16px; background: #141518; border-radius: 10px; box-shadow: inset 0 0 0 1px #000; }
+.sw { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 62px; cursor: pointer; user-select: none; }
+.sw .lever { width: 16px; height: 34px; border-radius: 8px; background: #2c2e32; position: relative; box-shadow: inset 0 0 0 1px #000; }
+.sw .lever::after { content: ""; position: absolute; left: 1px; width: 14px; height: 18px; border-radius: 7px; background: linear-gradient(180deg, #e8e8e8, #9a9a9a); top: 15px; transition: top .08s; }
+.sw.on .lever::after { top: 1px; }
+.sw .name { font-size: 9px; color: #c8c8c8; text-align: center; letter-spacing: .04em; line-height: 1.15; }
+.sw.red .lever::after { background: linear-gradient(180deg, #e04040, #902020); }
+.sel { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.sel select { background: #222; color: #ddd; border: 1px solid #444; font-size: 10px; }
+.sel .name { font-size: 9px; color: #c8c8c8; }
+/* The DA40 NG switch groups (cns): placard captions, ON/OFF marks, three-position levers, the key. */
+.switches { gap: 10px; align-items: stretch; justify-content: space-between; }
+.swgrp { display: flex; flex-direction: column; align-items: center; padding: 2px 8px 4px; border: 1px solid #3a3d42; border-top: none; border-radius: 0 0 6px 6px; }
+.swgrp .cap { font-size: 9px; color: #e6e6e6; letter-spacing: .14em; margin: -2px 0 4px; padding: 0 6px; background: #141518; border-top: 1px solid #3a3d42; width: 100%; text-align: center; }
+.swgrp .note { font-size: 7.5px; color: #9a9a9a; text-align: center; margin-top: 2px; line-height: 1.1; }
+.swrow { display: flex; gap: 8px; align-items: flex-start; }
+.sw { width: 54px; position: relative; }
+.sw .pos { position: absolute; top: 0; left: 0; height: 34px; display: flex; flex-direction: column; justify-content: space-between; font-size: 7px; color: #8d8d8d; }
+.sw.sw3 .lever::after { top: 8px; }
+.sw.sw3.p0 .lever::after { top: 1px; }
+.sw.sw3.p2 .lever::after { top: 15px; }
+.sw .pos3 { position: absolute; top: -1px; left: 0; height: 36px; display: flex; flex-direction: column; justify-content: space-between; font-size: 7px; color: #8d8d8d; line-height: 1; }
+.pushbtn { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 46px; user-select: none; }
+.pushbtn .cap { width: 24px; height: 24px; margin: 5px 0; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #6b6e74, #26282c 75%); box-shadow: 0 2px 0 #000, inset 0 0 0 1px #000; cursor: pointer; }
+.pushbtn.on .cap { transform: translateY(1px); box-shadow: 0 1px 0 #000, inset 0 0 0 1px #000; background: radial-gradient(circle at 40% 35%, #55585e, #1d1f22 75%); }
+.pushbtn .name, .keysw .name { font-size: 9px; color: #c8c8c8; text-align: center; letter-spacing: .04em; line-height: 1.15; }
+.keysw { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 78px; user-select: none; }
+.keysw .face { position: relative; width: 74px; height: 40px; cursor: pointer; }
+.keysw .face::before { content: ""; position: absolute; left: 22px; top: 6px; width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle at 45% 40%, #d7d7d7, #7d7d7d 60%, #3c3c3c); box-shadow: 0 0 0 2px #0b0b0b; }
+.keysw .slot { position: absolute; left: 35px; top: 9px; width: 4px; height: 24px; border-radius: 2px; background: #1a1a1a; transform: rotate(-55deg); transition: transform .1s; }
+.keysw[data-pos=on] .slot { transform: rotate(0deg); }
+.keysw[data-pos=start] .slot { transform: rotate(55deg); }
+.keysw .l { position: absolute; font-size: 7.5px; color: #9a9a9a; }
+.keysw .l.off { left: 0; top: 3px; }
+.keysw .l.on { left: 31px; top: -5px; }
+.keysw .l.start { right: -2px; top: 3px; }
+.keysw[data-pos=off] .l.off, .keysw[data-pos=on] .l.on, .keysw[data-pos=start] .l.start { color: #fff; }
+.switches .park { font-size: 10px; color: #ccc; }
+.lamp { width: 44px; height: 18px; border-radius: 3px; font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center; background: #2a1c00; color: #554000; }
+.lamp.on { background: #ffbf00; color: #000; box-shadow: 0 0 8px #ffbf00; }
+
+/* ---- Overlays ---- */
+#hud { position: fixed; right: 10px; top: 8px; display: flex; gap: 6px; z-index: 20; opacity: .35; transition: opacity .2s; }
+#hud:hover { opacity: 1; }
+#hud button { background: #1b1d20; color: #ccc; border: 1px solid #333; border-radius: 4px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+#hud button.on { background: #0b5560; color: #fff; }
+
+#instructor { position: fixed; top: 0; right: 0; bottom: 18px; width: 380px; background: #111316f2; border-left: 1px solid #2a2d31; z-index: 30; overflow-y: auto; padding: 12px 14px 30px; font-size: 12px; }
+#instructor h2 { font-size: 13px; color: #0cd; margin: 16px 0 6px; letter-spacing: .06em; text-transform: uppercase; }
+#instructor h2:first-child { margin-top: 0; }
+#instructor label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; color: #bbb; }
+#instructor input[type=range] { flex: 1; }
+#instructor input[type=number], #instructor input[type=text], #instructor select { background: #1c1e22; color: #ddd; border: 1px solid #333; border-radius: 3px; padding: 2px 4px; width: 110px; }
+#instructor button { background: #1f2a33; color: #dfe; border: 1px solid #2f4a5a; border-radius: 3px; padding: 4px 8px; margin: 2px; cursor: pointer; font-size: 12px; }
+#instructor button:hover { background: #29404e; }
+#instructor .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
+#instructor .row { display: flex; flex-wrap: wrap; gap: 4px; }
+#instructor .val { color: #8fd; font-variant-numeric: tabular-nums; }
+#instructor .fail { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+#instructor .note { color: #777; font-size: 11px; }
+
+#help { position: fixed; inset: 40px; background: #0d0f12f5; border: 1px solid #333; border-radius: 10px; z-index: 40; padding: 20px 28px; overflow: auto; font-size: 13px; color: #ccc; columns: 2; column-gap: 40px; }
+#help h3 { color: #0cd; margin: 0 0 6px; font-size: 14px; break-after: avoid; }
+#help table { border-collapse: collapse; margin-bottom: 14px; break-inside: avoid; }
+#help td { padding: 2px 10px 2px 0; vertical-align: top; }
+#help kbd { background: #222; border: 1px solid #444; border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; font-family: inherit; font-size: 12px; color: #eee; }
+/* pfdx: the real bezel carries no title text; the 1 s key-light test at power-up. */
+.gdu .brand { display: none; }
+body.nxi-lamptest .key, body.nxi-lamptest .gma .key { color: #fff; text-shadow: 0 0 4px #fff; }
+body.nxi-lamptest .key .lit, body.nxi-lamptest .gma .key .ann { background: #3cff6a; box-shadow: 0 0 6px #3cff6a; }
+/* pfd: the bezel legends and keys as printed on the DA40 NG GDU 1050 / 1054 (PG p20, p114). */
+.gdu .legend { position: absolute; color: #e6e6e6; text-align: center; pointer-events: none; user-select: none; line-height: 1; font-weight: 500; }
+.gdu .legend.name { font-size: 16px; letter-spacing: .02em; }
+.gdu .legend.cap { font-size: 14px; }
+.gdu .legend.cap .push, .gdu .legend .push { font-size: 8px; letter-spacing: .04em; }
+.gdu .legend.pan { font-size: 15px; }
+.gdu .legend.tiny { font-size: 8px; line-height: 1.05; letter-spacing: .02em; }
+.gdu .legend.tiny sup { font-size: 7px; vertical-align: 4px; display: inline-block; line-height: .95; margin-left: 1px; }
+.gdu .legend.left { text-align: right; padding-right: 92px; }
+.gdu .legend .crsbaro { display: inline-block; margin: 0 2px; font-size: 14px; }
+.gdu .key { border-radius: 6px; font-size: 11.5px; font-weight: 600; background: linear-gradient(180deg, #3a3d42, #1d1f22 70%); border: 1px solid #0a0b0c; box-shadow: 0 2px 0 #050506, inset 0 1px 0 rgba(255,255,255,.10), 0 0 0 2px #2a2c30; }
+.gdu .key.xfer { font-size: 18px; font-weight: 400; }
+.gdu .key.nose { flex-direction: column; font-size: 12px; line-height: 1; }
+.gdu .key.nose .sm { font-size: 7.5px; letter-spacing: .03em; }
+.gdu .key .dto { display: inline-block; border: 1.5px solid #e8e8e8; border-left: none; border-radius: 0 7px 7px 0; padding: 0 2px 0 1px; font-size: 10px; line-height: 11px; }
+.gdu .key .dtoa { font-size: 10px; margin-left: -6px; }
+.gdu .key.soft { font-size: 9px; color: #e8e8e8; height: 28px; border-radius: 6px; }
+.gdu .skledge { position: absolute; background: linear-gradient(180deg, #3b3e43, #232528); border-radius: 2px; box-shadow: 0 1px 0 #0b0b0c; }
+.gdu .sknotch { position: absolute; width: 2px; height: 10px; background: #111214; }
+.gdu .jsarrows { position: absolute; pointer-events: none; }
+.gdu .jsarrows svg { width: 100%; height: 100%; }
+.gdu .legend.dflt { text-align: left; padding-left: 56px; }
+.gdu .key.xfer { font-size: 20px; font-weight: 700; }

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 202.0 64.6" width="1616" height="517" font-family="Barlow, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="202.0" height="64.6" fill="#fbfaf7"/>
+<text x="6" y="8.6" font-size="4.2" font-weight="600" fill="#16191c">5  Laser rangefinder</text>
+<path d="M6 11.2 H196.0" stroke="#16191c" stroke-width="0.25"/>
+<text x="6.0" y="18.6" font-size="2.9" font-weight="600" fill="#16191c">J3</text>
+<text x="15.0" y="18.6" font-size="2.5" fill="#16191c">laser</text>
+<text x="6.0" y="21.7" font-size="1.9" fill="#6b757c">Solder pads for the LR1200E2&#x27;s six-core lead</text>
+<rect x="32.0" y="23.5" width="34.0" height="15.6" fill="#ffffff" stroke="#16191c" stroke-width="0.25"/>
+<path d="M28.0 25.8 H32.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="33.0" y="26.6" font-size="2.0" fill="#16191c">GND</text>
+<text x="31.4" y="25.4" font-size="1.35" fill="#6b757c" text-anchor="end">1</text>
+<text x="27.0" y="26.6" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99" text-anchor="end">GND</text>
+<path d="M28.0 29.2 H32.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="33.0" y="30.0" font-size="2.0" fill="#16191c">VCC</text>
+<text x="31.4" y="28.8" font-size="1.35" fill="#6b757c" text-anchor="end">2</text>
+<text x="27.0" y="30.0" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e" text-anchor="end">V_LSR</text>
+<path d="M66.0 25.8 H70.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="65.0" y="26.6" font-size="2.0" fill="#16191c" text-anchor="end">I/O (reserved)</text>
+<text x="66.6" y="25.4" font-size="1.35" fill="#6b757c">3</text>
+<text x="71.0" y="26.6" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#6b757c">n/c</text>
+<path d="M66.0 29.2 H70.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="65.0" y="30.0" font-size="2.0" fill="#16191c" text-anchor="end">TXD (module out)</text>
+<text x="66.6" y="28.8" font-size="1.35" fill="#6b757c">4</text>
+<text x="71.0" y="30.0" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_TXD_RAW</text>
+<path d="M66.0 32.6 H70.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="65.0" y="33.4" font-size="2.0" fill="#16191c" text-anchor="end">RXD (module in)</text>
+<text x="66.6" y="32.2" font-size="1.35" fill="#6b757c">5</text>
+<text x="71.0" y="33.4" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_RXD</text>
+<path d="M66.0 36.0 H70.0" stroke="#16191c" stroke-width="0.2"/>
+<text x="65.0" y="36.8" font-size="2.0" fill="#16191c" text-anchor="end">SW-SHOT</text>
+<text x="66.6" y="35.6" font-size="1.35" fill="#6b757c">6</text>
+<text x="71.0" y="36.8" font-size="2.05" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_SW</text>
+<text x="102.0" y="18.6" font-size="2.5" font-weight="600" fill="#16191c" letter-spacing="0.2">PASSIVES AND SMALL PARTS</text>
+<text x="102.0" y="23.2" font-size="2.3" font-weight="600" fill="#16191c">Q1</text>
+<text x="111.5" y="23.2" font-size="2.2" fill="#16191c">AO3401A</text>
+<text x="133.0" y="23.2" font-size="1.8" fill="#6b757c">G</text>
+<text x="136.0" y="23.2" font-size="2.0" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_GATE</text>
+<text x="152.5" y="23.2" font-size="1.8" fill="#6b757c">S</text>
+<text x="155.5" y="23.2" font-size="2.0" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">5V</text>
+<text x="172.0" y="23.2" font-size="1.8" fill="#6b757c">D</text>
+<text x="175.0" y="23.2" font-size="2.0" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">V_LSR</text>
+<text x="102.0" y="26.6" font-size="2.3" font-weight="600" fill="#16191c">Q2</text>
+<text x="111.5" y="26.6" font-size="2.2" fill="#16191c">BSS138</text>
+<text x="133.0" y="26.6" font-size="1.8" fill="#6b757c">G</text>
+<text x="136.0" y="26.6" font-size="2.0" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_EN</text>
+<text x="152.5" y="26.6" font-size="1.8" fill="#6b757c">S</text>
+<text x="155.5" y="26.6" font-size="2.0" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99">GND</text>
+<text x="172.0" y="26.6" font-size="1.8" fill="#6b757c">D</text>
+<text x="175.0" y="26.6" font-size="2.0" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_GD</text>
+<text x="102.0" y="30.0" font-size="2.3" font-weight="600" fill="#16191c">R12</text>
+<text x="111.5" y="30.0" font-size="2.2" fill="#16191c">100 k</text>
+<text x="133.0" y="30.0" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">5V</text>
+<text x="158.0" y="30.0" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="30.0" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_GATE</text>
+<text x="102.0" y="33.4" font-size="2.3" font-weight="600" fill="#16191c">R13</text>
+<text x="111.5" y="33.4" font-size="2.2" fill="#16191c">10 k</text>
+<text x="133.0" y="33.4" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_GATE</text>
+<text x="158.0" y="33.4" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="33.4" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_GD</text>
+<text x="102.0" y="36.8" font-size="2.3" font-weight="600" fill="#16191c">R14</text>
+<text x="111.5" y="36.8" font-size="2.2" fill="#16191c">100 k</text>
+<text x="133.0" y="36.8" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_EN</text>
+<text x="158.0" y="36.8" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="36.8" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99">GND</text>
+<text x="102.0" y="40.2" font-size="2.3" font-weight="600" fill="#16191c">R15</text>
+<text x="111.5" y="40.2" font-size="2.2" fill="#16191c">1 k</text>
+<text x="133.0" y="40.2" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_TXD_RAW</text>
+<text x="158.0" y="40.2" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="40.2" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_TXD</text>
+<text x="102.0" y="43.6" font-size="2.3" font-weight="600" fill="#16191c">R16</text>
+<text x="111.5" y="43.6" font-size="2.2" fill="#16191c">10 k</text>
+<text x="133.0" y="43.6" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">3V3</text>
+<text x="158.0" y="43.6" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="43.6" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_SW</text>
+<text x="102.0" y="47.0" font-size="2.3" font-weight="600" fill="#16191c">C11</text>
+<text x="111.5" y="47.0" font-size="2.2" fill="#16191c">100 nF</text>
+<text x="133.0" y="47.0" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">5V</text>
+<text x="158.0" y="47.0" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="47.0" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#16191c">LSR_GATE</text>
+<text x="102.0" y="50.4" font-size="2.3" font-weight="600" fill="#16191c">C12</text>
+<text x="111.5" y="50.4" font-size="2.2" fill="#16191c">10 uF</text>
+<text x="133.0" y="50.4" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#b3261e">V_LSR</text>
+<text x="158.0" y="50.4" font-size="2.1" fill="#6b757c">to</text>
+<text x="162.5" y="50.4" font-size="2.1" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" fill="#1c5d99">GND</text>
+</svg>

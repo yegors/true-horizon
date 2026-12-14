@@ -1,0 +1,89 @@
+// Things drawn on and over the ground in plain colour: runways and their markings, obstacles,
+// and their lights. Each vertex says its colour, how brightly it glows, and for a light its size.
+material {
+    name : solid,
+    shadingModel : unlit,
+    flipUV : false,
+    blending : transparent,
+    culling : none,
+    depthWrite : false,
+    depthCulling : true,
+    requires : [ color, custom0, custom1 ],
+    parameters : [
+        { type : float3, name : sun, precision : high },
+        { type : float4, name : light, precision : high },  // rgb the sun's light, a night 0..1
+        { type : float4, name : look, precision : high },   // x visibility m, y fade (0..1) for the whole object
+        { type : float4, name : air, precision : high }     // x the eye's height m above the sea
+    ],
+    variables : [ how, beam ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        // custom0: x glow, y 1 when the air does not fade it, z a light's size in metres (0 for a surface),
+        // w which corner of the light this vertex is (0..3).
+        vec4 how = getCustom0();
+        material.how = how;
+        vec3 rel = material.worldPosition.xyz - getWorldCameraPosition();
+        float dist = length(rel);
+        // custom1: the way a light shines when it shines one way only (w 1), such as the lamps across a
+        // runway's end, green to one side and red to the other. It is seen from in front of it alone.
+        vec4 beam = getCustom1();
+        material.beam = vec4(1.0);
+        if (beam.w > 0.5) {
+            mat4 m = getWorldFromModelMatrix();
+            vec3 way = mat3(m[0].xyz, m[1].xyz, m[2].xyz) * beam.xyz;
+            material.beam.x = smoothstep(0.0, 0.10, dot(-rel / max(dist, 1.0), way));
+        }
+        // Far ground is drawn from fewer points than near ground, and can stand tens of metres above a
+        // runway in a valley. So everything here is drawn a little nearer the eye along its own line of
+        // sight: it stays exactly where it is on the screen, and comes out in front of the ground it lies on.
+        material.worldPosition.y += 0.3;
+        material.worldPosition.xyz -= rel * 0.25;
+        if (how.z > 0.0) {
+            // A light: a small square facing the eye, never smaller than a few pixels. By night it is
+            // given room for the glow around it.
+            vec3 right = getWorldFromViewMatrix()[0].xyz, up = getWorldFromViewMatrix()[1].xyz;
+            float size = max(how.z, dist * 0.0016) * (1.0 + 1.6 * materialParams.light.a);
+            vec2 corner = vec2(mod(how.w, 2.0), floor(how.w * 0.5)) * 2.0 - 1.0;
+            material.worldPosition.xyz += (right * corner.x + up * corner.y) * size;
+            material.how.zw = corner;
+        }
+    }
+}
+fragment {
+    precision highp float;
+//#include sky.glsl
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 v = getColor();
+        vec3 c = toLinear(v.rgb);
+        vec3 rel = getWorldPosition() - getWorldCameraPosition();
+        float dist = length(rel);
+        float night = materialParams.light.a;
+        float glow = variable_how.x;
+        float alpha = v.a * materialParams.look.y;
+        vec3 d = rel / max(dist, 1.0);
+        float eye = materialParams.air.x;
+        float air = variable_how.y < 0.5 ? airBetween(dist, eye, eye + rel.y, materialParams.look.x) : 0.0;
+        vec3 far = skyColor(vec3(d.x, 0.0, d.z), materialParams.sun, night);
+        if (glow <= 0.0) {
+            // A surface: lit as level ground is, faded by the air as the ground is.
+            float sunOn = max(materialParams.sun.y, 0.0) / (0.42 + 0.58 * clamp(materialParams.sun.y * 2.4, 0.0, 1.0));
+            c *= materialParams.light.rgb * sunOn * 1.95 + mix(vec3(0.0100, 0.0150, 0.0260), vec3(0.165, 0.225, 0.345), 1.0 - night) +
+                 vec3(0.150, 0.200, 0.300) * night * 0.85;
+            c = tone(mix(c, far, air));
+        } else if (abs(variable_how.z) + abs(variable_how.w) > 0.0) {
+            // A light: a small bright heart, brighter than white so that it blooms, and by night a
+            // soft glow around it. The air dims it but does not colour it.
+            float r = length(variable_how.zw) * (1.0 + 1.6 * night);
+            float heart = 1.0 - smoothstep(0.25, 1.0, r);
+            float halo = exp(-r * r * 1.1) * night * 0.10;
+            c *= glow * (1.0 + 0.9 * night) * (1.0 - air * 0.6);
+            alpha *= clamp(heart + halo, 0.0, 1.0) * variable_beam.x;
+        } else {
+            // Something that glows and is not a light.
+            c = tone(mix(c * glow, far, air * 0.6));
+        }
+        material.baseColor = vec4(c * alpha, alpha);
+    }
+}

@@ -1,0 +1,90 @@
+# Piper PA-28-181 Archer III, a True Horizon aircraft profile (docs/guides/aircraft-profiles.md).
+# From the Pilot's Operating Handbook, Report VB-2266 (issued 16 April 2013, revised 22 April 2013),
+# for the G1000 Archer III, serial numbers 2843701 and up. Piper gives its performance as graphs:
+# the tables below were read from them at the standard-temperature line, at 2,550 lb and no wind,
+# and are no better than a graph can be read. Check every figure against the POH and supplements
+# carried in your aircraft.
+true-horizon-aircraft 1
+name          Piper PA-28-181 Archer III
+short         PA-28-181
+type          P28A
+manual        Archer III POH, VB-2266 (2013)
+engine        Lycoming O-360-A4M
+fuel          100LL, 100
+
+# Speeds, knots indicated (KIAS), at 2,550 lb.
+vs0           45    # Stall, flaps 40 (3.3): the bottom of the white arc (2.5).
+vs1           50    # Stall, flaps up (3.3): the bottom of the green arc.
+vfe           102   # Any flap setting (2.3): the top of the white arc.
+takeoff-flaps 25    # Short field, the second notch (4.5). Normal take-off: flaps up.
+vno           125   # The top of the green arc (2.3).
+vne           154
+vo            113   # Operating manoeuvring speed at 2,550 lb; 98 at 1,917 lb (2.3). No VA is published.
+vr            60    # Normal take-off, flaps up (4.5). Short field: 55, with flaps 25.
+vx            64    # (4.3) No change with altitude is published.
+vy            76    # (4.3) No change with altitude is published.
+vref          66    # Final approach, flaps 40 (4.3, 4.5). Initial approach: 75.
+vg            76    # Power-off glide, flaps up, 2,550 lb (3.3). The only glide speed given.
+flc-climb     87    # En-route climb (4.5).
+flc-descent   110   # Not in the handbook: under VNO, with room for turbulence.
+
+glide-ratio   11.3  # The glide chart's example (figure 5-33): 11.2 NM from 6,000 ft, 76 KIAS, flaps
+                    # up, power off, no wind. The chart is drawn at 2,250 lb.
+glide-arrival-ft 1000   # Not in the handbook: a circuit's worth.
+crosswind-kt  17    # Demonstrated (4.3).
+ceiling-ft    14085 # Service ceiling (figure 5-15). Absolute: 16,400.
+
+mass-lb       2550  # Maximum take-off and landing, normal category (2.11). Utility: 2,130.
+landing-mass-lb 2550
+wing-area-sqft 170  # Not in VB-2266, which gives 15.0 lb/sq ft at 2,550 lb (1.17); 170.0 in the
+                    # Archer II POH, VB-790.
+power-hp      180   # (1.3, 2.7)
+max-rpm       2700  # (2.7)
+propeller     Fixed pitch  # Sensenich 76EM8S14-0-62, two blades (1.5).
+usable-fuel-gal 48  # 2 x 24.0 (2.21).
+fuel-total-gal 50   # (2.21)
+load-limits   3.8 -1.5    # Normal category (2.17). Utility: +4.4 and -1.7.
+
+# Cruise, 2,550 lb, wheel fairings on (figures 5-20 to 5-20b): pressure altitude ft, % power,
+# KTAS, US gal/h. The handbook prints the true airspeed at ISA - 15 and ISA + 30 degrees; at
+# standard temperature it is a third of the way between, rounded down (at 10,000 ft it is printed).
+# Fuel by the tables' heads: 55 and 65 % best economy, 75 % best power.
+cruise-row    2000   55  106  8.2
+cruise-row    2000   65  115  9.5
+cruise-row    4000   75  124  11.0
+cruise-row    6000   55  107  8.2
+cruise-row    6000   65  117  9.5
+cruise-row    6000   75  126  11.0
+cruise-row    10000  55  108  8.2
+cruise-row    10000  65  119  9.5
+
+# Climb, flaps up, 76 KIAS, full throttle, 2,550 lb, the standard-temperature line of figure 5-15,
+# rounded down: pressure altitude ft, ft/min.
+climb-kt      76
+climb-row     0      690
+climb-row     2000   606
+climb-row     4000   522
+climb-row     6000   436
+climb-row     8000   349
+climb-row     10000  264
+climb-row     12000  178
+
+# Short-field take-off, flaps 25, rotation 55, 60 KIAS at 50 ft, 2,550 lb, full throttle before
+# brake release, paved, level, dry, no wind (figures 5-7 and 5-11), rounded up to 10 ft: pressure
+# altitude ft, ground roll and to 50 ft, feet.
+takeoff-row-ft 0     1140 1610
+takeoff-row-ft 2000  1320 1850
+takeoff-row-ft 4000  1500 2100
+takeoff-row-ft 6000  1710 2400
+takeoff-row-ft 8000  1970 2740
+
+# Landing, flaps 40, 66 KIAS, power off, maximum braking, paved, level, dry, no wind, 2,550 lb
+# (figures 5-35 and 5-37; the graphs end at 7,000 ft), rounded up to 10 ft: pressure altitude ft,
+# ground roll and over a 50 ft obstacle, feet.
+landing-row-ft 0     920  1410
+landing-row-ft 2000  970  1450
+landing-row-ft 4000  1020 1510
+landing-row-ft 6000  1090 1580
+landing-row-ft 7000  1130 1610
+unpaved-roll  0.45  # Not in the handbook: the panel's own allowance, as with the line left out.
+landing-distance-ft 1450   # 1,410 ft, entered as the next 50 ft above it.

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G1000 NXi simulator · DA40 NG · True Horizon</title>
+<meta name="description" content="A functional simulation of the G1000 NXi integrated flight deck in a Diamond DA40 NG, flown on the same simulator as True Horizon, for A/B comparison.">
+<link rel="preload" href="fonts/Roboto.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="loading"><div class="spin"></div><div id="loading-text">Loading the simulator…</div></div>
+<div id="stage">
+  <div id="panel"></div>
+</div>
+<div id="hud">
+  <button id="btn-instructor" title="Instructor station (I)">Instructor</button>
+  <button id="btn-view" title="Cycle the view: both displays, PFD, MFD (V)">View</button>
+  <button id="btn-sound" title="Sound on or off (M)">Sound</button>
+  <button id="btn-help" title="Keys and controls (?)">?</button>
+</div>
+<aside id="instructor" hidden></aside>
+<div id="help" hidden></div>
+<footer id="notice">An independent simulation for usability research. Not affiliated with or endorsed by Garmin or Diamond Aircraft; G1000 and G1000 NXi are trademarks of Garmin Ltd. or its subsidiaries. Not for flight: the data is not current and the behaviour is not certified.<br>Terrain: Copernicus DEM GLO-90 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA. <a href="terrain-notice.txt">Terrain licence and notice</a>. Airports: OurAirports. Procedures, obstacles, airspace and charts: US Federal Aviation Administration.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

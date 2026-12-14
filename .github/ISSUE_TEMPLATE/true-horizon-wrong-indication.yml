@@ -1,0 +1,54 @@
+name: Wrong or missing indication
+description: The display showed something wrong, or stayed quiet when it should have spoken.
+title: "Wrong indication: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is the most useful report there is. Say what the panel showed and what was true.
+        Report exploitable weaknesses privately. See SECURITY.md. Do not post tracks, recordings, pairing codes or personal details.
+  - type: textarea
+    id: showed
+    attributes:
+      label: What the panel showed
+      description: The reading, alert or guidance, in the panel's own words. Use a simulation or describe the display in words.
+    validations:
+      required: true
+  - type: textarea
+    id: truth
+    attributes:
+      label: What was true, and how you know
+      description: The other instrument, the chart, the flight manual page, the simulator's own figures.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happened
+      options:
+        - In the browser (true.aero or a local build)
+        - The panel's simulator
+        - On the bench, real sensors
+        - On the road
+        - In the air
+        - A desktop check or a flight test
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: "Settings → Blackbox → This session, the Firmware row."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it again
+      description: Reproduce with a simulator scenario or invented values. Omit your route, location and device identifiers.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Summarize measurements. Do not attach recordings, tracks, crash dumps or raw diagnostics.

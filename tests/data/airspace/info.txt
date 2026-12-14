@@ -1,0 +1,20 @@
+gnc-airspace 2
+checksum dc99a271
+effective 2026-10-29
+expires 2026-12-24
+airspaces 87
+vertices 2603
+tolerance 25 m
+Class-B 20
+Class-C 22
+Class-D 17
+restricted 19
+prohibited 1
+danger 0
+warning 0
+alert 1
+advisory 5
+MOA 2
+source FAA Aeronautical Information Services open data (Class_Airspace, Special_Use_Airspace), provided for public use
+elevations OurAirports airports.csv (public domain), for limits given above an aerodrome
+note Published boundaries only: no NOTAMs, no temporary restrictions. Not for navigation.

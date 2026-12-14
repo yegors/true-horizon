@@ -1,0 +1,726 @@
+// Desktop checks for the cabin attitude filter. Build with any C++17 compiler.
+#include "../firmware/panel/Ahrs.h"
+#include "../firmware/panel/GpsAttitude.h"
+#include "../firmware/panel/ImuProcessing.h"
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+
+// Unlike assert(), active in optimized builds.
+#define CHECK(condition)                                                                 \
+  do {                                                                                   \
+    if (!(condition)) {                                                                  \
+      std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #condition); \
+      std::exit(1);                                                                      \
+    }                                                                                    \
+  } while (0)
+
+namespace {
+constexpr float rad = 0.017453292519943295f;
+constexpr float g = AttitudeFilter::gravity;
+
+Rotation about(float x, float y, float z, float angle) {
+  float s = sinf(angle / 2);
+  return {x * s, y * s, z * s, cosf(angle / 2)};
+}
+
+// Same extraction as CabinSensors.cpp: bank about the nose, pitch of the nose.
+float bankOf(const Rotation& a) {
+  return atan2f(2 * (a.y * a.z + a.w * a.x), 1 - 2 * (a.x * a.x + a.y * a.y)) / rad;
+}
+float pitchOf(const Rotation& a) {
+  Rotation nose = a.nose();
+  return atan2f(nose.z, hypotf(nose.x, nose.y)) / rad;
+}
+
+// Aircraft (or car) state in aircraft axes: +X nose, +Y left, +Z up.
+struct Truth {
+  Rotation aircraft;  // World from aircraft.
+  float rate[3];      // rad/s
+  float force[3];     // Specific force, m/s^2
+};
+
+// Coordinated level flight. Bank rolls in at a constant rate, then holds.
+// Turn rate follows g tan(bank) / V. Right bank (positive) turns clockwise.
+struct CoordinatedTurn {
+  float targetBank, speed, rollSeconds;
+  float heading = 0;
+  Truth step(float t, float dt) {
+    float progress = rollSeconds > 0 ? fminf(1, fmaxf(0, t / rollSeconds)) : 1;
+    float bank = targetBank * rad * progress;
+    float rollRate = t > 0 && t < rollSeconds ? targetBank * rad / rollSeconds : 0;
+    float turnRate = speed > 0 ? -g * tanf(bank) / speed : 0;
+    heading += turnRate * dt;
+    Rotation yaw = about(0, 0, 1, heading);
+    Rotation aircraft = yaw * about(1, 0, 0, bank);
+    Rotation turn = rotateVector(aircraft.inverse(), 0, 0, turnRate);
+    Rotation velocity = rotateVector(yaw, speed, 0, 0);
+    Rotation force = rotateVector(aircraft.inverse(), -turnRate * velocity.y, turnRate * velocity.x, g);
+    return {aircraft, {turn.x + rollRate, turn.y, turn.z}, {force.x, force.y, force.z}};
+  }
+};
+
+// A car circling on flat ground: lateral acceleration with no bank.
+struct CarCircle {
+  float speed, turnRate;
+  float heading = 0;
+  Truth step(float t, float dt) {
+    float rate = t > 0 ? turnRate : 0;
+    heading += rate * dt;
+    return {about(0, 0, 1, heading), {0, 0, rate}, {0, rate * speed, g}};
+  }
+};
+
+struct Run {
+  float worstBank = 0, finalBank = 0, finalPitch = 0;
+};
+
+// An aircraft circling at a steady true airspeed and bank in a steady wind, as its GPS receiver
+// reports it five times a second, against an attitude shown by `shownBank` (NAN for the truth).
+struct GpsCircle {
+  float tasKt, bank, windFromDeg = 0, windKt = 0;
+  float shownBank = NAN, shownPitch = 0, slip = 0, climbFpm = 0;
+  bool frozenVelocity = false;
+  // The worst bank from groundspeed times the track rate, and from true airspeed times it.
+  float worstGpsError = 0, worstAirTrackError = 0;
+  float firstDisagree = -1;                         // Seconds, -1 if never.
+  bool everChecked = false;
+  GpsAttitude check;
+  void fly(float seconds, float heading = 10) {
+    const float tas = tasKt * 0.514444f, rate = g * tanf(bank * rad) / tas;  // rad/s, right positive.
+    const float wind = windKt * 0.514444f;
+    const float windNorth = -wind * cosf(windFromDeg * rad), windEast = -wind * sinf(windFromDeg * rad);
+    float h = heading * rad, lastTrack = NAN;
+    uint32_t solutions = 0, epoch = 604800000 - 3000;  // Across the end of the GPS week.
+    GpsAttitudeInputs in;
+    in.gps = in.flying = true;
+    in.climbFpm = climbFpm;
+    float frozenKt = NAN, frozenTrack = NAN;
+    uint32_t noise = 12345;
+    for (int ms = 0; ms <= int(seconds * 1000); ms += 40) {  // Frames at 25 Hz.
+      h += rate * .04f;
+      if (ms % 200 == 0) {
+        // A receiver's few centimetres a second of noise: never the same velocity twice.
+        noise = noise * 1664525u + 1013904223u;
+        float jitter = ((noise >> 8) / 16777216.f - .5f) * .04f;
+        float north = tas * cosf(h) + windNorth + jitter, east = tas * sinf(h) + windEast - jitter;
+        float kt = hypotf(north, east) / 0.514444f, track = fmodf(atan2f(east, north) / rad + 720, 360);
+        if (frozenVelocity && ms >= 10000) {
+          if (!isfinite(frozenKt)) frozenKt = kt, frozenTrack = track;
+          kt = frozenKt, track = frozenTrack;
+        }
+        if (isfinite(lastTrack) && ms > 5000 && !frozenVelocity) {
+          float trackRate = remainderf(track - lastTrack, 360) * rad / .2f;
+          float fromAir = atanf(tas * trackRate / g) / rad;
+          worstAirTrackError = fmaxf(worstAirTrackError, fabsf(fromAir - bank));
+        }
+        lastTrack = track;
+        in.groundKt = kt;
+        in.trackDeg = track;
+        in.solutions = ++solutions;
+        in.epochMs = epoch = (epoch + 200) % 604800000;
+      }
+      in.bank = isfinite(shownBank) ? shownBank : bank;
+      in.pitch = shownPitch;
+      in.slipDeg = slip;
+      check.update(in, uint32_t(ms + 1000), .04f);
+      if (check.checking) {
+        everChecked = true;
+        worstGpsError = fmaxf(worstGpsError, fabsf(check.bank - bank));
+      }
+      if (check.disagree && firstDisagree < 0) firstDisagree = ms * .001f;
+    }
+  }
+};
+
+// An aircraft over the ground at a steady speed, straight or turning as `bankTo` last set it, against a shown
+// attitude that can be changed between calls. Frames at 25 Hz; a solution five times a second, reported two
+// frames after its epoch, as the receiver's comes about 70 ms after it.
+struct GpsPath {
+  float groundKt = 100, climbFpm = 0, shownBank = 0, shownPitch = 0;
+  bool gps = true;
+  GpsAttitude check;
+  uint32_t ms = 0, solutions = 0;
+  float turnDps = 0, track = 0, measured = 0, reported = 0;
+  // The path of a coordinated turn at this bank, and the bank shown.
+  void bankTo(float bank) { shownBank = bank, turnDps = g * tanf(bank * rad) / (groundKt * 0.514444f) / rad; }
+  void fly(float seconds) {
+    GpsAttitudeInputs in;
+    in.flying = true;
+    for (uint32_t end = ms + uint32_t(seconds * 1000 + .5f); ms < end; ms += 40) {
+      track += turnDps * .04f;
+      if (ms % 200 == 0) measured = track;
+      if (ms % 200 == 80) ++solutions, reported = measured;
+      in.gps = gps, in.solutions = solutions, in.epochMs = solutions * 200;
+      // A hundredth of a degree of noise: never the same velocity twice.
+      in.groundKt = groundKt, in.climbFpm = climbFpm, in.trackDeg = reported + (solutions % 2) * .01f;
+      in.bank = shownBank, in.pitch = shownPitch;
+      check.update(in, ms + 1000, .04f);
+    }
+  }
+};
+
+// 100 Hz simulation of a sensor installed with mount (sensor from aircraft).
+// Three seconds of level, still alignment precede t = 0.
+template <typename Profile>
+Run simulate(Profile profile, float seconds, float speedInput, Rotation mount,
+             const float* gyroBias = nullptr) {
+  AttitudeFilter filter;
+  Run run;
+  const float dt = 0.01f;
+  for (int i = -300; i < int(seconds / dt); i++) {
+    float t = i * dt;
+    Truth truth = profile.step(t, dt);
+    Rotation gyro = rotateVector(mount, truth.rate[0], truth.rate[1], truth.rate[2]);
+    Rotation force = rotateVector(mount, truth.force[0], truth.force[1], truth.force[2]);
+    float gs[3] = {gyro.x, gyro.y, gyro.z};
+    if (gyroBias) {
+      for (int k = 0; k < 3; k++) gs[k] += gyroBias[k];
+    }
+    float fs[3] = {force.x, force.y, force.z};
+    filter.update(gs, fs, t < 0 ? 0 : speedInput, mount, dt);
+    if (t < 0) continue;
+    Rotation estimate = filter.q * mount;
+    run.worstBank = fmaxf(run.worstBank, fabsf(bankOf(estimate) - bankOf(truth.aircraft)));
+    run.finalBank = bankOf(estimate);
+    run.finalPitch = pitchOf(estimate);
+  }
+  return run;
+}
+}  // namespace
+
+int main() {
+  const Rotation straight{};
+  const float speed = 100 * 0.514444f;  // 100 kt
+
+  // Proves part of SNS-001.
+  // Level and still: aligns to zero and holds.
+  Run level = simulate(CoordinatedTurn{0, 0, 0}, 60, 0, straight);
+  CHECK(fabsf(level.finalBank) < 0.1f && fabsf(level.finalPitch) < 0.1f);
+
+  // A constant gyro bias is learned instead of becoming a standing tilt error.
+  const float bias[3] = {0.3f * rad, -0.2f * rad, 0.1f * rad};
+  Run biased = simulate(CoordinatedTurn{0, 0, 0}, 600, 0, straight, bias);
+  std::printf("gyro bias: final bank %.2f pitch %.2f\n", biased.finalBank, biased.finalPitch);
+  CHECK(fabsf(biased.finalBank) < 0.5f && fabsf(biased.finalPitch) < 0.5f);
+
+  // Converges from a wrong initial tilt (checks the correction sign).
+  {
+    AttitudeFilter filter;
+    float up[3] = {0, 0, g}, zero[3] = {0, 0, 0};
+    filter.update(zero, up, 0, straight, 0.01f);
+    filter.q = about(1, 0, 0, 20 * rad);
+    for (int i = 0; i < 500; i++) filter.update(zero, up, 0, straight, 0.01f);
+    CHECK(fabsf(bankOf(filter.q)) < 1.0f);
+  }
+
+  // Proves part of SNS-002.
+  // Three minutes in a 15 degree bank. Gating cannot reject the 1.035 g force, so the turn's push is
+  // removed with the speed; with none ever seen (after a still start) the accelerometer is not used while
+  // turning, and the gyro holds the bank. Either way the wings do not drift level.
+  Run compensated = simulate(CoordinatedTurn{15, speed, 3}, 180, speed, straight);
+  Run uncompensated = simulate(CoordinatedTurn{15, speed, 3}, 180, 0, straight);
+  std::printf("15 deg turn: worst error %.2f with speed, %.2f without\n", compensated.worstBank,
+              uncompensated.worstBank);
+  CHECK(compensated.worstBank < 1.0f);
+  CHECK(uncompensated.worstBank < 1.0f);
+  // Proves part of SNS-002.
+  // A speed that came and went: the push is then taken for gravity, and the wings drift level. The failure
+  // the speed exists to prevent.
+  {
+    AttitudeFilter filter;
+    CoordinatedTurn turn{15, speed, 3};
+    const float dt = 0.01f;
+    float worst = 0;
+    for (int i = -300; i < 18000; i++) {
+      float t = i * dt;
+      Truth truth = turn.step(t, dt);
+      filter.update(truth.rate, truth.force, t < 0 && t > -1 ? speed : 0, straight, dt);
+      if (t >= 0) worst = fmaxf(worst, fabsf(bankOf(filter.q) - bankOf(truth.aircraft)));
+    }
+    std::printf("15 deg turn, speed lost: worst error %.2f\n", worst);
+    CHECK(worst > 5.0f);
+  }
+
+  // Steep 45 degree turn for two minutes.
+  Run steep = simulate(CoordinatedTurn{45, speed, 5}, 120, speed, straight);
+  std::printf("45 deg turn: worst error %.2f\n", steep.worstBank);
+  CHECK(steep.worstBank < 1.5f);
+
+  // Proves part of SNS-002.
+  // The accelerometer is trusted less the further the force left is from 1 g, either way, and far from it not
+  // at all.
+  {
+    AttitudeFilter filter;
+    float zero[3] = {0, 0, 0};
+    // A force held 1.5 s: the gate judges it averaged over 0.1 s.
+    auto trustAt = [&](float gs) {
+      float force[3] = {0, 0, g * gs};
+      for (int i = 0; i < 150; i++) filter.update(zero, force, 0, straight, 0.01f);
+      return filter.trust;
+    };
+    trustAt(1);  // Aligns.
+    float whole = trustAt(1), less = trustAt(1.04f), lesser = trustAt(1.08f);
+    CHECK(whole > .999f && less < whole - .1f && lesser < less - .1f && lesser > 0 && trustAt(1.3f) == 0);
+    CHECK(trustAt(.96f) < whole - .1f && trustAt(.92f) < trustAt(.96f) - .1f && trustAt(.7f) == 0);
+  }
+  // Proves part of SNS-002.
+  // A car's ride, still level: 0.066 g of vibration on each axis, as in the road test, where the
+  // trust judged sample by sample fell to nothing one sample in sixteen. Averaged, it stays up, and the
+  // levelling holds the attitude.
+  {
+    AttitudeFilter filter;
+    float zero[3] = {0, 0, 0};
+    uint32_t seed = 7;
+    auto noise = [&]() {
+      float sum = 0;
+      for (int k = 0; k < 12; k++) {
+        seed = seed * 1664525u + 1013904223u;
+        sum += (seed >> 8) * (1.f / 16777216.f);
+      }
+      return sum - 6;  // About normal, unit spread.
+    };
+    int low = 0, samples = 0;
+    for (int i = 0; i < 6000; i++) {  // 60 s at 100 Hz.
+      float force[3] = {.066f * g * noise(), .066f * g * noise(), g + .066f * g * noise()};
+      filter.update(zero, force, 0, straight, 0.01f);
+      if (i >= 500) {
+        samples++;
+        low += filter.trust < .5f;
+      }
+    }
+    std::printf("a car's ride: trust under a half %.2f%% of the time, bank %.2f pitch %.2f\n", 100.f * low / samples,
+                bankOf(filter.q), pitchOf(filter.q));
+    CHECK(low < samples / 100 && fabsf(bankOf(filter.q)) < .5f && fabsf(pitchOf(filter.q)) < .5f);
+  }
+  // So the same turn without a speed, steep: a 45 degree bank pulls 1.41 g, which is not taken for down, and
+  // the bank holds on the gyro where the 15 degree turn's 1.035 g drew the wings level.
+  Run pulled = simulate(CoordinatedTurn{45, speed, 5}, 120, 0, straight);
+  std::printf("45 deg turn without speed: worst error %.2f\n", pulled.worstBank);
+  CHECK(pulled.worstBank < 3.0f);
+
+  // Proves part of SNS-002.
+  // Ground speed instead of TAS (20 % low, e.g. into wind) leaves 20 % of the
+  // 0.27 g turn force: an equilibrium error near atan(0.054) = 3.1 degrees.
+  Run windy = simulate(CoordinatedTurn{15, speed, 3}, 180, speed * 0.8f, straight);
+  std::printf("15 deg turn, speed 20%% low: worst error %.2f\n", windy.worstBank);
+  CHECK(windy.worstBank < 4.0f);
+
+  // Car circling a car park: lateral acceleration must not appear as bank.
+  Run car = simulate(CarCircle{10, 0.3f}, 60, 10, straight);
+  std::printf("car circle: worst bank %.2f\n", car.worstBank);
+  CHECK(car.worstBank < 0.5f);
+
+  // Sensor installed rotated and tilted: compensation goes through the mount.
+  Rotation mount = about(0, 0, 1, -90 * rad) * about(0, 1, 0, 10 * rad);
+  Run mounted = simulate(CoordinatedTurn{15, speed, 3}, 120, speed, mount);
+  std::printf("rotated mount: worst error %.2f\n", mounted.worstBank);
+  CHECK(mounted.worstBank < 1.0f);
+
+  // True airspeed equals indicated at sea level and is higher aloft.
+  CHECK(fabsf(trueAirspeed(100, 1013.25f) - 100) < 0.2f);
+  float aloft = trueAirspeed(100, 843.1f);  // About 5,000 ft.
+  CHECK(aloft > 106 && aloft < 109);
+
+  // Proves SNS-073.
+  // The outside air from the pod's SHT41. At 5,000 ft on a day 15 C colder than standard (-10 C), 120 kt
+  // indicated: the sensor reads warmer by the air it slows, and the panel gives back the still air's
+  // temperature and the true airspeed that temperature makes, not the standard day's.
+  {
+    const float hPa = 843.1f, still = -10, ias = 120;
+    float tas = ias * sqrtf(1.225f / (hPa * 100 / (287.053f * (still + 273.15f))));
+    float ms = tas * 0.514444f, probe = still + airRecovery * ms * ms / (2 * 1005.f);
+    OutsideAir air = outsideAir(ias, hPa, probe);
+    std::printf("outside air: probe %.2f C -> %.2f C, TAS %.1f kt (standard day %.1f)\n", probe, air.celsius,
+                air.tasKt, trueAirspeed(ias, hPa));
+    // Proves SNS-074.
+    CHECK(probe - still > 1.5f && probe - still < 2.5f);
+    CHECK(fabsf(air.celsius - still) < 0.02f && fabsf(air.tasKt - tas) < 0.05f);
+    // The 0.8 itself: a sensor that picks up eight tenths of the heat reads 1.66 C warm here, and that is
+    // what is taken off.
+    float eightTenths = still + 0.8f * ms * ms / (2 * 1005.f);
+    CHECK(fabsf(eightTenths - still - 1.66f) < 0.02f);
+    CHECK(fabsf(outsideAir(ias, hPa, eightTenths).celsius - still) < 0.02f);
+    CHECK(trueAirspeed(ias, hPa) - air.tasKt > 2);  // Colder than standard: denser, slower.
+    // Proves SNS-117.
+    // No reading: the standard day, as before. Standing still: the reading is the air's.
+    OutsideAir none = outsideAir(ias, hPa, NAN);
+    CHECK(none.tasKt == trueAirspeed(ias, hPa) && !isfinite(none.celsius));
+    OutsideAir still0 = outsideAir(NAN, hPa, 21.5f);
+    CHECK(still0.celsius == 21.5f && !isfinite(still0.tasKt));
+
+    // Proves SNS-114, SNS-115, SNS-116.
+    // The same flight with the SHT41 lost (AirTempFeed). The pod's chip reads 6 C over the SHT41 and the
+    // cabin's 31 C over the still air. Learned over two minutes beside the SHT41, each gives back the still
+    // air when it stands in; the SHT41 back is taken again after 2 s, not at once.
+    float chip = probe + 6, cabin = still + 31;
+    AirTempFeed feed;
+    uint32_t t = 1000;
+    for (; t < 121000; t += 100) feed.update(t, ias, hPa, probe, chip, cabin);
+    CHECK(feed.source == AirTempSource::Probe && !feed.standardDay && !feed.standingIn(true));
+    CHECK(fabsf(feed.celsius - still) < 0.02f && fabsf(feed.tasKt(ias) - tas) < 0.05f);
+    feed.update(t += 100, ias, hPa, NAN, chip, cabin);
+    std::printf("outside air: pod box stands in at %.2f C, TAS %.1f kt\n", feed.celsius, feed.tasKt(ias));
+    CHECK(feed.source == AirTempSource::PodChip && feed.standingIn(true) && !feed.standingIn(false));
+    CHECK(fabsf(feed.celsius - still) < 0.05f && fabsf(feed.tasKt(ias) - tas) < 0.1f);
+    feed.update(t += 100, ias, hPa, NAN, NAN, cabin);
+    std::printf("outside air: cabin stands in at %.2f C, TAS %.1f kt\n", feed.celsius, feed.tasKt(ias));
+    CHECK(feed.source == AirTempSource::Cabin && !feed.standardDay);
+    CHECK(fabsf(feed.celsius - still) < 0.05f && fabsf(feed.tasKt(ias) - tas) < 0.1f);
+    feed.update(t += 100, ias, hPa, NAN, NAN, NAN);
+    CHECK(feed.source == AirTempSource::None && feed.standardDay && !isfinite(feed.celsius));
+    CHECK(fabsf(feed.tasKt(ias) - trueAirspeed(ias, hPa)) < 0.01f);
+    feed.update(t += 100, ias, hPa, probe, chip, cabin);
+    CHECK(feed.source == AirTempSource::PodChip);  // Back, but not yet for long enough.
+    for (uint32_t end = t + 2000; t < end;) feed.update(t += 100, ias, hPa, probe, chip, cabin);
+    CHECK(feed.source == AirTempSource::Probe);
+    CHECK(!isfinite(feed.tasKt(NAN)));  // No airspeed, no true airspeed.
+    feed.update(t += 100, ias, NAN, probe, chip, cabin);
+    CHECK(!isfinite(feed.ratio));  // No pressure either.
+
+    // Never an SHT41 since power-on: the pod's chip as it reads, warm; the cabin's shown but not flown by.
+    AirTempFeed bare;
+    bare.update(1000, ias, hPa, NAN, chip, cabin);
+    CHECK(bare.source == AirTempSource::PodChip && !bare.chipLearned && bare.celsius > still + 5);
+    bare.update(1100, ias, hPa, NAN, NAN, cabin);
+    CHECK(bare.source == AirTempSource::Cabin && bare.standardDay && bare.celsius == cabin);
+    CHECK(fabsf(bare.tasKt(ias) - trueAirspeed(ias, hPa)) < 0.01f);
+    // An SHT41 first heard after a stand-in has been in use is taken at once: there is nothing to doubt yet.
+    bare.update(1200, ias, hPa, probe, chip, cabin);
+    CHECK(bare.source == AirTempSource::Probe);
+  }
+
+  // Proves SNS-005.
+  // The bank from GPS velocity alone: circles at 100 kt, still air.
+  for (float bank : {15.f, 30.f, 45.f, -45.f, 60.f}) {
+    GpsCircle c{100, bank};
+    c.fly(60);
+    std::printf("GPS bank, %.0f deg circle in still air: worst error %.2f\n", bank, c.worstGpsError);
+    CHECK(c.everChecked && c.worstGpsError < 0.5f && c.firstDisagree < 0);
+  }
+  // Proves SNS-006.
+  // In 40 kt of wind at 90 kt TAS, from every side as the circle goes round: within the drift's
+  // cosine, 3.1 degrees, of the truth. TAS times the track rate would be far worse.
+  for (float bank : {15.f, 30.f, 45.f}) {
+    GpsCircle c{90, bank, 250, 40};
+    c.fly(120);
+    std::printf("GPS bank, %.0f deg circle in 40 kt wind: worst error %.2f (TAS x track rate %.1f)\n", bank,
+                c.worstGpsError, c.worstAirTrackError);
+    CHECK(c.everChecked && c.worstGpsError < 3.5f && c.firstDisagree < 0);
+    CHECK(c.worstAirTrackError > 2 * c.worstGpsError);
+  }
+  // Proves part of SNS-010.
+  // A shown bank frozen level in a 30 degree turn, or 15 degrees short of a 45 degree one:
+  // apart from the first moment the check has settled, a disagreement 5 s later.
+  {
+    GpsCircle frozen{100, 30};
+    frozen.shownBank = 0;
+    frozen.fly(30);
+    GpsCircle drifted{90, 45, 250, 40};
+    drifted.shownBank = 30;
+    drifted.fly(30);
+    std::printf("GPS bank: frozen level disagrees after %.1f s, 15 deg short after %.1f s\n",
+                frozen.firstDisagree,
+                drifted.firstDisagree);
+    CHECK(frozen.firstDisagree > 7 && frozen.firstDisagree < 9);
+    CHECK(drifted.firstDisagree > 7 && drifted.firstDisagree < 9);
+  }
+  // Inverted on the display, upright in fact: across the wrap at 180.
+  {
+    GpsCircle tumbled{100, 0};
+    tumbled.shownBank = 179;
+    tumbled.fly(20);
+    CHECK(tumbled.firstDisagree > 0);
+  }
+  // Proves SNS-007.
+  // A slip: the wings down 15 degrees and the path straight, with the ball out by as much.
+  {
+    GpsCircle slip{80, 0};
+    slip.shownBank = 15;
+    slip.slip = 15;
+    slip.fly(30);
+    CHECK(slip.everChecked && slip.firstDisagree < 0);
+  }
+  // Proves SNS-008.
+  // A nose shown 25 degrees down in level flight: outside the band the angle of attack allows.
+  // Shown 10 degrees up in a 1,000 fpm descent at 100 kt is inside it.
+  {
+    GpsCircle low{100, 0};
+    low.shownPitch = -25;
+    low.fly(20);
+    CHECK(low.firstDisagree > 0);
+    GpsCircle flare{100, 0};
+    flare.shownPitch = 10;
+    flare.climbFpm = -1000;
+    flare.fly(20);
+    CHECK(flare.everChecked && flare.firstDisagree < 0);
+  }
+  // Proves SNS-013.
+  // A receiver that repeats its velocity is not believed: frozen level in a turn after 10 s, the
+  // check stops rather than calling the attitude wrong.
+  {
+    GpsCircle stuck{100, 30};
+    stuck.frozenVelocity = true;
+    stuck.fly(40);
+    CHECK(stuck.firstDisagree < 0 && !stuck.check.checking);
+  }
+  // A velocity that turns 90 degrees between two solutions, as a simulator jump does: a break,
+  // not a turn. Smoothing starts again and nothing is said.
+  {
+    GpsAttitude check;
+    GpsAttitudeInputs in;
+    in.gps = in.flying = true;
+    in.groundKt = 100;
+    in.climbFpm = in.bank = in.pitch = 0;
+    float worst = 0;
+    for (uint32_t i = 1; i <= 100; i++) {
+      in.trackDeg = (i < 40 ? 0 : 90) + (i % 2) * .01f;
+      in.solutions = i;
+      in.epochMs = i * 200;
+      for (int f = 0; f < 5; f++) {
+        check.update(in, i * 200 + f * 40, .04f);
+        if (check.checking) worst = fmaxf(worst, fabsf(check.bankError));
+      }
+    }
+    CHECK(check.checking && worst < 1 && !check.disagree);
+  }
+  // Proves part of SNS-011, SNS-012.
+  // Too slow over the ground, or on the ground: no check.
+  {
+    GpsCircle slow{45, 30};
+    slow.shownBank = 0;
+    slow.fly(30);
+    CHECK(!slow.everChecked && slow.firstDisagree < 0);
+    GpsCircle landed{100, 30};
+    landed.shownBank = 0;
+    landed.fly(20);
+    CHECK(landed.check.disagree);
+    GpsAttitudeInputs ground;
+    landed.check.update(ground, 30000, .04f);
+    CHECK(!landed.check.disagree && !landed.check.checking);
+  }
+  // Proves SNS-008.
+  // The band's edges, about the path and not the horizon. Level: 14 degrees down is inside and 16 outside, 29
+  // up inside and 31 outside. Climbing or descending at 1,000 fpm and 100 kt the path is 5.6 degrees up or
+  // down, and the edges go with it.
+  {
+    auto outside = [](float climbFpm, float pitch) {
+      GpsPath p;
+      p.climbFpm = climbFpm, p.shownPitch = pitch;
+      p.fly(15);
+      CHECK(p.check.checking);
+      return p.check.disagree;
+    };
+    CHECK(!outside(0, -14) && outside(0, -16) && !outside(0, 29) && outside(0, 31));
+    CHECK(!outside(1000, -8) && outside(1000, -11) && !outside(1000, 34) && outside(1000, 37));
+    CHECK(!outside(-1000, -19) && outside(-1000, -22) && !outside(-1000, 23) && outside(-1000, 26));
+  }
+  // Proves part of SNS-010.
+  // The 12 degrees and the 5 s. Straight and level over the ground, a bank shown 11 degrees off is never a
+  // disagreement; 13 degrees off is one 5 s after the two are first apart, not 4.8 s after.
+  {
+    GpsPath within;
+    within.shownBank = 11;
+    within.fly(30);
+    CHECK(within.check.checking && !within.check.apart && !within.check.disagree);
+    GpsPath off;
+    off.shownBank = -13;
+    while (!off.check.apart && off.ms < 10000) off.fly(.04f);
+    off.fly(4.8f);
+    CHECK(off.check.apart && !off.check.disagree);
+    off.fly(.4f);
+    CHECK(off.check.disagree);
+    // Proves part of SNS-011.
+    // The 8 degrees and the 3 s. Back to 9 degrees off the disagreement stays; at 7 degrees it ends 3 s after
+    // the two are together, not 2.8 s after. Then 11 degrees off is not one again.
+    off.shownBank = -9;
+    off.fly(20);
+    CHECK(off.check.apart && off.check.disagree);
+    off.shownBank = -7;
+    while (off.check.apart && off.ms < 60000) off.fly(.04f);
+    off.fly(2.8f);
+    CHECK(!off.check.apart && off.check.disagree);
+    off.fly(.4f);
+    CHECK(!off.check.disagree);
+    off.shownBank = -11;
+    off.fly(20);
+    CHECK(!off.check.disagree);
+  }
+  // Proves part of SNS-012.
+  // The 50 kt and the 3 s of settling. At 49 kt over the ground nothing is checked, at 51 kt it is; the check
+  // begins 3 s after the second solution, the first there is a change of velocity from: not at 3.2 s from the
+  // start, and by 3.4 s. Without a fix to judge by there is none, whatever is shown.
+  {
+    GpsPath slow, fast, noFix;
+    slow.groundKt = 49, fast.groundKt = 51, slow.shownBank = fast.shownBank = noFix.shownBank = 30;
+    noFix.gps = false;
+    slow.fly(30), noFix.fly(30);
+    CHECK(!slow.check.checking && !slow.check.disagree && !noFix.check.checking && !noFix.check.disagree);
+    fast.fly(3.2f);
+    CHECK(!fast.check.checking);
+    fast.fly(.2f);
+    CHECK(fast.check.checking);
+    fast.fly(27);
+    CHECK(fast.check.disagree);
+  }
+  // Proves SNS-014.
+  // While it cannot check, a disagreement already found stays: with the fix lost, under 50 kt over the ground,
+  // or with no attitude shown, for half a minute each. It ends only when the check, running again, has seen
+  // the two together for its 3 s.
+  {
+    GpsPath found;
+    found.shownBank = 30;
+    found.fly(15);
+    CHECK(found.check.checking && found.check.disagree);
+    found.gps = false;
+    found.fly(30);
+    CHECK(!found.check.checking && found.check.disagree);
+    found.gps = true, found.groundKt = 40;
+    found.fly(30);
+    CHECK(!found.check.checking && found.check.disagree);
+    found.groundKt = 100, found.shownBank = NAN;
+    found.fly(30);
+    CHECK(!found.check.checking && found.check.disagree);
+    found.shownBank = 0;  // Right again: checked after its settling, and ended 3 s on.
+    found.fly(3);
+    CHECK(found.check.disagree);
+    found.fly(4);
+    CHECK(found.check.checking && !found.check.disagree);
+  }
+  // Proves SNS-009.
+  // Both sides smoothed over a second, the shown one 0.25 s longer.
+  {
+    // The shown side: a bank stepping 10 degrees has gone 63 % of the way 1.25 s on.
+    GpsPath shown;
+    shown.fly(6);
+    shown.shownBank = 10;
+    shown.fly(1.24f);
+    CHECK(shown.check.bankError > 6.0f && shown.check.bankError < 6.6f);
+    // The GPS side: the path beginning a 30 degree turn, its acceleration is 63 % there after five solutions,
+    // a second: a bank of 20 degrees.
+    GpsPath path;
+    path.fly(6);
+    path.bankTo(30);
+    path.fly(1.2f);
+    CHECK(fabsf(path.check.bank - 20.05f) < .7f);
+    path.fly(10);
+    CHECK(fabsf(path.check.bank - 30) < .3f);
+    // So a roll does not part them: rolling steadily at 10 degrees a second from a 40 degree turn one way to
+    // the other, the two are within 1.6 degrees through level and never apart. The shown side without its
+    // 0.25 s runs 2.9 degrees ahead there, and with 0.5 s 3.3 behind.
+    GpsPath roll;
+    roll.bankTo(-40);
+    roll.fly(10);
+    float worstLevel = 0, worst = 0;
+    for (float bank = -40; bank <= 40; bank += 10 * .04f) {
+      roll.bankTo(bank);
+      roll.fly(.04f);
+      CHECK(roll.check.checking && !roll.check.apart);
+      worst = fmaxf(worst, fabsf(roll.check.bankError));
+      if (fabsf(bank) < 8) worstLevel = fmaxf(worstLevel, fabsf(roll.check.bankError));
+    }
+    std::printf("GPS bank, rolling at 10 deg/s: worst error %.2f through level, %.2f in all\n", worstLevel, worst);
+    CHECK(worstLevel < 1.6f && worst < 4);
+    // A quick roll into a 45 degree turn, 30 degrees a second, does not either.
+    GpsPath quick;
+    quick.fly(6);
+    for (int i = 0; i < 250; i++) {
+      quick.bankTo(fminf(45, 30 * i * .04f));
+      quick.fly(.04f);
+      CHECK(quick.check.checking && !quick.check.apart);
+    }
+    CHECK(fabsf(quick.check.bankError) < .5f);
+  }
+
+  // Aligning (AttitudeFilter::aligning): no horizon while the attitude found may be a turn's push.
+  // Proves SNS-124.
+  {
+    // On the bench, still at power-on and never a speed: rocked 30 degrees either way at half a hertz,
+    // over 50 deg/s at the middle, it never says aligning again and the bank stays right.
+    AttitudeFilter filter;
+    const float dt = 0.01f, zero[3] = {0, 0, 0}, up[3] = {0, 0, g};
+    for (int i = 0; i < 300; i++) filter.update(zero, up, 0, straight, dt);
+    CHECK(filter.foundStill && !filter.aligning());
+    float worst = 0;
+    bool everAligning = false;
+    for (int i = 0; i < 2000; i++) {
+      float t = i * dt, w = 2 * 3.14159265f * 0.5f, angle = 30 * rad * sinf(w * t);
+      Rotation pose = about(1, 0, 0, angle);
+      Rotation force = rotateVector(pose.inverse(), 0, 0, g);
+      float gyro[3] = {30 * rad * w * cosf(w * t), 0, 0}, accel[3] = {force.x, force.y, force.z};
+      filter.update(gyro, accel, 0, straight, dt);
+      everAligning |= filter.aligning();
+      worst = fmaxf(worst, fabsf(bankOf(filter.q) - angle / rad));
+    }
+    std::printf("bench rocking: worst bank error %.2f, aligning %d\n", worst, everAligning);
+    CHECK(!everAligning && worst < 2);
+  }
+  // Proves SNS-124.
+  {
+    // Restarted in a 25 degree turn with no speed: aligning while it turns. Rolled out straight and held 3 s,
+    // the attitude is found, and the next turn keeps its horizon, right.
+    struct Schedule {
+      float speed, heading = 0;
+      static float bankAt(float t) {  // 25 deg to 40 s, out at 10 deg/s, straight to 50 s, then 20 deg right.
+        return t < 40 ? 25 : t < 42.5f ? 25 - (t - 40) * 10 : t < 50 ? 0 : fminf(20, (t - 50) * 10);
+      }
+      Truth step(float t, float dt) {
+        float bank = bankAt(t) * rad, rollRate = (bankAt(t + dt) - bankAt(t)) * rad / dt;
+        float turnRate = -g * tanf(bank) / speed;
+        heading += turnRate * dt;
+        Rotation yaw = about(0, 0, 1, heading);
+        Rotation aircraft = yaw * about(1, 0, 0, bank);
+        Rotation turn = rotateVector(aircraft.inverse(), 0, 0, turnRate);
+        Rotation velocity = rotateVector(yaw, speed, 0, 0);
+        Rotation force = rotateVector(aircraft.inverse(), -turnRate * velocity.y, turnRate * velocity.x, g);
+        return {aircraft, {turn.x + rollRate, turn.y, turn.z}, {force.x, force.y, force.z}};
+      }
+    } flight{speed};
+    AttitudeFilter filter;
+    const float dt = 0.01f;
+    bool shownInTurn = false, aligningAfter = false;
+    float worstAfter = 0;
+    for (int i = 0; i < 9000; i++) {  // 90 s.
+      float t = i * dt;
+      Truth truth = flight.step(t, dt);
+      filter.update(truth.rate, truth.force, 0, straight, dt);
+      if (t > 1 && t < 40) shownInTurn |= !filter.aligning();
+      if (t >= 46) {
+        aligningAfter |= filter.aligning();
+        worstAfter = fmaxf(worstAfter, fabsf(bankOf(filter.q) - bankOf(truth.aircraft)));
+      }
+    }
+    std::printf("restart in a turn, rolled out: worst bank error after %.2f, aligning after %d\n", worstAfter,
+                aligningAfter);
+    CHECK(!shownInTurn && !aligningAfter && worstAfter < 3);
+  }
+
+  // Proves part of SNS-056.
+  // The mount set while the sensor streams (the Calibrate keys): the stream is not lost, so the BNO085 task
+  // does not restart the sensor and its filter at every tap, as it did three times in the road
+  // test. Silent for 2.2 s, it is.
+  {
+    ImuProcessor p;
+    uint32_t now = 1;
+    bool lostWhileStreaming = false;
+    Mount turned{};
+    for (int i = 0; i < 800; i++, now += 10) {  // 8 s at 100 Hz.
+      p.accelerometer(0, 0, g, uint64_t(now) * 1000, now);
+      p.gyroscope(0, 0, 0, uint64_t(now) * 1000, now);
+      if (i % 150 == 75) {  // A tap, and the task looking before the next sample.
+        turned.edge = (turned.edge + 1) % 4;
+        p.setMount(turned);
+        lostWhileStreaming |= imuStreamLost(p.read(), now + 1, 0);
+      }
+      lostWhileStreaming |= imuStreamLost(p.read(), now, 0);
+    }
+    bool lostAfter = imuStreamLost(p.read(), now + 2300, 0);
+    bool earlyAfter = imuStreamLost(p.read(), now + 2000, 0);
+    std::printf("mount set five times while streaming: stream lost %d; silent 2.0 s %d, 2.3 s %d\n",
+                lostWhileStreaming, earlyAfter, lostAfter);
+    CHECK(!lostWhileStreaming && !earlyAfter && lostAfter);
+  }
+
+  std::puts("AHRS checks passed");
+  return 0;
+}

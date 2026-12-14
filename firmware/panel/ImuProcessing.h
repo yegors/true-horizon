@@ -1,0 +1,382 @@
+#pragma once
+#include <Arduino.h>
+#include <math.h>
+#include "CabinSensors.h"
+#include "Ahrs.h"
+#include "LaserAgl.h"
+
+// What the cabin makes of the attitude sensor's reports: attitude from its own turn-compensated
+// filter (Ahrs.h), the magnetic heading, the rate of turn, load and the poses the laser height
+// is tilted with. Free of the hardware: the BNO085 task (CabinSensors.cpp) hands it each decoded
+// report, and the simulator (SimSensors.h) hands it the reports a BNO085 would make in the
+// simulated aircraft. Both then go through exactly this code.
+//
+// Reports in SH-2 units and axes: sensor +X forward, +Y left, +Z up when mounted; world
+// east/north/up. Acceleration m/s^2, rotation rate rad/s, field uT. Times: `now` in cabin
+// milliseconds when the report arrived, `us` the sensor's own microsecond timestamp.
+#if defined(ARDUINO_ARCH_ESP32)
+struct ImuLock {
+  portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+  void enter() { portENTER_CRITICAL(&mux); }
+  void exit() { portEXIT_CRITICAL(&mux); }
+};
+#else
+struct ImuLock {
+  void enter() {}
+  void exit() {}
+};
+#endif
+
+// The sensor's stream lost: none of its own gyro or accelerometer reports for 2.2 s, once the session has run
+// 3 s. Not the published pose: a new mount (Settings, Calibrate: Set wings level, Identify nose, Reset)
+// clears that until the next sample, and the BNO085 task read the gap as the stream gone. In the road
+// test each tap restarted the sensor and its filter, 16 s without an attitude in all, and each
+// restart was reported as the feed lost, so the key was tapped again.
+inline bool imuStreamLost(const CabinImu& s, uint32_t now, uint32_t started) {
+  auto fresh = [now](uint32_t at) { return at && now - at < 2200; };
+  return now - started >= 3000 && !fresh(s.gyroAt) && !fresh(s.accelAt);
+}
+
+struct ImuProcessor {
+  // When the first of each arrived since start-up (the USB 'b' report), cabin milliseconds.
+  uint32_t firstAccelAt = 0, firstGyroAt = 0, firstPoseAt = 0;
+
+  CabinImu read() {
+    lock.enter();
+    CabinImu result = imu;
+    lock.exit();
+    return result;
+  }
+  double downAt(uint32_t at) {
+    lock.enter();
+    double down = poses.downAt(at);
+    lock.exit();
+    return down;
+  }
+  // Speed along the nose for the turn compensation, m/s. NAN when there is none. Its rate of
+  // change is worked out here too, over a quarter second at least (the pod's airspeed comes ten
+  // times a second) and smoothed; a jump too sudden for an aircraft, as when the speed changes
+  // source, starts it again.
+  // `checkMetresPerSecond`, when there is one, is the same speed found another way (the GPS's velocity less
+  // the wind, AirFeed.h), and the rate is taken from it instead. The pitot's rate can be wrong for as long as
+  // a fault or a gust lasts: an iced pitot's speed bleeding away while the aircraft gained speed was taken for
+  // a deceleration, and the horizon showed the nose 8 degrees high for 15 s (Flights abn-pitot-climb, the
+  // truth monitors); a shear's step in the airspeed is no acceleration either. Over all the flights the
+  // pitch shown came nearer the truth (the worst 8.3 degrees to 3.3, the median 1.15 to 0.9); after the
+  // hardest pulls, the GPS's fifth of a second late, a little further (ups-inverted 2.7 to 3.3). The pitot's
+  // rate corrected by the GPS's over seconds did worse in those pulls (5.4), so it is not used.
+  struct RateOf {
+    float rate = 0, from = 0;
+    uint32_t at = 0;
+    // The rate of `v`, updated at most every quarter second.
+    void step(float v, uint32_t now) {
+      if (!isfinite(v) || !at || now - at > 1500) {
+        rate = 0, from = v, at = isfinite(v) ? now : 0;
+        return;
+      }
+      if (now - at < 250) return;
+      float seconds = (now - at) * .001f, raw = (v - from) / seconds;
+      if (fabsf(raw) > maxSpeedRate)
+        rate = 0;
+      else
+        rate += (1 - expf(-seconds / .6f)) * (raw - rate);
+      from = v, at = now;
+    }
+  };
+  // `pathDeg`: the flight path's angle to the horizon, from the GPS's velocity; NAN without one. Past
+  // `offNoseDeg` from the pitch, the speed is not along the nose, whatever its size (offNose).
+  void setSpeed(float metresPerSecond, uint32_t now, float checkMetresPerSecond = NAN, float pathDeg = NAN) {
+    bool usable = isfinite(metresPerSecond) && metresPerSecond >= 0 && metresPerSecond < 150;
+    bool checked = usable && isfinite(checkMetresPerSecond);
+    if (checked != rateChecked) rate = RateOf{};  // A new source: start again.
+    rateChecked = checked;
+    rate.step(!usable ? NAN : checked ? checkMetresPerSecond : metresPerSecond, now);
+    lock.enter();
+    speedMps = usable ? metresPerSecond : 0;
+    speedRate = usable ? rate.rate : 0;
+    speedAt = usable ? now : 0;
+    path = pathDeg;
+    pathAt = isfinite(pathDeg) ? now : 0;
+    lock.exit();
+  }
+  // Twice the angle of attack at which the wing stalls: never flown, only fallen. The GPS's path is over the
+  // ground, and a wind moves it a few degrees at a light aircraft's speeds.
+  static constexpr float offNoseDeg = 30;
+  // The flight path known, and further off the nose than any wing flies: the attitude filter cannot take the
+  // turn's push out (AttitudeFilter::update).
+  bool offNose(const Rotation& aircraft, uint32_t now) const {
+    return pathAt && now - pathAt < speedLifetimeMs && fabsf(pitchDegrees(aircraft) - path) > offNoseDeg;
+  }
+  void setMount(const Mount& mount) {
+    Rotation correction = mount.correction();
+    lock.enter();
+    mounting = correction;
+    mountChanged = true;
+    poses.clear();
+    imu.poseAt = 0;
+    lock.exit();
+  }
+  void setCompassSave(int8_t state) {
+    lock.enter();
+    imu.compassSave = state;
+    lock.exit();
+  }
+  // Everything learned is forgotten, as when the sensor resets. The compass-save result stays.
+  void reset() {
+    yawZeroSet = false;
+    turnCount = 0;
+    attitude.reset();
+    accelUs = gyroUs = 0;
+    rate = RateOf{};
+    lock.enter();
+    speedRate = 0;
+    int8_t save = imu.compassSave;
+    imu = CabinImu{};
+    imu.compassSave = save;
+    poses.clear();
+    lock.exit();
+  }
+
+  void accelerometer(float x, float y, float z, uint64_t us, uint32_t now) {
+    float g = sqrtf(x * x + y * y + z * z) / 9.80665f;
+    if (!isfinite(g)) return;
+    accelSensor[0] = x;
+    accelSensor[1] = y;
+    accelSensor[2] = z;
+    accelUs = us;
+    if (!firstAccelAt) firstAccelAt = now;
+    lock.enter();
+    imu.accel[0] = x;
+    imu.accel[1] = y;
+    imu.accel[2] = z;
+    uint32_t dt = now - imu.accelAt;
+    imu.totalG = imu.accelAt && dt < 300 ? imu.totalG + (g - imu.totalG) * dt / (70.f + dt) : g;
+    imu.accelAt = now;
+    // Along the nose, less gravity's share at the pitch shown: the aircraft's own acceleration. Only with an
+    // attitude, and smoothed over 0.2 s, past the engine's shake.
+    if (imu.poseAt && now - imu.poseAt < 200) {
+      Rotation mount = mounting;  // Read under the lock, as currentMount does.
+      Rotation body = mount.inverse() * Rotation{x, y, z, 0} * mount;
+      float a = body.x - 9.80665f * sinf(imu.pitch * 0.017453292f);
+      bool fresh = isfinite(imu.along) && imu.alongAt && now - imu.alongAt < 300;
+      imu.along = fresh ? imu.along + (a - imu.along) * dt / (200.f + dt) : a;
+      imu.alongAt = now;
+    }
+    lock.exit();
+  }
+  void magneticField(float x, float y, float z, uint8_t status, uint32_t now) {
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z)) return;
+    lock.enter();
+    imu.field[0] = x;
+    imu.field[1] = y;
+    imu.field[2] = z;
+    imu.fieldAt = now;
+    imu.fieldQuality = status & 3;
+    lock.exit();
+  }
+  // The field before the sensor's own calibration (SH-2 Magnetic Field Uncalibrated), uT.
+  void magneticUncalibrated(float x, float y, float z, uint32_t now) {
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z)) return;
+    lock.enter();
+    imu.rawField[0] = x;
+    imu.rawField[1] = y;
+    imu.rawField[2] = z;
+    imu.rawFieldAt = now;
+    lock.exit();
+  }
+  void gravity(float x, float y, float z, uint32_t now) {
+    lock.enter();
+    imu.gravity[0] = x;
+    imu.gravity[1] = y;
+    imu.gravity[2] = z;
+    imu.gravityAt = now;
+    lock.exit();
+  }
+  void linear(float x, float y, float z, uint32_t now) {
+    lock.enter();
+    imu.linear[0] = x;
+    imu.linear[1] = y;
+    imu.linear[2] = z;
+    imu.linearAt = now;
+    lock.exit();
+  }
+  void gyroscope(float x, float y, float z, uint64_t us, uint32_t now) {
+    Rotation mount = currentMount();
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z)) return;
+    lock.enter();
+    imu.gyro[0] = x;
+    imu.gyro[1] = y;
+    imu.gyro[2] = z;
+    imu.gyroAt = now;
+    lock.exit();
+    if (!firstGyroAt) firstGyroAt = now;
+    propagate(x, y, z, us, mount, now);
+    Rotation body = mount.inverse() * Rotation{x, y, z, 0} * mount;
+    updateTurn(body.y, body.z, now);
+  }
+  // The rotation vector (`magnetic`, referenced to magnetic north) or the game rotation vector.
+  // `accuracy`: the rotation vector's estimate of its heading error, radians (SH-2), NAN without one.
+  void rotation(bool magnetic, float x, float y, float z, float w, uint8_t status, uint32_t now, float accuracy = NAN) {
+    Rotation mount = currentMount();
+    float norm = x * x + y * y + z * z + w * w;
+    if (!(norm > .9f && norm < 1.1f)) return;
+    float scale = 1 / sqrtf(norm);
+    Rotation raw{x * scale, y * scale, z * scale, w * scale};
+    Rotation aircraft = raw * mount;
+    if (magnetic) {
+      // SH-2 world is east/north/up. Mount sensor +X forward, +Y left and +Z up.
+      Rotation nose = aircraft.nose();
+      float bearing = fmodf(atan2f(nose.x, nose.y) * RAD_TO_DEG + 360, 360);
+      lock.enter();
+      imu.magnetic = bearing;
+      imu.magAt = now;
+      imu.magQuality = status & 3;
+      imu.magAccuracy = isfinite(accuracy) && accuracy >= 0 ? accuracy * RAD_TO_DEG : NAN;
+      imu.magHorizontal = hypotf(nose.x, nose.y) > .17f;
+      lock.exit();
+      return;
+    }
+    // The BNO085's own game rotation vector is no longer the attitude source. Keep
+    // its bank and pitch for side-by-side comparison with the compensated filter.
+    lock.enter();
+    imu.bnoBank = bankDegrees(aircraft);
+    imu.bnoPitch = pitchDegrees(aircraft);
+    imu.bnoAt = now;
+    lock.exit();
+  }
+
+  static float bankDegrees(const Rotation& a) {
+    return atan2f(2 * (a.y * a.z + a.w * a.x), 1 - 2 * (a.x * a.x + a.y * a.y)) * RAD_TO_DEG;
+  }
+  static float pitchDegrees(const Rotation& a) {
+    Rotation nose = a.nose();
+    return atan2f(nose.z, hypotf(nose.x, nose.y)) * RAD_TO_DEG;
+  }
+
+ private:
+  ImuLock lock;
+  CabinImu imu;
+  PoseHistory poses;
+  bool yawZeroSet = false;
+  float yawZero = 0;
+  Rotation mounting;
+  bool mountChanged = false;
+
+  // A new mount starts the attitude's yaw, the turn and the poses again.
+  Rotation currentMount() {
+    lock.enter();
+    Rotation mount = mounting;
+    if (mountChanged) {
+      mountChanged = false;
+      yawZeroSet = false;
+      turnCount = 0;
+      imu.poseAt = imu.magAt = imu.turnAt = 0;
+    }
+    lock.exit();
+    return mount;
+  }
+
+  // Average over the last second of gyro samples; do not bridge a sensor outage.
+  struct TurnSample {
+    uint32_t at;
+    float rate;
+  };
+  TurnSample turnWindow[32]{};
+  unsigned turnCount = 0, nextTurn = 0;
+  float noseHorizontalSq = 0, upY = 0, upZ = 0;
+
+  void updateTurn(float bodyY, float bodyZ, uint32_t now) {
+    lock.enter();
+    bool posed = imu.poseAt && now - imu.poseAt < 200;
+    lock.exit();
+    if (!posed || noseHorizontalSq < .03f || !isfinite(bodyY) || !isfinite(bodyZ)) {
+      turnCount = 0;
+      lock.enter();
+      imu.turnAt = 0;
+      lock.exit();
+      return;
+    }
+    // Bearing increases clockwise. Rotation about the nose itself cannot turn the nose.
+    const float rate = -(bodyY * upY + bodyZ * upZ) * RAD_TO_DEG / noseHorizontalSq;
+    if (turnCount && now - turnWindow[(nextTurn + 31) % 32].at >= 200) turnCount = 0;
+    turnWindow[nextTurn] = {now, rate};
+    nextTurn = (nextTurn + 1) % 32;
+    if (turnCount < 32) turnCount++;
+    float area = 0;
+    uint32_t duration = 0;
+    for (unsigned back = 1; back < turnCount && duration < 1000; back++) {
+      TurnSample newest = turnWindow[(nextTurn + 32 - back) % 32];
+      TurnSample older = turnWindow[(nextTurn + 31 - back) % 32];
+      uint32_t dt = newest.at - older.at;
+      if (!dt) continue;
+      uint32_t span = dt < 1000u - duration ? dt : 1000u - duration;
+      float edge = newest.rate + (older.rate - newest.rate) * span / dt;
+      area += (newest.rate + edge) * .5f * span;
+      duration += span;
+    }
+    if (!duration) return;
+    float mean = area / duration;
+    lock.enter();
+    imu.turnRate = fabsf(mean) < (imu.turnRate == 0 ? .25f : .15f) ? 0 : mean;
+    imu.turnAt = now;
+    lock.exit();
+  }
+
+  // Attitude comes from the cabin's own turn-compensated filter (Ahrs.h), fed with
+  // calibrated gyro and raw accelerometer reports at 100 Hz.
+  AttitudeFilter attitude;
+  float accelSensor[3]{};
+  uint64_t accelUs = 0, gyroUs = 0;
+  float speedMps = 0, speedUsed = 0, speedRate = 0;
+  uint32_t speedAt = 0;
+  float path = NAN;  // The flight path's angle, degrees (setSpeed's `pathDeg`).
+  uint32_t pathAt = 0;
+  RateOf rate;               // The speed's rate (setSpeed's own).
+  bool rateChecked = false;  // ...taken from the check speed.
+  static constexpr float maxSpeedRate = 8;  // m/s^2: more than any light aircraft gains or loses.
+  static constexpr uint32_t speedLifetimeMs = 1500;
+  static constexpr uint64_t accelLifetimeUs = 50000;
+
+  void publish(const Rotation& raw, const Rotation& mount, uint32_t now) {
+    Rotation aircraft = raw * mount;
+    Rotation nose = aircraft.nose();
+    // SH-2 world is east/north/up. Mount sensor +X forward, +Y left and +Z up.
+    float bearing = fmodf(atan2f(nose.x, nose.y) * RAD_TO_DEG + 360, 360);
+    noseHorizontalSq = nose.x * nose.x + nose.y * nose.y;
+    upY = 2 * (aircraft.y * aircraft.z + aircraft.w * aircraft.x);
+    upZ = 1 - 2 * (aircraft.x * aircraft.x + aircraft.y * aircraft.y);
+    if (!yawZeroSet) {
+      yawZero = bearing;
+      yawZeroSet = true;
+    }
+    lock.enter();
+    imu.bank = bankDegrees(aircraft);
+    imu.pitch = pitchDegrees(aircraft);
+    imu.yaw = remainderf(bearing - yawZero, 360);
+    imu.rawPose = raw;
+    imu.poseAt = now;
+    if (!firstPoseAt) firstPoseAt = now;
+    imu.ahrsTrust = attitude.trust;
+    imu.aligning = attitude.aligning();
+    imu.ahrsSpeed = speedUsed;
+    if (!mountChanged) poses.add(now, aircraft);
+    lock.exit();
+  }
+
+  void propagate(float gx, float gy, float gz, uint64_t timestampUs, const Rotation& mount, uint32_t now) {
+    int64_t accelAge = int64_t(timestampUs - accelUs);
+    bool accelFresh = accelUs && accelAge < int64_t(accelLifetimeUs) && accelAge > -int64_t(accelLifetimeUs);
+    float dt = gyroUs && timestampUs > gyroUs ? float(timestampUs - gyroUs) * 1e-6f : 0;
+    gyroUs = timestampUs;
+    if (!accelFresh) return;  // Never propagate on a gyro alone across an accelerometer outage.
+    lock.enter();
+    bool speedFresh = speedAt && now - speedAt < speedLifetimeMs;
+    float speed = speedFresh ? speedMps : 0, rate = speedFresh ? speedRate : 0;
+    bool off = attitude.ready && offNose(attitude.q * mount, now);
+    lock.exit();
+    const float gyro[3] = {gx, gy, gz};
+    speedUsed = speed;
+    attitude.update(gyro, accelSensor, speed, mount, dt, rate, off);
+    if (attitude.ready) publish(attitude.q, mount, now);
+  }
+};

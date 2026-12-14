@@ -1,0 +1,2465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>True Horizon · Standby flight display</title>
+<meta name="description" content="A complete standby flight display with its own sensors: attitude and heading, air data from a belly pod, a laser altimeter and GPS navigation, with synthetic vision, terrain alerts, airspace, a flight director and approaches. Fly the real firmware in your browser.">
+<meta name="theme-color" content="#03060a">
+<link rel="canonical" href="https://true.aero/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="True Horizon">
+<meta property="og:url" content="https://true.aero/">
+<meta property="og:title" content="True Horizon: a whole second panel in five inches">
+<meta property="og:description" content="A complete standby flight display with its own sensors: attitude and heading, air data from a belly pod, a laser altimeter and GPS navigation, with synthetic vision, terrain alerts, airspace, a flight director and approaches. Fly the real firmware in your browser.">
+<meta property="og:image" content="https://true.aero/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="True Horizon: a five-inch standby flight display showing attitude, air data and terrain in a mountain valley">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="True Horizon: a whole second panel in five inches">
+<meta name="twitter:description" content="A complete standby flight display with its own sensors: attitude and heading, air data from a belly pod, a laser altimeter and GPS navigation, with synthetic vision, terrain alerts, airspace, a flight director and approaches. Fly the real firmware in your browser.">
+<meta name="twitter:image" content="https://true.aero/og.jpg">
+<meta name="twitter:image:alt" content="True Horizon: a five-inch standby flight display showing attitude, air data and terrain in a mountain valley">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600&family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE   a pilot talking to a pilot: plain, exact, never more than is true. Controls say what they do, no more
+   IDEA    one console. The panel, running its firmware, is the largest thing on the page; the phone it talks to
+           and the controls that fly it sit in the column beside it, in the same frame
+   GRID    hairlines, square cells, corner marks: the panel's and the app's own page kit (PanelUi.h, Kit.kt).
+           Only the hardware (the case, the phone) has rounded corners, because it does
+   COLOUR  the panel at night. Ice marks what is live or selected. Amber, red and green keep
+           the meanings they have on the display: caution, warning, working
+   TYPE    Barlow Semi Condensed for display and labels, Barlow for text: the panel's faces
+   MOTION  none but the panel itself */
+:root {
+  color-scheme: dark;
+  --night: #03060a;
+  --deep: #050a10;
+  --cell: #070c12;
+  --raise: #0a121b;
+  --rule: #16202b;
+  --rule2: #243243;
+  --ink: #eef3f8;
+  --dim: #98a9bb;
+  --faint: #62758a;
+  --ice: #9be3ff;
+  --ice-dim: #9be3ff40;
+  --amber: #ffb224;
+  --danger: #ff5a5a;
+  --good: #4ade9b;
+  --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+  --label: "Barlow Semi Condensed", "Barlow", "Segoe UI", system-ui, sans-serif;
+  --gut: max(3.2vw, 16px);
+  --side: clamp(380px, 33vw, 600px);
+}
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 51px; scroll-behavior: smooth; }
+body { margin: 0; background: var(--night); color: var(--ink); font: 400 16px/1.55 var(--body); overflow-x: clip; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { -webkit-tap-highlight-color: transparent; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: inherit; }
+p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+svg { flex: none; }
+:focus-visible { outline: 1.5px solid var(--ice); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.wrap { max-width: 1760px; margin: 0 auto; padding: 0 var(--gut); }
+.lbl { font: 600 11.5px/1.2 var(--label); letter-spacing: .18em; text-transform: uppercase; color: var(--faint); }
+.num { font-variant-numeric: tabular-nums; }
+.ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* Corner marks: a cell's four corners drawn in short lines, as a display's bezel marks are. */
+.marks { position: relative; }
+.marks::after { content: ""; position: absolute; inset: -1px; pointer-events: none; --m: 9px; --c: #9be3ff66; background:
+  linear-gradient(var(--c), var(--c)) 0 0 / var(--m) 1px, linear-gradient(var(--c), var(--c)) 0 0 / 1px var(--m),
+  linear-gradient(var(--c), var(--c)) 100% 0 / var(--m) 1px, linear-gradient(var(--c), var(--c)) 100% 0 / 1px var(--m),
+  linear-gradient(var(--c), var(--c)) 0 100% / var(--m) 1px, linear-gradient(var(--c), var(--c)) 0 100% / 1px var(--m),
+  linear-gradient(var(--c), var(--c)) 100% 100% / var(--m) 1px, linear-gradient(var(--c), var(--c)) 100% 100% / 1px var(--m);
+  background-repeat: no-repeat; }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--tone, var(--faint)); flex: none; }
+.dot.on { --tone: var(--ice); box-shadow: 0 0 8px var(--ice); }
+
+/* ---- Top bar ---- */
+.top { position: sticky; top: 0; z-index: 20; background: #03060ad9; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--rule); }
+.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 52px; }
+.mark { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 600 14px/1 var(--label); letter-spacing: .26em; text-transform: uppercase; white-space: nowrap; }
+.top nav { display: flex; height: 100%; }
+.top nav a { display: flex; align-items: center; padding: 0 14px; text-decoration: none; color: var(--dim); font: 500 13px/1 var(--label); letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; border-left: 1px solid transparent; }
+.top nav a:hover { color: var(--ink); background: var(--raise); }
+.top .fly { color: var(--ice); display: inline-flex; gap: 8px; align-items: center; }
+
+/* ---- Hero ---- */
+.sim { position: relative; padding: clamp(22px, 2.8vw, 44px) 0 0; isolation: isolate; }
+.sim::before { content: ""; position: absolute; inset: 0 0 auto; height: 900px; z-index: -1; background: radial-gradient(70% 60% at 40% 20%, #0c2235aa, transparent 70%); pointer-events: none; }
+.intro { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 20px 64px; align-items: end; padding-bottom: clamp(20px, 2.4vw, 32px); }
+.intro .lbl { color: var(--ice); display: flex; gap: 14px; align-items: center; }
+.intro .lbl span + span::before { content: "/"; color: var(--faint); margin-right: 14px; }
+.intro h1 { margin-top: 12px; font: 600 clamp(38px, 4.4vw, 66px)/.96 var(--label); letter-spacing: -.015em; text-wrap: balance; }
+.intro h1 em { font-style: normal; color: var(--ice); }
+.intro .sub { color: var(--dim); font: 300 clamp(16.5px, 1.35vw, 19px)/1.55 var(--body); max-width: 54ch; text-wrap: pretty; }
+.truth { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.truth span { display: inline-flex; align-items: center; gap: 9px; font: 500 13.5px/1.2 var(--label); letter-spacing: .04em; color: var(--dim); }
+.truth .warn .dot { --tone: var(--amber); }
+.truth .live { color: var(--ink); }
+
+/* The console: the panel in its cell, the phone, what is happening and the controls in the column beside it. */
+.deck { display: grid; grid-template-columns: minmax(0, 1fr) var(--side); border: 1px solid var(--rule); background: var(--deep); }
+.stage { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; padding: 14px 18px; border-right: 1px solid var(--rule); isolation: isolate; overflow: hidden; }
+.stage::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(#9be3ff09 1px, transparent 1px) 0 0 / 40px 40px, linear-gradient(90deg, #9be3ff09 1px, transparent 1px) 0 0 / 40px 40px;
+  -webkit-mask-image: radial-gradient(70% 70% at 50% 50%, #000 30%, transparent 100%); mask-image: radial-gradient(70% 70% at 50% 50%, #000 30%, transparent 100%); }
+.stage::after { content: ""; position: absolute; left: 50%; top: 50%; width: 80%; height: 70%; translate: -50% -50%; z-index: -1; background: radial-gradient(closest-side, #1b4a6a40, transparent); pointer-events: none; }
+.stage-head, .stage-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; }
+.stage-head .lbl { display: inline-flex; align-items: center; gap: 10px; }
+.stage-head .lbl b { color: var(--ink); font-weight: 600; }
+.stage-foot { flex-wrap: nowrap; align-items: flex-end; margin: 0 -18px -14px; padding: 12px 18px 13px; border-top: 1px solid var(--rule); background: #04080dcc; }
+.stage-foot .lbl b { color: var(--ice); font-weight: 600; }
+.stage-foot > div:first-child { flex: 1; min-width: 0; }
+.stage-foot .switches { margin-bottom: 2px; }
+.act { margin-top: 5px; min-height: 2.96em; max-width: 78ch; color: var(--dim); font-size: 14.5px; line-height: 1.48; }
+.act:empty { min-height: 0; margin: 0; }
+.act b { color: var(--ink); font: 600 16px/1.2 var(--label); letter-spacing: .01em; margin-right: 8px; }
+.mount { display: grid; place-items: center; padding: clamp(4px, 1vw, 16px) clamp(0px, 2.2vw, 40px); }
+.case { position: relative; width: 100%; max-width: 1120px; padding: 3.1% 3.2% 3.4%; border-radius: 14px / 22px; background:
+  linear-gradient(180deg, #353a41 0%, #22262c 8%, #1a1d22 60%, #14161a 100%);
+  box-shadow: inset 0 1px 0 #ffffff26, inset 0 -1px 0 #00000080, inset 1px 0 0 #ffffff0f, inset -1px 0 0 #ffffff0f,
+  0 0 0 1px #000, 0 50px 100px -40px #000, 0 0 120px -30px #3aa8d838; }
+.case::after { content: "TRUE HORIZON"; position: absolute; left: 0; right: 0; bottom: .9%; text-align: center; font: 600 clamp(6px, .55vw, 9px)/1 var(--label); letter-spacing: .5em; color: #ffffff38; }
+.glass { position: relative; padding: 3.6% 4.4%; border-radius: 4px; background: #020305; box-shadow: inset 0 0 0 1px #000, 0 0 0 1px #ffffff12; overflow: hidden; }
+.glass::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, #ffffff12 0%, #ffffff05 26%, transparent 42%); }
+#panel { display: block; width: 100%; height: auto; aspect-ratio: 800 / 480; background: var(--night); touch-action: none; cursor: crosshair; }
+.veil { position: absolute; inset: 0; display: grid; place-items: center; background: #03060ae6; text-align: center; padding: 16px; }
+.veil strong { font: 600 20px/1.2 var(--label); }
+.veil p { color: var(--dim); font-size: 14.5px; margin-top: 4px; }
+.veil .go { margin: 14px auto 0; width: auto; }
+.bar { height: 2px; width: min(260px, 70%); margin: 16px auto 0; background: var(--rule); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--ice); transition: width .2s; }
+kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; font: 500 11.5px/1 var(--label); border: 1px solid var(--rule2); border-bottom-width: 2px; color: var(--dim); }
+
+.side { display: flex; flex-direction: column; min-height: 0; background: var(--cell); }
+.cell { padding: 12px 16px; border-bottom: 1px solid var(--rule); }
+.cell-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 22px; }
+.cell-head .lbl { display: inline-flex; align-items: center; gap: 9px; }
+.cell-head .lbl b { color: var(--ink); font-weight: 600; }
+.link-state { display: inline-flex; align-items: center; gap: 8px; font: 500 12.5px/1 var(--label); letter-spacing: .06em; color: var(--faint); font-variant-numeric: tabular-nums; }
+.link-state.on { color: var(--ice); }
+.phone { position: relative; margin-top: 10px; padding: 2% 2.8%; border-radius: 20px; background: linear-gradient(180deg, #30353c 0%, #1c1f24 14%, #15171b 100%);
+  box-shadow: inset 0 1px 0 #ffffff2e, inset 0 -1px 0 #00000080, 0 0 0 1px #000, 0 30px 60px -30px #000; }
+.phone-glass { position: relative; border-radius: 13px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px #ffffff10; }
+.phone-glass::after { content: ""; position: absolute; left: 1.6%; top: 50%; width: 1.6%; aspect-ratio: 1; translate: 0 -50%; border-radius: 50%; background: #050608; box-shadow: 0 0 0 1px #ffffff14; pointer-events: none; }
+#app { display: block; width: 100%; aspect-ratio: 873 / 393; cursor: pointer; touch-action: none; }
+.phone .veil strong { font-size: 15px; }
+.phone .veil p { font-size: 12.5px; }
+.toast { position: absolute; left: 50%; bottom: 10%; translate: -50% 0; width: 88%; padding: 7px 10px; background: #060b12f2; border: 1px solid var(--rule2); color: var(--ink); font: 500 12.5px/1.3 var(--label); text-align: center; pointer-events: none; }
+.phone-head-end { display: inline-flex; align-items: center; gap: 10px; }
+.phone-head-end .icon-key { width: 30px; height: 26px; margin: -4px -8px -4px 0; }
+/* Both screens at their own size, side by side when there is room, else one above the other: the panel's
+   800 by 480 pixels, the phone's 873 by 393 dp at a pixel each. The phone and its heading move beside the
+   panel; the controls go under them, the width of the console. Smaller only where the window is. */
+.deck.paired { grid-template-columns: minmax(0, 1fr); }
+.deck.paired .stage { border-right: 0; border-bottom: 1px solid var(--rule); }
+.deck.paired .side { contain: none; }
+.deck.paired .pane { overflow-y: visible; }
+.deck.paired .mount { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 28px 36px; padding: 10px 0 18px; }
+/* A percentage padding is of the row, not the case: the bezel in pixels, so the glass's canvas is 800 px across. */
+.deck.paired .case { flex: none; width: min(937px, 100%); padding: 29px 30px 32px; }
+.deck.paired .phone-cell { flex: none; width: min(925px, 100%); padding: 0; border: 0; background: none; }
+.deck.paired .phone { padding: 18px 26px; }  /* The bezel in pixels, so the glass is 873 px when there is room. */
+@media (max-width: 760px) { .phone-head-end .icon-key { display: none; } }
+.app-note { margin-top: 10px; color: var(--faint); font-size: 13px; line-height: 1.45; }
+
+.switches { display: flex; flex: none; gap: 0; border: 1px solid var(--rule2); }
+.icon-key { display: grid; place-items: center; width: 38px; height: 34px; padding: 0; border: 0; background: none; color: var(--dim); cursor: pointer; }
+.icon-key + .icon-key { border-left: 1px solid var(--rule2); }
+.icon-key:hover { color: var(--ink); background: var(--raise); }
+.icon-key[aria-pressed="true"] { color: var(--night); background: var(--ice); }
+.icon-key:disabled { opacity: .35; cursor: default; background: none; color: var(--dim); }
+.icon-key .on-state { display: none; }
+.icon-key[aria-pressed="true"] .on-state { display: inline; }
+.icon-key[aria-pressed="true"] .off-state { display: none; }
+
+.console { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+@media (min-width: 1181px) { .side { contain: size; } .pane { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rule2) transparent; } }
+.tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-bottom: 1px solid var(--rule); }
+.tabs button { display: grid; justify-items: center; gap: 6px; padding: 10px 2px 8px; border: 0; background: none; color: var(--faint); font: 600 10.5px/1 var(--label); letter-spacing: .14em; text-transform: uppercase; cursor: pointer; }
+.tabs button + button { border-left: 1px solid var(--rule); }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); background: var(--raise); box-shadow: inset 0 -2px 0 var(--ice); }
+.tabs button[aria-selected="true"] .ico { color: var(--ice); }
+.pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 12px; }
+.pane-note { color: var(--faint); font-size: 13px; line-height: 1.45; }
+.play { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 10px 14px; border: 1px solid var(--ice); background: var(--ice); color: var(--night); font: 600 13.5px/1.1 var(--label); letter-spacing: .16em; text-transform: uppercase; cursor: pointer; }
+.play:hover { background: #b9ecff; }
+.play[aria-pressed="true"] { background: transparent; color: var(--ice); }
+.scenes { border-top: 1px solid var(--rule); }
+.scenes button { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 5px 6px 5px 0; border: 0; border-bottom: 1px solid var(--rule); background: none; color: var(--dim); text-align: left; cursor: pointer; font: 500 14.5px/1.2 var(--label); }
+.scenes i { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--rule2); font: 600 11.5px/1 var(--label); font-style: normal; color: var(--faint); font-variant-numeric: tabular-nums; }
+.scenes em { font: 600 10.5px/1 var(--label); font-style: normal; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.scenes button:hover { color: var(--ink); }
+.scenes button:hover i { border-color: var(--ice); color: var(--ice); }
+.scenes button[aria-current="true"] { color: var(--ink); }
+.scenes button[aria-current="true"] i { background: var(--ice); border-color: var(--ice); color: var(--night); }
+.scenes button[aria-current="true"] em { color: var(--ice); }
+.inputs { display: flex; align-items: flex-end; gap: 22px; margin-bottom: 2px; }
+/* The arrow keys as a stick's four ways, lit while held, from the keyboard or a finger. */
+.pad { display: grid; grid-template-columns: repeat(3, 26px); grid-template-rows: repeat(2, 24px); gap: 3px; }
+.arrow { display: grid; place-items: center; padding: 0; border: 1px solid var(--rule2); border-bottom-width: 2px; background: none; color: var(--dim);
+  font: 500 13px/1 var(--label); cursor: pointer; touch-action: none; user-select: none; }
+.arrow:hover { color: var(--ink); background: var(--raise); }
+.arrow.held { color: var(--night); background: var(--ice); border-color: var(--ice); }
+.arrow:disabled { opacity: .35; cursor: default; background: none; color: var(--dim); }
+.pad .up { grid-column: 2; grid-row: 1; }
+.pad .left { grid-column: 1; grid-row: 2; }
+.pad .down { grid-column: 2; grid-row: 2; }
+.pad .right { grid-column: 3; grid-row: 2; }
+.dial { display: grid; grid-template-columns: auto 132px 36px; grid-template-rows: auto; align-items: center; gap: 10px; height: 51px; }
+.dial output { text-align: right; font: 500 13.5px/1 var(--label); font-variant-numeric: tabular-nums; color: var(--ink); }
+input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: var(--rule2); }
+input[type="range"]::-moz-range-track { height: 2px; background: var(--rule2); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 18px; margin-top: -8px; background: var(--ice); border: 0; }
+input[type="range"]::-moz-range-thumb { width: 10px; height: 18px; border-radius: 0; background: var(--ice); border: 0; }
+input[type="range"]:disabled { opacity: .35; cursor: default; }
+.keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.key { position: relative; display: grid; align-content: center; gap: 2px; min-height: 40px; padding: 8px 10px 8px 12px; border: 1px solid var(--rule); background: var(--raise); color: var(--dim); font: 500 14px/1.15 var(--label); letter-spacing: .02em; text-align: left; cursor: pointer; }
+.key::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 2px; background: transparent; }
+.key:hover { color: var(--ink); border-color: var(--rule2); }
+.key[aria-pressed="true"] { color: var(--ink); border-color: #2f4a63; background: #0e1925; }
+.key[aria-pressed="true"]::before { background: var(--ice); }
+.key small { color: var(--faint); font: 500 11.5px/1.1 var(--label); letter-spacing: .06em; text-transform: uppercase; }
+.key.off { color: var(--ink); border-color: #4d3810; }
+.key.off::before { background: var(--amber); }
+.key.off small { color: var(--amber); }
+.key.wide { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+
+/* ---- Figures ---- */
+.band { margin-top: clamp(56px, 7vw, 96px); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--deep); }
+.band ul { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.band li { padding: 22px 20px 20px; border-left: 1px solid var(--rule); }
+.band li:first-child { border-left: 0; padding-left: 0; }
+.band b { display: block; font: 500 clamp(26px, 2.6vw, 36px)/1 var(--label); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.band b small { font-size: .46em; color: var(--dim); margin-left: 4px; letter-spacing: .06em; }
+.band span { display: block; margin-top: 8px; color: var(--faint); font-size: 13.5px; line-height: 1.4; }
+
+/* ---- Sections ---- */
+.sec { padding-top: clamp(72px, 8.5vw, 120px); }
+.sec-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 64px; align-items: end; margin-bottom: clamp(24px, 3vw, 40px); }
+.sec-head .lbl { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; color: var(--dim); }
+.sec-head .lbl span { color: var(--ice); font-variant-numeric: tabular-nums; }
+.sec-head .lbl::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.sec-head h2 { font: 600 clamp(30px, 3.4vw, 46px)/1.04 var(--label); letter-spacing: -.008em; text-wrap: balance; }
+.sec-head p:not(.lbl) { color: var(--dim); font-size: 16.5px; line-height: 1.55; max-width: 56ch; }
+
+/* Capabilities: the six as a list beside one shown in full. Without the script, all six one under the other. */
+.explorer { border: 1px solid var(--rule); background: var(--deep); }
+.explorer.on { display: grid; grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); }
+.feat-list { display: none; }
+.explorer.on .feat-list { display: flex; flex-direction: column; border-right: 1px solid var(--rule); background: var(--cell); }
+.feat-tabs { display: flex; flex-direction: column; }
+.feat-tab { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 15px 18px; border: 0; border-bottom: 1px solid var(--rule); background: none; color: var(--dim); font: 500 16px/1.25 var(--label); text-align: left; cursor: pointer; }
+.feat-tab i { font: 600 12px/1 var(--label); font-style: normal; color: var(--faint); font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+.feat-tab:hover { color: var(--ink); }
+.feat-tab[aria-selected="true"] { color: var(--ink); background: var(--raise); box-shadow: inset 2px 0 0 var(--ice); }
+.feat-tab[aria-selected="true"] i { color: var(--ice); }
+.key-legend { margin-top: auto; display: grid; gap: 8px; padding: 18px; color: var(--faint); font: 500 12.5px/1.2 var(--label); letter-spacing: .04em; }
+.key-legend span { display: flex; align-items: center; gap: 10px; }
+.st-works { --tone: var(--good); }
+.st-trial { --tone: var(--ice); }
+.st-later { --tone: transparent; box-shadow: inset 0 0 0 1px var(--faint); }
+.feat { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 24px 32px; align-items: start; padding: clamp(18px, 2vw, 28px); }
+.explorer:not(.on) .feat + .feat { border-top: 1px solid var(--rule); }
+.feat .copy { order: 2; }
+.feat .copy > .lbl { color: var(--faint); }
+.feat .copy > .lbl span { color: var(--ice); margin-right: 10px; }
+.feat h3 { margin-top: 10px; font: 600 clamp(24px, 2.2vw, 32px)/1.08 var(--label); text-wrap: balance; }
+.feat h3 .w { color: var(--danger); }
+.feat h3 .c { color: var(--amber); }
+.feat .copy > p:not(.lbl):not(.state) { margin-top: 12px; color: var(--dim); font-size: 16px; line-height: 1.6; }
+.facts { margin-top: 18px; border-bottom: 1px solid var(--rule); }
+.facts li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; padding: 9px 0; border-top: 1px solid var(--rule); font-size: 14px; color: var(--dim); line-height: 1.4; }
+.facts b { font: 600 15.5px/1.3 var(--label); color: var(--ink); font-variant-numeric: tabular-nums; }
+.state { margin-top: 18px; display: inline-flex; align-items: center; gap: 9px; font: 600 12px/1.2 var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--tone, var(--faint)); box-shadow: 0 0 10px var(--tone, transparent); }
+.state.works { --tone: var(--good); }
+.state.trial { --tone: var(--ice); }
+.caveat { display: block; margin-top: 8px; color: var(--faint); font-size: 13.5px; line-height: 1.45; }
+.lead { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.shot-frame { position: relative; border: 1px solid var(--rule2); background: #000; }
+.shot-frame img { width: 100%; aspect-ratio: 800 / 480; }
+.lead:hover .shot-frame { border-color: var(--ice-dim); }
+.lead-cap { margin-top: 12px; color: var(--dim); font-size: 14.5px; line-height: 1.45; min-height: 2.9em; }
+.lead-cap b { color: var(--ink); font-weight: 500; }
+.thumbs { margin-top: 12px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.thumbs figure { display: contents; }
+.thumbs figcaption { display: none; }
+.thumb { display: block; padding: 0; border: 1px solid var(--rule); background: #000; cursor: pointer; }
+.thumb img { width: 100%; aspect-ratio: 800 / 480; opacity: .55; transition: opacity .2s; }
+.thumb:hover img { opacity: .9; }
+.thumb[aria-pressed="true"] { border-color: var(--ice); }
+.thumb[aria-pressed="true"] img { opacity: 1; }
+.pics figure figcaption { margin-top: 8px; color: var(--dim); font-size: 14px; }
+.explorer:not(.on) .pics { display: grid; gap: 16px; }
+
+/* The three bugs, each on the sheet that sets it: a row under the numbered picture. */
+.bugs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--rule); border-top: 0; background: var(--deep); }
+.bugs figure, .pages figure { padding: clamp(12px, 1.4vw, 18px); }
+.bugs figure + figure { border-left: 1px solid var(--rule); }
+.bugs img, .pages img { width: 100%; aspect-ratio: 800 / 480; border: 1px solid var(--rule2); }
+.bugs figcaption, .pages figcaption { margin-top: 10px; color: var(--dim); font-size: 14px; line-height: 1.45; }
+.bugs figcaption b, .pages figcaption b { color: var(--ink); font-weight: 500; }
+/* The pages behind the menu: the same framed pictures, as many to a row as fit. */
+.pages { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); border: 1px solid var(--rule); background: var(--deep); overflow: hidden; }
+.pages li { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); margin: 0 -1px -1px 0; }
+
+/* Alerts: every one the panel raises, by kind, each frame with its plate, its words and its rule. */
+.alerts { border: 1px solid var(--rule); background: var(--deep); }
+.a-tabs { display: flex; border-bottom: 1px solid var(--rule); background: var(--cell); overflow-x: auto; scrollbar-width: none; }
+.a-tab { flex: none; display: flex; align-items: baseline; gap: 10px; padding: 14px 22px 13px; border: 0; border-right: 1px solid var(--rule); background: none; color: var(--dim); cursor: pointer; white-space: nowrap; }
+.a-tab b { font: 600 15px/1 var(--label); letter-spacing: .04em; color: inherit; }
+.a-tab span { font: 500 12px/1 var(--label); font-variant-numeric: tabular-nums; color: var(--faint); }
+.a-tab:hover { color: var(--ink); background: var(--raise); }
+.a-tab[aria-selected="true"] { color: var(--ink); background: var(--raise); box-shadow: inset 0 -2px 0 var(--ice); }
+.a-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
+.a-grid li { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); margin: 0 -1px -1px 0; }
+.a-grid figure { display: grid; padding: clamp(12px, 1.4vw, 18px); height: 100%; align-content: start; }
+.a-shot { display: block; width: 100%; padding: 0; border: 1px solid var(--rule2); background: #000; cursor: zoom-in; }
+.a-shot img { display: block; width: 100%; aspect-ratio: 800 / 480; }
+.a-shot:hover { border-color: var(--ice-dim); }
+.a-grid figcaption { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 12px; margin-top: 14px; }
+.a-grid figcaption i { font: 600 10.5px/1 var(--label); font-style: normal; letter-spacing: .18em; text-transform: uppercase; color: var(--faint); justify-self: end; }
+.a-grid figcaption q, .a-grid figcaption span { grid-column: 1 / -1; }
+.a-grid q { color: var(--ink); font-size: 14.5px; line-height: 1.4; quotes: "\201C" "\201D"; }
+.a-grid figcaption span { color: var(--dim); font-size: 14px; line-height: 1.45; }
+/* The plate as the panel draws it: red filled to act now, amber outlined to act soon, ice outlined to know. */
+.plate { justify-self: start; padding: 5px 10px 4px; font: 600 13.5px/1 var(--label); letter-spacing: .12em; border: 1.5px solid currentColor; background: #04070b; }
+.plate.warning { color: #fff; background: var(--danger); border-color: var(--danger); }
+.plate.caution { color: var(--amber); }
+.plate.advisory { color: var(--ice); }
+.plate.key { color: var(--ice); border-width: 0 0 2px; background: #0e1a26; letter-spacing: .06em; }
+
+/* The display, numbered. */
+.anatomy { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr); border: 1px solid var(--rule); background: var(--deep); }
+.anatomy > div { padding: clamp(14px, 1.8vw, 26px); border-right: 1px solid var(--rule); }
+.shot { position: relative; border: 1px solid var(--rule2); }
+.shot img { width: 100%; }
+.pin { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--ice); color: var(--night); font: 600 13px/1 var(--label); box-shadow: 0 0 0 3px #03060ab3; cursor: pointer; transition: transform .15s, opacity .15s, box-shadow .15s; }
+.shot.lit .pin { opacity: .4; }
+.shot .pin.on { opacity: 1; transform: scale(1.25); box-shadow: 0 0 0 3px #03060ab3, 0 0 0 7px #9be3ff40; z-index: 1; }
+.parts { display: grid; counter-reset: part; align-content: start; background: var(--cell); }
+.parts li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--rule); color: var(--dim); font-size: 14.5px; line-height: 1.45; transition: background .15s, color .15s; }
+.parts li::before { counter-increment: part; content: counter(part); display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--rule2); color: var(--ice); font: 600 12px/1 var(--label); font-variant-numeric: tabular-nums; }
+.parts li.on { background: var(--raise); color: var(--ink); box-shadow: inset 2px 0 0 var(--ice); }
+.parts li.on::before { background: var(--ice); border-color: var(--ice); color: var(--night); }
+.parts b { color: var(--ink); font-weight: 500; }
+
+/* Aircraft profiles. */
+.profiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, .5fr); border: 1px solid var(--rule); background: var(--deep); }
+.profiles > * + * { border-left: 1px solid var(--rule); }
+.profile { padding: 22px 24px; }
+.profile header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.profile h3 { font: 600 23px/1.1 var(--label); }
+.profile header span { font: 600 11px/1 var(--label); letter-spacing: .16em; text-transform: uppercase; color: var(--night); background: var(--ice); padding: 5px 8px; }
+.profile > p { color: var(--faint); font-size: 14px; margin-top: 6px; }
+.vs { margin-top: 18px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); }
+.vs div { background: var(--cell); padding: 12px 12px 11px; }
+.vs dt { font: 600 11px/1 var(--label); letter-spacing: .14em; color: var(--faint); text-transform: uppercase; }
+.vs dd { margin-top: 7px; font: 500 22px/1 var(--label); font-variant-numeric: tabular-nums; }
+.vs dd small { font-size: 12px; color: var(--faint); margin-left: 3px; letter-spacing: .04em; }
+.profile .src { margin-top: 14px; color: var(--faint); font-size: 13px; line-height: 1.45; }
+.slot { display: grid; place-content: center; text-align: center; gap: 8px; padding: 20px; color: var(--faint); font-size: 14px;
+  background: repeating-linear-gradient(135deg, transparent 0 9px, #ffffff05 9px 10px); }
+.slot b { font: 600 12px/1 var(--label); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+
+/* The finished product: three units in a line, the links between them; then the principles. */
+.arch { display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1.15fr) 96px minmax(0, 1fr); border: 1px solid var(--rule); background: var(--deep); }
+.node { display: flex; flex-direction: column; gap: 10px; padding: clamp(18px, 2vw, 26px); }
+.node.core { background: var(--raise); box-shadow: inset 0 2px 0 var(--ice); }
+.node .lbl { color: var(--dim); }
+.node.core .lbl { color: var(--ice); }
+.node h3 { font: 600 clamp(22px, 1.9vw, 27px)/1.1 var(--label); }
+.node > p:not(.lbl):not(.chips):not(.tag) { color: var(--dim); font-size: 15px; line-height: 1.55; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.chips span { padding: 4px 8px; border: 1px solid var(--rule2); font: 500 12px/1.1 var(--label); letter-spacing: .06em; color: var(--dim); }
+.node .tag { margin-top: auto; padding-top: 6px; }
+.wire { position: relative; display: grid; place-items: center; border-left: 1px solid var(--rule); border-right: 1px solid var(--rule); background: var(--cell); }
+.wire::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed var(--ice-dim); }
+.wire span { position: relative; display: grid; gap: 2px; padding: 8px 4px; background: var(--cell); text-align: center; color: var(--faint); font: 500 12px/1.3 var(--label); letter-spacing: .04em; }
+.wire b { color: var(--ice); font: 600 12px/1.2 var(--label); letter-spacing: .16em; text-transform: uppercase; }
+.arch-note { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border: 1px solid var(--rule); border-top: 0; color: var(--dim); font-size: 14.5px; background: var(--cell); }
+.principles { margin-top: 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--rule); border-bottom: 0; background: var(--deep); }
+.principles li { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-content: start; gap: 4px 12px; padding: 20px 22px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.principles li:nth-child(3n) { border-right: 0; }
+.principles i { grid-row: span 2; font: 600 13px/1.5 var(--label); font-style: normal; color: var(--ice); font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+.principles b { font: 600 18px/1.3 var(--label); }
+.principles span { color: var(--dim); font-size: 14.5px; line-height: 1.55; }
+
+/* A mark's or a version's parts. */
+.bom { width: 100%; border-collapse: collapse; margin-top: 4px; }
+.bom caption { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; text-align: left; color: var(--dim); }
+.bom caption span { color: var(--ice); font-variant-numeric: tabular-nums; }
+.bom th, .bom td { padding: 8px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+.bom tr:first-child th, .bom tr:first-child td { border-top: 1px solid var(--rule2); }
+.bom th { width: 40%; padding-right: 14px; font: 600 14.5px/1.35 var(--label); letter-spacing: .02em; color: var(--ink); }
+.bom td { color: var(--dim); font-size: 14px; line-height: 1.45; }
+
+/* Status: milestones along a line, then a board of every function and its state, then what must pass before it flies. */
+.track { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 18px; margin-bottom: 28px; }
+.track::before { content: ""; position: absolute; left: 7px; right: 0; top: 7px; height: 1px; background: linear-gradient(90deg, var(--good) 0 calc(100% / 6 * 3), var(--ice) calc(100% / 6 * 3) calc(100% / 6 * 3 + 3%), var(--rule2) calc(100% / 6 * 3 + 3%)); }
+.track li { position: relative; display: grid; gap: 5px; align-content: start; }
+.track i { position: relative; width: 15px; height: 15px; margin-bottom: 8px; border: 1px solid var(--rule2); background: var(--night); }
+.track .done i { border-color: var(--good); background: var(--good); }
+.track .done i::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--night); border-width: 0 2px 2px 0; rotate: 45deg; }
+.track .now i { border-color: var(--ice); box-shadow: 0 0 0 3px #9be3ff26; }
+.track .now i::after { content: ""; position: absolute; inset: 3px; background: var(--ice); }
+.track .lbl { font-size: 11px; }
+.track .done .lbl { color: var(--good); }
+.track .now .lbl { color: var(--ice); }
+.track b { font: 600 17px/1.2 var(--label); }
+.track li > span:last-child { color: var(--faint); font-size: 13.5px; line-height: 1.45; }
+.board { border: 1px solid var(--rule); background: var(--deep); }
+.board-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 14px 20px; border-bottom: 1px solid var(--rule); background: var(--cell); }
+.board-head .lbl { color: var(--dim); }
+.tally { display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--faint); font: 500 13px/1.2 var(--label); letter-spacing: .04em; }
+.tally span { display: inline-flex; align-items: center; gap: 8px; }
+.tally b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ready { width: 100%; border-collapse: collapse; }
+.ready th, .ready td { padding: 11px 20px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: middle; }
+.ready tbody:last-child tr:last-child > * { border-bottom: 0; }
+.ready th[scope="row"] { width: 34%; font: 500 15.5px/1.35 var(--label); letter-spacing: .02em; color: var(--ink); }
+.ready th[scope="row"] b { font-weight: 600; }
+.ready td:nth-child(2) { width: 150px; }
+.ready td:last-child { color: var(--dim); font-size: 14.5px; }
+.ready .group th { padding: 18px 20px 8px; font: 600 11.5px/1.2 var(--label); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); background: var(--deep); }
+.ready .group th span { margin-left: 10px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 9px 4px 8px; border: 1px solid var(--rule2); font: 600 11px/1.1 var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); white-space: nowrap; }
+.pill .dot { --tone: transparent; box-shadow: inset 0 0 0 1px var(--faint); }
+.pill.works { color: var(--good); border-color: #4ade9b40; }
+.pill.works .dot { --tone: var(--good); box-shadow: none; }
+.pill.trial { color: var(--ice); border-color: var(--ice-dim); }
+.pill.trial .dot { --tone: var(--ice); box-shadow: none; }
+.pill.proposed .dot { box-shadow: inset 0 0 0 1px var(--dim); }
+.preflight { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px 40px; margin-top: 24px; padding: 20px 22px; border: 1px solid #4d3810; background: #0b0906; box-shadow: inset 2px 0 0 var(--amber); }
+.preflight .lbl { color: var(--amber); }
+.preflight > div p:not(.lbl) { margin-top: 8px; color: var(--dim); font-size: 15px; }
+.preflight ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 32px; align-content: start; }
+.preflight li { position: relative; padding-left: 24px; color: var(--ink); font-size: 14.5px; line-height: 1.45; }
+.preflight li::before { content: ""; position: absolute; left: 0; top: .2em; width: 12px; height: 12px; border: 1px solid var(--amber); }
+
+/* Hardware: one gallery for each line of development, its stages along a line, the chosen one shown in full. */
+.gallery { border: 1px solid var(--rule); background: var(--deep); }
+.gallery + .gallery { margin-top: 24px; }
+.g-head { display: flex; align-items: stretch; justify-content: space-between; border-bottom: 1px solid var(--rule); background: var(--cell); }
+.g-head h3 { display: flex; align-items: baseline; gap: 12px; padding: 16px 20px; font: 600 21px/1.2 var(--label); white-space: nowrap; }
+.g-head h3 span { color: var(--faint); font: 600 11.5px/1 var(--label); letter-spacing: .18em; text-transform: uppercase; }
+.stages { display: flex; }
+.stage-tab { position: relative; display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 10px; row-gap: 3px; padding: 11px 22px 10px; border: 0; border-left: 1px solid var(--rule); background: none; color: var(--dim); text-align: left; cursor: pointer; }
+.stage-tab b { font: 600 15px/1 var(--label); letter-spacing: .04em; color: inherit; white-space: nowrap; }
+.stage-tab span { grid-column: 1 / -1; font: 500 12.5px/1.1 var(--label); letter-spacing: .03em; color: var(--faint); }
+.stage-tab:hover { color: var(--ink); background: var(--raise); }
+.stage-tab[aria-selected="true"] { color: var(--ink); background: var(--raise); box-shadow: inset 0 -2px 0 var(--ice); }
+.stage-item { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.gallery.on .stage-item:not(.shown) { display: none; }
+.gallery:not(.on) .stage-item + .stage-item { border-top: 1px solid var(--rule); }
+.stage-pics { padding: clamp(14px, 1.6vw, 22px); border-right: 1px solid var(--rule); }
+.gallery:not(.on) .stage-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.gallery:not(.on) .stage-pics img { aspect-ratio: 16 / 10; object-fit: cover; }
+.g-lead { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--rule2); background: #04070b; cursor: zoom-in; overflow: hidden; }
+.g-lead img { width: 100%; height: 100%; object-fit: contain; }
+.g-lead.drawing { background: #f4f4f2; }
+.g-lead:hover { border-color: var(--ice-dim); }
+.g-lead .zoom-hint { position: absolute; right: 10px; bottom: 10px; display: grid; place-items: center; width: 30px; height: 30px; background: #03060acc; border: 1px solid var(--rule2); color: var(--dim); }
+.g-lead:hover .zoom-hint { color: var(--ice); border-color: var(--ice-dim); }
+.kind { position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px 4px 7px; background: #03060ad9; font: 600 10.5px/1.1 var(--label); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+.kind::before { content: ""; width: 6px; height: 6px; border: 1px solid currentColor; }
+.kind.photo { color: var(--ink); }
+.kind.photo::before { background: var(--good); border-color: var(--good); }
+.g-cap { margin-top: 12px; color: var(--dim); font-size: 14.5px; line-height: 1.45; min-height: 2.9em; }
+.g-cap b { color: var(--ink); font-weight: 500; }
+.g-thumbs { margin-top: 12px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.g-thumb { position: relative; display: block; padding: 0; border: 1px solid var(--rule); background: #04070b; cursor: pointer; aspect-ratio: 16 / 10; overflow: hidden; }
+.g-thumb img { width: 100%; height: 100%; object-fit: cover; opacity: .55; transition: opacity .2s; }
+.g-thumb.drawing img { object-fit: contain; background: #f4f4f2; }
+.g-thumb:hover img { opacity: .9; }
+.g-thumb[aria-pressed="true"] { border-color: var(--ice); }
+.g-thumb[aria-pressed="true"] img { opacity: 1; }
+.g-thumb .tick { position: absolute; left: 5px; bottom: 5px; width: 6px; height: 6px; border: 1px solid #ffffffaa; background: #03060a99; }
+.g-thumb .tick.photo { background: var(--good); border-color: var(--good); }
+.stage-copy { display: flex; flex-direction: column; gap: 12px; padding: clamp(18px, 2vw, 28px); }
+.tag { display: inline-flex; align-items: center; gap: 9px; font: 600 11.5px/1.2 var(--label); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+.tag .dot { width: 7px; height: 7px; }
+.tag.built .dot { --tone: var(--good); box-shadow: 0 0 8px var(--good); }
+.tag.designed .dot { background: transparent; box-shadow: inset 0 0 0 1px var(--faint); }
+.tag.final { color: var(--ice); }
+.stage-copy h4 { font: 600 clamp(24px, 2.2vw, 30px)/1.08 var(--label); }
+.stage-copy h4 span { color: var(--faint); font-weight: 500; }
+.stage-copy > p:not(.tag) { color: var(--dim); font-size: 15.5px; line-height: 1.58; }
+.specs { margin-top: 4px; border-bottom: 1px solid var(--rule); }
+.specs div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; padding: 9px 0; border-top: 1px solid var(--rule); }
+.specs dt { font: 600 11px/1.6 var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+.specs dd { color: var(--ink); font-size: 14.5px; line-height: 1.45; }
+
+.foot { margin-top: clamp(64px, 8vw, 112px); border-top: 1px solid var(--rule); padding: 26px 0 44px; display: grid; gap: 10px; color: var(--faint); font-size: 13px; line-height: 1.55; }
+.foot b { color: var(--amber); font-weight: 500; }
+
+/* Full size: a picture opens over the page; arrows, swipes and the buttons go through the set. */
+.viewer { width: 100vw; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #020408; color: var(--ink); }
+.viewer::backdrop { background: #020408cc; }
+.viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.v-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px max(2vw, 12px); border-bottom: 1px solid var(--rule); }
+.v-count { color: var(--faint); font: 600 12px/1 var(--label); letter-spacing: .16em; font-variant-numeric: tabular-nums; }
+.v-stage { position: relative; display: grid; place-items: center; padding: 16px max(4vw, 60px); touch-action: pan-y; }
+.v-stage img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border: 1px solid var(--rule); user-select: none; -webkit-user-drag: none; }
+.v-nav, .v-close { border: 1px solid var(--rule2); background: #0a1018e6; color: var(--ink); display: grid; place-items: center; cursor: pointer; }
+.v-nav { position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 44px; }
+.v-close { width: 40px; height: 40px; }
+.v-nav:hover, .v-close:hover { border-color: var(--ice); color: var(--ice); }
+.v-prev { left: max(1vw, 8px); }
+.v-next { right: max(1vw, 8px); }
+.v-cap { padding: 14px max(4vw, 16px) 22px; text-align: center; display: grid; gap: 2px; justify-items: center; border-top: 1px solid var(--rule); }
+.v-cap b { font: 600 18px/1.25 var(--label); }
+.v-cap span { color: var(--dim); max-width: 70ch; }
+
+@media (max-width: 1180px) {
+  .deck { grid-template-columns: minmax(0, 1fr); }
+  .stage { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+  .phone-cell { border-bottom: 0; }
+  .console { border-left: 1px solid var(--rule); }
+  .explorer.on { grid-template-columns: minmax(0, 1fr); }
+  .explorer.on .feat-list { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .feat-tabs { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .feat-tab { flex: none; grid-template-columns: auto auto auto; border-bottom: 0; border-right: 1px solid var(--rule); padding: 13px 16px; white-space: nowrap; font-size: 15px; }
+  .feat-tab[aria-selected="true"] { box-shadow: inset 0 -2px 0 var(--ice); }
+  .key-legend { display: none; }
+  .anatomy { grid-template-columns: minmax(0, 1fr); }
+  .anatomy > div { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .parts li:nth-child(odd) { border-right: 1px solid var(--rule); }
+  .profiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .profiles > .slot { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--rule); }
+  .vs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .band ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .band li:nth-child(4) { border-left: 0; padding-left: 0; }
+  .band li:nth-child(n+4) { border-top: 1px solid var(--rule); }
+  .g-head { flex-direction: column; }
+  .stages { border-top: 1px solid var(--rule); }
+  .stage-tab { flex: 1; }
+  .stage-tab:first-child { border-left: 0; }
+}
+@media (max-width: 900px) {
+  .intro { grid-template-columns: minmax(0, 1fr); }
+  .feat { grid-template-columns: minmax(0, 1fr); }
+  .sec-head { grid-template-columns: minmax(0, 1fr); }
+  .stage-item { grid-template-columns: minmax(0, 1fr); }
+  .stage-pics { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .top nav a:not(.fly) { display: none; }
+  .arch { grid-template-columns: minmax(0, 1fr); }
+  .wire { min-height: 52px; }
+  .wire::before { left: 50%; right: auto; top: 0; bottom: 0; border-top: 0; border-left: 1px dashed var(--ice-dim); }
+  .principles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .principles li:nth-child(3n) { border-right: 1px solid var(--rule); }
+  .principles li:nth-child(2n) { border-right: 0; }
+  .track { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 26px; }
+  .track::before { display: none; }
+  .preflight { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .deck { margin: 0 calc(-1 * var(--gut)); border-left: 0; border-right: 0; }
+  .side { display: flex; flex-direction: column; }
+  .console { order: 1; border-left: 0; border-bottom: 1px solid var(--rule); }
+  .phone-cell { order: 2; }
+  .stage { padding: 10px 10px 12px; gap: 10px; }
+  .mount { padding: 4px 0; }
+  .stage-foot { margin: 0 -10px -12px; padding: 10px 12px 12px; flex-wrap: wrap; }
+  .stage-foot > div:first-child { flex-basis: 100%; }
+  .inputs { flex: 1; justify-content: space-between; }
+  .dial { grid-template-columns: auto minmax(80px, 1fr) 36px; flex: 1; }
+  .case { border-radius: 9px / 14px; }
+  .act { min-height: 4.4em; font-size: 14px; }
+  .parts { grid-template-columns: minmax(0, 1fr); }
+  .parts li:nth-child(odd) { border-right: 0; }
+  .pin { width: 20px; height: 20px; margin: -10px 0 0 -10px; font-size: 11px; }
+  .principles { grid-template-columns: minmax(0, 1fr); }
+  .principles li { border-right: 0 !important; }
+  .track { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ready td:last-child { display: none; }
+  .ready th[scope="row"] { width: auto; }
+  .board-head { flex-direction: column; align-items: flex-start; }
+  .bom th { width: 46%; }
+  .preflight ul { grid-template-columns: minmax(0, 1fr); }
+  .preflight { padding: 18px 16px; }
+  .ready th, .ready td { padding: 10px 14px; }
+  .ready .group th { padding: 16px 14px 8px; }
+  .band ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .band li { padding: 16px 12px 15px; }
+  .band li:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .band li:nth-child(4) { border-left: 1px solid var(--rule); padding-left: 12px; }
+  .band li:nth-child(n+3) { border-top: 1px solid var(--rule); }
+  .band li:last-child { grid-column: 1 / -1; }
+  .thumbs { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .profiles { grid-template-columns: minmax(0, 1fr); }
+  .profiles > * + * { border-left: 0; border-top: 1px solid var(--rule); }
+  .bugs { grid-template-columns: minmax(0, 1fr); }
+  .bugs figure + figure { border-left: 0; border-top: 1px solid var(--rule); }
+  .profile { border-bottom: 0; }
+  .slot { padding: 16px; }
+  .vs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts li { grid-template-columns: 76px minmax(0, 1fr); }
+  .profile { padding: 18px 16px; }
+  .stage-tab { padding: 10px 8px 9px; column-gap: 6px; }
+  .g-head h3 { padding: 14px 16px; }
+  .g-thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .specs div { grid-template-columns: 84px minmax(0, 1fr); }
+  .v-stage { padding: 8px; }
+  .v-nav { top: auto; bottom: -58px; translate: none; }
+  .v-cap { padding-top: 66px; }
+}
+@media (max-width: 460px) {
+  .mark { letter-spacing: .2em; }
+  .stage-tab span { display: none; }
+  .intro .lbl span + span::before { margin-right: 10px; }
+  .intro .lbl { gap: 10px; }
+}
+@media (hover: none) { .desk { display: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .bar i, .thumb img, .g-thumb img, .pin { transition: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="mark" href="#top" aria-label="True Horizon, back to the top">
+      <svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true"><path d="M1 9h24" stroke="#9be3ff" stroke-width="1.6"/><path d="M5 13l8-4 8 4" fill="none" stroke="#f2f6fa" stroke-width="1.6" stroke-linejoin="round"/><circle cx="13" cy="3" r="2" fill="#9be3ff"/></svg>
+      True Horizon
+    </a>
+    <nav aria-label="On this page">
+      <a href="#features">Capabilities</a>
+      <a href="#display">Display</a>
+      <a href="#alerts">Alerts</a>
+      <a href="#aircraft">Aircraft</a>
+      <a href="#product">Product</a>
+      <a href="#hardware">Hardware</a>
+      <a href="#status">Status</a>
+      <a class="fly" href="#fly"><span class="dot on"></span>Fly it</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="sim" aria-label="True Horizon, running here">
+    <div class="wrap">
+      <div class="intro">
+        <div>
+          <p class="lbl"><span>Standby flight display</span><span>Light aircraft</span></p>
+          <h1>A whole second panel, <em>on sensors of its own.</em></h1>
+        </div>
+        <div>
+          <p class="sub">A complete backup instrument: attitude, air data from a belly pod, laser height and GPS. Synthetic vision, terrain alerts, airspace, a flight director and approaches, on one five-inch screen.</p>
+          <p class="truth">
+            <span class="live"><i class="dot on"></i>Real firmware and app, running below</span>
+            <span class="warn"><i class="dot"></i>Bench prototype · not flown, not certified</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="deck marks" id="fly">
+        <div class="stage">
+          <div class="stage-head">
+            <p class="lbl"><span class="dot on"></span><b>Panel</b>Firmware, live</p>
+          </div>
+          <div class="mount">
+            <div class="case">
+              <div class="glass">
+                <canvas id="panel" width="800" height="480" aria-label="The panel's display, running its firmware. Every key on it works; drag the outside view to fly."></canvas>
+                <div class="veil" id="veil">
+                  <div>
+                    <strong id="veil-title">Starting the panel</strong>
+                    <p id="veil-text">Loading its program and its card.</p>
+                    <div class="bar" id="veil-bar"><i id="veil-fill"></i></div>
+                    <button type="button" class="play go" id="again" hidden>Start again here</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="stage-foot">
+            <div>
+              <p class="lbl" id="act-kind"><b>Now</b></p>
+              <p class="act" id="act" aria-live="polite"><b>Power-on</b><span>Each instrument lights in place as its sensor reports.</span></p>
+            </div>
+            <div class="inputs" aria-label="Flying the simulator">
+              <div class="pad" role="group" aria-label="Pitch and roll: the arrow keys, as a stick">
+                <button type="button" class="arrow up" data-key="up" aria-label="Nose down">&#8593;</button>
+                <button type="button" class="arrow left" data-key="left" aria-label="Roll left">&#8592;</button>
+                <button type="button" class="arrow down" data-key="down" aria-label="Nose up">&#8595;</button>
+                <button type="button" class="arrow right" data-key="right" aria-label="Roll right">&#8594;</button>
+              </div>
+              <div class="dial">
+                <label class="lbl" for="power">Engine</label>
+                <input type="range" id="power" min="0" max="1" step="0.05" value="0.8">
+                <output id="power-out" for="power">80%</output>
+              </div>
+            </div>
+            <div class="switches">
+              <button type="button" class="icon-key" id="sound" aria-pressed="false" aria-label="Sound" title="Sound">
+                <svg class="ico off-state" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6v4H5l3.5 3V3L5 6z"/><path d="M11 6.2l3.4 3.6M14.4 6.2L11 9.8"/></svg>
+                <svg class="ico on-state" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6v4H5l3.5 3V3L5 6z"/><path d="M11 5.6a3.4 3.4 0 0 1 0 4.8M12.8 3.8a6 6 0 0 1 0 8.4"/></svg>
+              </button>
+              <button type="button" class="icon-key" id="pause" aria-pressed="false" aria-label="Pause the simulator" title="Pause">
+                <svg class="ico off-state" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+                <svg class="ico on-state" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2l7.5 4.8L5 12.8z"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="side">
+          <div class="cell phone-cell" id="phone-cell">
+            <div class="cell-head">
+              <p class="lbl"><b>App</b>Android, paired</p>
+              <div class="phone-head-end">
+                <p class="link-state" id="app-link"><i class="dot"></i><span>Not connected</span></p>
+                <button type="button" class="icon-key" id="phone-big" aria-label="Both screens at full size" title="Both screens at full size" aria-pressed="false">
+                  <svg class="off-state" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9.5 2.5h4v4M13.5 2.5l-4.5 4.5M6.5 13.5h-4v-4M2.5 13.5l4.5-4.5"/></svg>
+                  <svg class="on-state" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.5 6.5h-4v-4M9.5 6.5l4.5-4.5M2.5 9.5h4v4M6.5 9.5L2 14"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="phone" title="The app draws only what the panel sends it over the phone link">
+              <div class="phone-glass">
+                <canvas id="app" aria-label="The Android app's flight display, running the app's own code. It shows what the panel beside it sends over the phone link; a tap on the speed, heading or altitude opens its targets, and the panel flies what you set."></canvas>
+                <div class="veil" id="app-veil">
+                  <div>
+                    <strong id="app-veil-title">Starting the app</strong>
+                    <p id="app-veil-text">Once the panel is on.</p>
+                  </div>
+                </div>
+                <p class="toast" id="app-toast" hidden></p>
+              </div>
+            </div>
+          </div>
+
+          <div class="console">
+            <div class="tabs" role="tablist" aria-label="Simulator controls">
+              <button type="button" role="tab" id="tab-fly" aria-selected="true" aria-controls="pane-fly">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="12.5" r="1.7"/><circle cx="12.5" cy="3.5" r="1.7"/><path d="M5.2 12.5H10a2.3 2.3 0 0 0 0-4.6H6a2.3 2.3 0 0 1 0-4.6h4.8"/></svg>Tour</button>
+              <button type="button" role="tab" id="tab-alerts" aria-selected="false" aria-controls="pane-alerts" tabindex="-1">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l6.3 11.3H1.7z"/><path d="M8 6.6v3.1M8 11.6v.2"/></svg>Alerts</button>
+              <button type="button" role="tab" id="tab-screens" aria-selected="false" aria-controls="pane-screens" tabindex="-1">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h4.5V7H2.5zM9 2.5h4.5V7H9zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9z"/></svg>Screens</button>
+              <button type="button" role="tab" id="tab-faults" aria-selected="false" aria-controls="pane-faults" tabindex="-1">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="1.3"/><path d="M5.3 10.7a3.8 3.8 0 0 1 0-5.4M10.7 5.3a3.8 3.8 0 0 1 0 5.4M2.5 13.5l11-11"/></svg>Faults</button>
+              <button type="button" role="tab" id="tab-setup" aria-selected="false" aria-controls="pane-setup" tabindex="-1">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14"/><path d="M8.5 3h4v3h-4zM3.5 10h4v3h-4z"/></svg>Setup</button>
+            </div>
+
+            <div class="pane" role="tabpanel" id="pane-fly" aria-labelledby="tab-fly">
+              <button type="button" class="play" id="tour" aria-pressed="false">
+                <svg width="12" height="14" viewBox="0 0 14 16" aria-hidden="true"><path id="tour-icon" d="M1 1l12 7-12 7z" fill="currentColor"/></svg>
+                <span id="tour-label">Play the tour</span>
+              </button>
+              <ol class="scenes" id="scenes"></ol>
+            </div>
+
+            <div class="pane" role="tabpanel" id="pane-alerts" aria-labelledby="tab-alerts" hidden>
+              <p class="pane-note">Put the aircraft where the panel warns.</p>
+              <div class="keys" id="upsets"></div>
+            </div>
+
+            <div class="pane" role="tabpanel" id="pane-screens" aria-labelledby="tab-screens" hidden>
+              <div class="keys" id="screens"></div>
+            </div>
+
+            <div class="pane" role="tabpanel" id="pane-faults" aria-labelledby="tab-faults" hidden>
+              <p class="pane-note">Fail a sensor in flight. The panel flies on with the rest.</p>
+              <div class="keys" id="faults"></div>
+              <div class="keys">
+                <button type="button" class="key wide" id="restore"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.6v2.6h2.6"/></svg>Restore every sensor</button>
+              </div>
+            </div>
+
+            <div class="pane" role="tabpanel" id="pane-setup" aria-labelledby="tab-setup" hidden>
+              <p class="pane-note">The panel’s settings pages.</p>
+              <div class="keys" id="service"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="band">
+    <ul class="wrap">
+      <li><b class="num">17<small>FPS</small></b><span>synthetic vision on both cores of an ESP32-P4</span></li>
+      <li><b class="num">16.9<small>GB</small></b><span>North American terrain at 90 m, on the card</span></li>
+      <li><b class="num">201,411</b><span>FAA obstacles, checked against your path</span></li>
+      <li><b class="num">18,282</b><span>aerodromes, with their runways</span></li>
+      <li><b class="num">5.7<small>S</small></b><span>from power to every check settled</span></li>
+    </ul>
+  </div>
+
+  <div class="wrap">
+    <section class="sec" id="features" aria-labelledby="features-title">
+      <header class="sec-head">
+        <p class="lbl"><span>01</span>Capabilities</p>
+        <h2 id="features-title">Seven things a pilot wants from a second screen.</h2>
+        <p>Every picture is the firmware’s own output, and each feature says where it stands.</p>
+      </header>
+
+      <div class="explorer" id="explorer">
+        <div class="feat-list">
+          <div class="feat-tabs" id="feat-list" role="tablist" aria-label="Capabilities"></div>
+          <p class="key-legend"><span><i class="dot st-works"></i>Working on the bench</span><span><i class="dot st-trial"></i>On trial in this build</span></p>
+        </div>
+
+      <article class="feat" id="sv">
+        <div class="copy">
+          <p class="lbl"><span>01</span>Synthetic vision</p>
+          <h3>The ground, drawn whether you can see it or not.</h3>
+          <p>Terrain from a 90 m model of the continent, read off the card and drawn under the attitude. Aerodromes stand on it; the one you fly to is magenta, with the path to it.</p>
+          <ul class="facts">
+            <li><b>90 m</b>Copernicus terrain, all of North America</li>
+            <li><b>17 fps</b>with terrain; 42 without</li>
+          </ul>
+          <p class="state works">Working on the bench</p>
+        </div>
+        <div class="pics">
+          <figure><img src="img/display.webp" width="800" height="480" alt=""><figcaption><b>Cascades valley.</b> 2,900 ft up the Snoqualmie valley, direct to 4W0. Ground above you is amber.</figcaption></figure>
+          <figure><img src="img/denali.webp" width="800" height="480" alt=""><figcaption><b>Denali.</b> 12,500 ft on the north side. Snow above the snow line.</figcaption></figure>
+          <figure><img src="img/canyon.webp" width="800" height="480" alt=""><figcaption><b>Grand Canyon.</b> 4,500 ft, below the rims.</figcaption></figure>
+        </div>
+      </article>
+
+      <article class="feat" id="taws">
+        <div class="copy">
+          <p class="lbl"><span>02</span>Terrain and obstacles</p>
+          <h3><span class="c">TERRAIN.</span> <span class="w">PULL UP.</span> <span class="c">OBSTACLE.</span></h3>
+          <p>A look-ahead along your path checks the card’s terrain and the FAA’s obstacle file. Ground above you turns amber, ground you would hit turns red, and a voice calls it.</p>
+          <ul class="facts">
+            <li><b>201,411</b>towers and obstacles from the FAA file</li>
+            <li><b>Voice</b>recorded calls through the case’s speakers</li>
+          </ul>
+          <p class="state works">Working on the bench</p>
+          <span class="caveat">Alerting in the manner of TAWS; not a certified TAWS. Wires are in no database.</span>
+        </div>
+        <div class="pics">
+          <figure><img src="img/pullup.webp" width="800" height="480" alt=""><figcaption><b>PULL UP.</b> Level at 11,000 ft toward Mount Rainier’s 14,411 ft summit. The ground you would hit is red, and the box leads the way out.</figcaption></figure>
+          <figure><img src="img/alert-obstacle.webp" width="800" height="480" alt=""><figcaption><b>OBSTACLE.</b> Masts from the FAA file, red where they stand taller than you, with the turn that clears them.</figcaption></figure>
+          <figure><img src="img/towers.webp" width="800" height="480" alt=""><figcaption><b>Towers ahead.</b> Every obstacle in range stands on the terrain, amber near your height.</figcaption></figure>
+          <figure><img src="img/ridge.webp" width="800" height="480" alt=""><figcaption><b>Terrain profile.</b> The ground along your track, the ridge above your path, and the altitude that clears it.</figcaption></figure>
+        </div>
+      </article>
+
+      <article class="feat" id="approaches">
+        <div class="copy">
+          <p class="lbl"><span>03</span>Approaches</p>
+          <h3>The plate, the profile, and the path down.</h3>
+          <p>Brief an instrument approach from the published procedure, then fly it on GPS: the flight director down the path, with a call at the minimums.</p>
+          <ul class="facts">
+            <li><b>CIFP</b>US procedures, coded by the FAA</li>
+            <li><b>Cat A</b>minimums picked from your aircraft’s VREF</li>
+          </ul>
+          <p class="state trial">On trial in this build</p>
+          <span class="caveat">A brief, not a chart: the plate stays the reference.</span>
+        </div>
+        <div class="pics">
+          <figure><img src="img/brief.webp" width="800" height="480" alt=""><figcaption><b>The brief.</b> RNAV (GPS) Y 14R at Boeing Field: channel, course, minimums, frequencies, missed approach.</figcaption></figure>
+          <figure><img src="img/descent.webp" width="800" height="480" alt=""><figcaption><b>The profile.</b> Altitudes at each fix, the decision altitude, and the descent rate for your groundspeed.</figcaption></figure>
+          <figure><img src="img/final.webp" width="800" height="480" alt=""><figcaption><b>On the path.</b> Three degrees down to a decision altitude of 301 ft. The box is the path; the bar beneath says how high or low you are on it.</figcaption></figure>
+        </div>
+      </article>
+
+      <article class="feat" id="glide">
+        <div class="copy">
+          <p class="lbl"><span>04</span>Engine out</p>
+          <h3>Lose the engine. Keep your options.</h3>
+          <p>One key: best glide speed, every field in reach with the height to spare, and who to call. Tap a field and the director flies the glide to it.</p>
+          <ul class="facts">
+            <li><b>9.7 : 1</b>glide from the aircraft profile</li>
+            <li><b>Wind</b>and turns counted in the reach</li>
+          </ul>
+          <p class="state trial">On trial in this build</p>
+        </div>
+        <div class="pics">
+          <figure><img src="img/emergency.webp" width="800" height="480" alt=""><figcaption><b>Emergency.</b> Best glide, the fields in reach with the height to spare at each, the frequencies.</figcaption></figure>
+          <figure><img src="img/glide-turn.webp" width="800" height="480" alt=""><figcaption><b>Gliding to a field.</b> The director turns you toward KBFI at best glide, with the height to spare there.</figcaption></figure>
+          <figure><img src="img/glide-map.webp" width="800" height="480" alt=""><figcaption><b>The reach.</b> In green on the map, with the path to the field and the height to spare there.</figcaption></figure>
+        </div>
+      </article>
+
+      <article class="feat" id="nav">
+        <div class="copy">
+          <p class="lbl"><span>05</span>Navigation</p>
+          <h3>A box in the sky, and the way to it.</h3>
+          <p>Direct-to by ident or name, a flight plan, a moving map. Set a speed, a heading and an altitude, and the flight director lays the way out ahead as a tunnel: fly the marker into the box.</p>
+          <ul class="facts">
+            <li><b>18,282</b>aerodromes, 10,577 with their runways drawn</li>
+            <li><b>67,559</b>fixes and 3,954 navaids from the FAA</li>
+          </ul>
+          <p class="state works">Working on the bench</p>
+        </div>
+        <div class="pics">
+          <figure><img src="img/director.webp" width="800" height="480" alt=""><figcaption><b>Flight director.</b> The tunnel is the leg at 1,400 ft, fixed in the sky. Stray off it and the box leads you back.</figcaption></figure>
+          <figure><img src="img/flight-plan.webp" width="800" height="480" alt=""><figcaption><b>Flight plan.</b> Waypoints by ident or name, distances, the leg you are on.</figcaption></figure>
+          <figure><img src="img/map.webp" width="800" height="480" alt=""><figcaption><b>Moving map.</b> Track up toward Seattle: terrain by height, aerodromes, airspace.</figcaption></figure>
+        </div>
+      </article>
+
+      <article class="feat" id="airspace">
+        <div class="copy">
+          <p class="lbl"><span>06</span>Airspace</p>
+          <h3>Told once. Standing in the view.</h3>
+          <p>Before your path goes into airspace that needs a clearance or is best kept out of, a strip tells of it once: what it is, how far and how long, its limits, who to call. Outside, its walls stand where it is.</p>
+          <ul class="facts">
+            <li><b>B, C, D</b>and special use airspace, floors and ceilings</li>
+            <li><b>56 days</b>the FAA’s cycle; past its date, the panel says so</li>
+          </ul>
+          <p class="state works">Working on the bench</p>
+          <span class="caveat">Published boundaries only: no NOTAMs, no temporary restrictions, no word on whether a part-time area is active.</span>
+        </div>
+        <div class="pics">
+          <figure><img src="img/airspace-view.webp" width="800" height="480" alt=""><figcaption><b>Class B ahead.</b> Seattle’s 3,000 ft shelf, 2.2 NM and 1:05 away. Its walls stand in the view; the strip says it once.</figcaption></figure>
+          <figure><img src="img/airspace-restricted.webp" width="800" height="480" alt=""><figcaption><b>Keep out.</b> A restricted area in amber, to 29,000 ft, with when it is in use.</figcaption></figure>
+          <figure><img src="img/airspace-card.webp" width="800" height="480" alt=""><figcaption><b>On the map.</b> Tap a shelf for its card: ceiling, floor, tower frequency, how far its edge.</figcaption></figure>
+          <figure><img src="img/airspace-profile.webp" width="800" height="480" alt=""><figcaption><b>Side-on.</b> The shelves along your track, against your altitude.</figcaption></figure>
+        </div>
+      </article>
+
+      <article class="feat" id="upsets-feat">
+        <div class="copy">
+          <p class="lbl"><span>07</span>Upsets and sensors</p>
+          <h3>One instruction, when it counts.</h3>
+          <p>Past the limits, a warning is one word with chevrons the way to go. Every sensor is shown live; when one fails, the panel says which and flies on with the next best source.</p>
+          <ul class="facts">
+            <li><b>9</b>sensor faults you can fail above</li>
+            <li><b>2</b>independent static sources, pod and cabin</li>
+          </ul>
+          <p class="state works">Working on the bench</p>
+        </div>
+        <div class="pics">
+          <figure><img src="img/alert-roll-left.webp" width="800" height="480" alt=""><figcaption><b>ROLL LEFT.</b> Past the bank limit: one instruction, with chevrons the way to roll.</figcaption></figure>
+          <figure><img src="img/systems.webp" width="800" height="480" alt=""><figcaption><b>Systems.</b> Every sensor, live, by where it is: the panel’s, then the pod’s.</figcaption></figure>
+        </div>
+      </article>
+      </div>
+    </section>
+
+    <section class="sec" id="display" aria-labelledby="display-title">
+      <header class="sec-head">
+        <p class="lbl"><span>02</span>The display</p>
+        <h2 id="display-title">One screen. Nothing on it without a reason.</h2>
+        <p>An indication appears only when it has something to say. Point at a number, or a line of the key, to light the other.</p>
+      </header>
+      <div class="anatomy">
+        <div>
+          <div class="shot" id="shot">
+            <img src="img/bugs.webp" width="800" height="480" alt="The flight display on a leg to 4W0 in a Cascades valley, climbing through 3,100 ft, with a speed, a heading and an altitude set">
+          </div>
+        </div>
+        <ol class="parts" id="parts"></ol>
+      </div>
+      <div class="bugs" aria-label="Setting the speed, heading and altitude bugs">
+        <figure><img src="img/set-speed.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>SPD.</b> A tap on SPD: the speed flown now, a knot up or down, or one from the aircraft’s manual.</figcaption></figure>
+        <figure><img src="img/set-heading.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>HDG.</b> A tap on HDG: a degree at a time, 90° either way, the reverse, direct to the waypoint, or along the leg.</figcaption></figure>
+        <figure><img src="img/set-altitude.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>ALT.</b> A tap on ALT: up or down by 500 or 1,000 ft, a VFR cruising altitude, and how to get there: a vertical speed, or FLC at the speed set.</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="sec" id="alerts" aria-labelledby="alerts-title">
+      <header class="sec-head">
+        <p class="lbl"><span>03</span>Alerts</p>
+        <h2 id="alerts-title">Every alert, as the panel draws it.</h2>
+        <p>One at a time, the most urgent first: red to act now, amber to act soon, ice to know. Each is spoken, and says why on the line beneath it. These are the panel's own frames, flown by its test flights over real terrain.</p>
+      </header>
+      <div class="alerts" id="alert-board">
+        <div class="a-tabs" role="tablist" aria-label="Alerts by kind">
+          <button type="button" role="tab" class="a-tab" id="atab-0" aria-controls="apane-0" aria-selected="true"><b>Terrain</b><span>8</span></button>
+          <button type="button" role="tab" class="a-tab" id="atab-1" aria-controls="apane-1" aria-selected="false" tabindex="-1"><b>Attitude and speed</b><span>8</span></button>
+          <button type="button" role="tab" class="a-tab" id="atab-2" aria-controls="apane-2" aria-selected="false" tabindex="-1"><b>Approach</b><span>4</span></button>
+          <button type="button" role="tab" class="a-tab" id="atab-3" aria-controls="apane-3" aria-selected="false" tabindex="-1"><b>Sensors</b><span>9</span></button>
+        </div>
+        <ul class="a-grid" role="tabpanel" id="apane-0" aria-labelledby="atab-0">
+          <li><figure><img src="img/alert-terrain.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">TERRAIN</b><i>Caution</i><q>Caution, terrain. Caution, terrain.</q><span>Ground ahead within the look-ahead’s caution time. The box leads the escape: here a 30° turn right at full power.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-obstacle.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">OBSTACLE</b><i>Caution</i><q>Caution, obstacle. Caution, obstacle.</q><span>A mast from the FAA’s file ahead, near your height. Red where it stands taller than you.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-pull-up.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate warning">PULL UP</b><i>Warning</i><q>Obstacle, obstacle. Pull up, pull up.</q><span>You would hit it on this path. The box turns red and the arrows lead the nose to it; fly the box and it clears.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-sink-rate.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">SINK RATE</b><i>Caution</i><q>Sink rate. Sink rate.</q><span>Coming down too fast for the height over the ground: TAWS Mode 1, by GPS height over the terrain.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-dont-sink.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">DON’T SINK</b><i>Caution</i><q>Don’t sink. Don’t sink.</q><span>Height lost after a lift-off, a go-around or a missed approach: TAWS Mode 3.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-too-low.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">TOO LOW</b><i>Caution</i><q>Too low. Too low.</q><span>Too low for the distance still to go to the runway, judged by the height over it.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-500-ft.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate advisory">500 FT</b><i>Advisory</i><q>Five hundred.</q><span>Descending through 500 ft over the runway you land on, else over the ground.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-landing-here.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate key">LANDING HERE</b><i>Key</i><span>Low and going down under a ground alert, one tap says the landing is here: the six ground alerts keep quiet, the rest still speak.</span></figcaption></figure></li>
+        </ul>
+        <ul class="a-grid" role="tabpanel" id="apane-1" aria-labelledby="atab-1" hidden>
+          <li><figure><img src="img/alert-stall.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate warning">STALL</b><i>Warning</i><q>Stall.</q><span>Under the stall speed for the load, or slow with the nose well over the flight path.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-airspeed-low.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">AIRSPEED LOW</b><i>Caution</i><q>Airspeed low.</q><span>Within its margin of the stall speed for the flap and the load it was judged by.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-bank-angle.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">BANK ANGLE</b><i>Caution</i><q>Bank angle. Bank angle.</q><span>Over 45° of bank for a second, or 50° at once.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-roll-left.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate warning">ROLL LEFT</b><i>Warning</i><q>Roll left.</q><span>Past 60° of bank, or nose down in a steep bank: one instruction, with chevrons the way to roll.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-pitch-up.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate warning">PITCH UP</b><i>Warning</i><q>Pitch up.</q><span>Nose more than 20° down with the wings level.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-unusual-attitude.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate warning">UNUSUAL ATTITUDE</b><i>Warning</i><q>Unusual attitude.</q><span>Inverted, or near the vertical, where no one direction holds.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-caution-speed.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">CAUTION SPEED</b><i>Caution</i><q>Caution speed.</q><span>Over V<sub>NO</sub>, the gusts taken out.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-overspeed.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate warning">OVERSPEED</b><i>Warning</i><q>Overspeed.</q><span>At or over V<sub>NE</sub>.</span></figcaption></figure></li>
+        </ul>
+        <ul class="a-grid" role="tabpanel" id="apane-2" aria-labelledby="atab-2" hidden>
+          <li><figure><img src="img/alert-approaching-minimums.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate advisory">APPROACHING MINIMUMS</b><i>Advisory</i><q>Approaching minimums.</q><span>100 ft above the decision altitude, on the path down.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-minimums.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate advisory">MINIMUMS</b><i>Advisory</i><q>Minimums.</q><span>At the decision altitude: land, or go around.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-glidepath.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">GLIDEPATH</b><i>Caution</i><q>Below glidepath.</q><span>Well below the path on a final flown to a decision altitude.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-missed-approach.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate advisory">MISSED APPROACH</b><i>Advisory</i><q>Missed approach.</q><span>The published missed approach begins, and the director flies it.</span></figcaption></figure></li>
+        </ul>
+        <ul class="a-grid" role="tabpanel" id="apane-3" aria-labelledby="atab-3" hidden>
+          <li><figure><img src="img/alert-gps-lost.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">GPS LOST</b><i>Caution</i><q>GPS lost.</q><span>No fix in flight. It says what that costs: here the approach path is withdrawn.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-pod-lost.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">POD LOST</b><i>Caution</i><q>Pod lost.</q><span>No reply from the sensor pod: no airspeed or laser height. Cabin static stands in for the altitude.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-ias-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">IAS DISAGREE</b><i>Caution</i><q>Airspeed disagree.</q><span>The pitot 25 kt from what GPS and the wind say. Fly pitch and power.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-alt-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ALT DISAGREE</b><i>Caution</i><q>Altitude disagree.</q><span>The pod’s and the cabin’s static ports apart; GPS altitude says which to believe.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-att-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ATT DISAGREE</b><i>Caution</i><q>Attitude disagree.</q><span>The attitude and the bank GPS velocity gives grossly apart.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-attitude-fail.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ATTITUDE FAIL</b><i>Caution</i><q>Attitude failed.</q><span>No attitude from the cabin sensor. Fly the standby.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-check-altimeter.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate advisory">CHECK ALTIMETER</b><i>Advisory</i><q>Check altimeter setting.</q><span>GPS altitude and the altimeter steadily apart; GPS suggests the setting.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-terrain-na.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">TERRAIN N/A</b><i>Caution</i><q>Terrain not available.</q><span>No position to look ahead from. The laser still watches the ground below.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-terrain-fail.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">TERRAIN FAIL</b><i>Caution</i><q>Terrain system failed.</q><span>The terrain store failed its checks: the ground alerts cannot be trusted, and say so.</span></figcaption></figure></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="sec" id="aircraft" aria-labelledby="aircraft-title">
+      <header class="sec-head">
+        <p class="lbl"><span>04</span>Aircraft profiles</p>
+        <h2 id="aircraft-title">Built around the aircraft you fly.</h2>
+        <p>Speeds, arcs, glide, climb and approach category come from a profile, chosen on the panel. Three are in the firmware; yours is a text file on the card. The simulator on this page flies each by its own manual.</p>
+      </header>
+      <div class="profiles">
+        <article class="profile">
+          <header><h3>Diamond DA40 NG</h3><span>In the firmware</span></header>
+          <p>The aircraft this page flies.</p>
+          <dl class="vs">
+            <div><dt>VS0</dt><dd>60<small>kt</small></dd></div>
+            <div><dt>VS1</dt><dd>66<small>kt</small></dd></div>
+            <div><dt>VR</dt><dd>67<small>kt</small></dd></div>
+            <div><dt>VY</dt><dd>72<small>kt</small></dd></div>
+            <div><dt>VREF</dt><dd>77<small>cat A</small></dd></div>
+            <div><dt>VG</dt><dd>88<small>kt</small></dd></div>
+            <div><dt>Glide</dt><dd>9.7<small>: 1</small></dd></div>
+            <div><dt>VNE</dt><dd>172<small>kt</small></dd></div>
+          </dl>
+          <p class="src">From the DA 40 NG flight manual, Doc. 6.01.15-E, Rev. 3. Green arc to 130 kt, white arc 60 to 98 kt.</p>
+        </article>
+        <article class="profile">
+          <header><h3>Cessna 172S</h3><span>In the firmware</span></header>
+          <p>Skyhawk SP.</p>
+          <dl class="vs">
+            <div><dt>VS0</dt><dd>40<small>kt</small></dd></div>
+            <div><dt>VS1</dt><dd>48<small>kt</small></dd></div>
+            <div><dt>VR</dt><dd>55<small>kt</small></dd></div>
+            <div><dt>VY</dt><dd>74<small>kt</small></dd></div>
+            <div><dt>VREF</dt><dd>65<small>cat A</small></dd></div>
+            <div><dt>VG</dt><dd>68<small>kt</small></dd></div>
+            <div><dt>Glide</dt><dd>9.1<small>: 1</small></dd></div>
+            <div><dt>VNE</dt><dd>163<small>kt</small></dd></div>
+          </dl>
+          <p class="src">From the 172S pilot’s operating handbook, 172SPHUS. Green arc to 129 kt, white arc 40 to 85 kt.</p>
+        </article>
+        <article class="profile">
+          <header><h3>Piper PA-28-181</h3><span>In the firmware</span></header>
+          <p>Archer III.</p>
+          <dl class="vs">
+            <div><dt>VS0</dt><dd>45<small>kt</small></dd></div>
+            <div><dt>VS1</dt><dd>50<small>kt</small></dd></div>
+            <div><dt>VR</dt><dd>60<small>kt</small></dd></div>
+            <div><dt>VY</dt><dd>76<small>kt</small></dd></div>
+            <div><dt>VREF</dt><dd>66<small>cat A</small></dd></div>
+            <div><dt>VG</dt><dd>76<small>kt</small></dd></div>
+            <div><dt>Glide</dt><dd>11.3<small>: 1</small></dd></div>
+            <div><dt>VNE</dt><dd>154<small>kt</small></dd></div>
+          </dl>
+          <p class="src">From the Archer III pilot’s operating handbook, VB-2266. Green arc to 125 kt, white arc 45 to 102 kt.</p>
+        </article>
+        <div class="slot"><b>Yours</b>A text file in the card’s aircraft folder, checked as it is read. Any figure can be changed on the panel.</div>
+      </div>
+    </section>
+
+    <section class="sec" id="setup" aria-labelledby="setup-title">
+      <header class="sec-head">
+        <p class="lbl"><span>05</span>Behind the menu</p>
+        <h2 id="setup-title">Kept in order on the ground.</h2>
+        <p>The aircraft, every sensor, the data it flies by and the recorder are one menu away, on the same grid as the flight display. Each page is live on the panel above, under Setup.</p>
+      </header>
+      <ul class="pages">
+        <li><figure><img src="img/page-aircraft.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Aircraft.</b> The profile in use and its speeds as the tape draws them, with performance, cruise and airframe from the manual.</figcaption></figure></li>
+        <li><figure><img src="img/page-navdata.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Nav data.</b> Every database, where it lives and how old it is. A new set on the card installs into the panel.</figcaption></figure></li>
+        <li><figure><img src="img/page-pod.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Sensor pod.</b> The pod’s own account of itself: its link, each sensor, how long it has been up and how it last started.</figcaption></figure></li>
+        <li><figure><img src="img/page-blackbox.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Blackbox.</b> Every power-up is a session on the card. Mark a moment as it happens; a reset leaves its own report.</figcaption></figure></li>
+        <li><figure><img src="img/page-storage.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Storage.</b> What is on the card and how much is free. On the ground the card opens as a USB disk.</figcaption></figure></li>
+        <li><figure><img src="img/page-simulator.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Simulator.</b> The panel flies itself on the bench: set the power, start again anywhere, fail any sensor.</figcaption></figure></li>
+      </ul>
+    </section>
+
+    <section class="sec" id="product" aria-labelledby="product-title">
+      <header class="sec-head">
+        <p class="lbl"><span>06</span>The finished product</p>
+        <h2 id="product-title">Simple at the core. Rich where it can be.</h2>
+        <p>The finished system is three units. The essentials run on microcontrollers; graphics are added on top, never underneath.</p>
+      </header>
+      <div class="arch">
+        <article class="node">
+          <p class="lbl">Sensor pod · MK2</p>
+          <h3>Air data from clean air</h3>
+          <p>Under the belly, on its own microcontroller and its own power: static and pitot pressure, laser height, the heading from a magnetometer clear of the cabin, a second gyro.</p>
+          <p class="chips"><span>ESP32-S3</span><span>BMP585</span><span>MS5525DSO</span><span>SDP33</span><span>ICM-45686</span><span>RM3100</span><span>Laser</span><span>Turbine</span></p>
+          <p class="tag designed"><i class="dot"></i>Designed</p>
+        </article>
+        <div class="wire"><span><b>Wi-Fi</b>10 Hz · ~10 ms</span></div>
+        <article class="node core">
+          <p class="lbl">Core unit · v2</p>
+          <h3>The standby, always on</h3>
+          <p>An ESP32-P4 and the five-inch screen with the interface running on this page: attitude, air data, terrain, alerts, navigation. Beside it a small monitor processor with a gyro of its own, which darkens the screen if the picture stops.</p>
+          <p class="chips"><span>ESP32-P4</span><span>ISM330DHCX</span><span>STM32 monitor · SCH16T</span><span>BMP580 · LPS22DF</span><span>MMC5983MA</span><span>NEO-F10N</span><span>ADS-B</span></p>
+          <p class="tag built"><i class="dot"></i>Firmware running · case designed</p>
+        </article>
+        <div class="wire"><span><b>Link</b>its readings</span></div>
+        <article class="node">
+          <p class="lbl">Graphics display · planned</p>
+          <h3>The big picture</h3>
+          <p>A separate, larger screen with its own graphics processor, for the high-fidelity view the app draws today. It reads the core unit and adds to it; if it goes dark, the core flies on.</p>
+          <p class="chips"><span>Graphics processor</span><span>Larger screen</span></p>
+          <p class="tag designed"><i class="dot"></i>Planned</p>
+        </article>
+      </div>
+      <p class="arch-note"><span class="dot on"></span>That richer view already runs on a phone: the Android app, beside the panel at the top of this page.</p>
+
+      <ol class="principles">
+        <li><i>01</i><b>Essentials on microcontrollers</b><span>Attitude, air data, terrain alerts and navigation run on ESP32s: no general-purpose operating system, seconds from power to ready.</span></li>
+        <li><i>02</i><b>Graphics on top, never underneath</b><span>A graphics computer adds a larger, richer picture. Nothing essential passes through it: lose it and the core screen carries on.</span></li>
+        <li><i>03</i><b>Its own sensors</b><span>Its own attitude, pitot-static, GPS and laser, apart from the aircraft’s instruments: a standby that stands alone.</span></li>
+        <li><i>04</i><b>One interface everywhere</b><span>Panel, phone and the future display share one layout and one language. Learn it once.</span></li>
+        <li><i>05</i><b>Say only what matters</b><span>An indication appears when it has something to say. A warning is one instruction.</span></li>
+        <li><i>06</i><b>Simple to build and check</b><span>Off-the-shelf boards, printed cases, plug-in wiring: every part can be seen, replaced and tested on a bench.</span></li>
+      </ol>
+    </section>
+
+    <section class="sec" id="hardware" aria-labelledby="hardware-title">
+      <header class="sec-head">
+        <p class="lbl"><span>07</span>Hardware</p>
+        <h2 id="hardware-title">From breadboard to belly pod.</h2>
+        <p>On the bench first, then boxed for testing, then sealed for flight. Photographs are of what is built; renders and drawings, of what is designed.</p>
+      </header>
+
+      <div class="gallery" aria-labelledby="pod-title">
+        <div class="g-head">
+          <h3 id="pod-title">Sensor pod <span>Five marks</span></h3>
+          <div class="stages" role="tablist" aria-label="Sensor pod stages"></div>
+        </div>
+        <article class="stage-item" data-mark="MK0" data-name="Breadboard" data-state="built">
+          <div class="stage-pics">
+            <figure data-kind="photo"><img src="img/pod-mk0.webp" width="1200" height="676" alt="The MK0 pod: an ESP32, the BMP585, the Matek airspeed sensor and the laser on a breadboard, with the pitot-static probe"><figcaption><b>MK0 on the bench.</b> The modules on a breadboard, the pitot-static probe on hoses.</figcaption></figure>
+          </div>
+          <div class="stage-copy">
+            <p class="tag built"><i class="dot"></i>Built · flying the bench</p>
+            <h4>MK0 <span>Breadboard</span></h4>
+            <p>The pod the panel flies with on the bench today: every sensor of the flight pod, on hoses and leads.</p>
+            <dl class="specs">
+              <div><dt>Power</dt><dd>USB</dd></div>
+              <div><dt>Firmware</dt><dd>The pod firmware, as for MK1</dd></div>
+            </dl>
+            <table class="bom">
+              <caption class="lbl">Parts<span>6</span></caption>
+              <tbody>
+                <tr><th scope="row">ELEGOO ESP32</th><td>Controller, Wi-Fi link to the panel (ESP32-WROOM-32)</td></tr>
+                <tr><th scope="row">Adafruit BMP585</th><td>Static pressure: altitude, vertical speed</td></tr>
+                <tr><th scope="row">Matek ASPD-4525</th><td>Pitot airspeed, differential pressure</td></tr>
+                <tr><th scope="row">ERDI LR1200E2</th><td>Laser height above ground</td></tr>
+                <tr><th scope="row">Pitot-static probe</th><td>With silicone tubing and a static tee</td></tr>
+                <tr><th scope="row">Breadboard</th><td>Jumpers; a level shifter only if needed</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+        <article class="stage-item" data-mark="MK1" data-name="Test box" data-state="built" data-default>
+          <div class="stage-pics">
+            <figure data-kind="photo"><img src="img/pod-mk1-photo.webp" width="1400" height="815" alt="The printed MK1 pod: a grey box engraved TRUE HORIZON, the pitot-static probe clamped in its saddle on the lid, clear hoses looping into the box"><figcaption><b>MK1, printed.</b> The test box with the pitot-static probe clamped in its saddle on the lid.</figcaption></figure>
+            <figure data-kind="render"><img src="img/pod-mk1.webp" width="1200" height="734" alt="Render of the MK1 pod: a small printed box with the probe clamped on its lid"><figcaption><b>MK1, as designed.</b> The box, the probe’s saddle and cap.</figcaption></figure>
+            <figure data-kind="render"><img src="img/pod-mk1-open.webp" width="1200" height="734" alt="The MK1 pod's box with its lid off, wired"><figcaption><b>MK1 open.</b> The modules on their seats, plugged together.</figcaption></figure>
+            <figure data-kind="drawing"><img src="img/pod-mk1-wiring.webp" width="1400" height="910" alt="Wiring picture for the MK1 pod: every connection"><figcaption><b>MK1 wiring.</b> Thirteen plug-in connections, from the step-by-step guide.</figcaption></figure>
+          </div>
+          <div class="stage-copy">
+            <p class="tag built"><i class="dot"></i>Printed</p>
+            <h4>MK1 <span>Test box</span></h4>
+            <p>MK0’s modules in a printed box, to ride on a car or in the cabin: plug-in wiring, no soldering.</p>
+            <dl class="specs">
+              <div><dt>Size</dt><dd>129 × 51 × 41 mm</dd></div>
+              <div><dt>Power</dt><dd>USB-C in the tail</dd></div>
+              <div><dt>Mount</dt><dd>1/4"-20 nut for any camera mount</dd></div>
+            </dl>
+            <table class="bom">
+              <caption class="lbl">Parts<span>7</span></caption>
+              <tbody>
+                <tr><th scope="row">ELEGOO ESP32</th><td>Controller, upside down on a pedestal</td></tr>
+                <tr><th scope="row">Adafruit BMP585</th><td>Static pressure</td></tr>
+                <tr><th scope="row">Matek ASPD-4525</th><td>Pitot airspeed</td></tr>
+                <tr><th scope="row">ERDI LR1200E2</th><td>Laser, through a window in the floor</td></tr>
+                <tr><th scope="row">Adafruit SHT41</th><td>Outside air temperature, optional</td></tr>
+                <tr><th scope="row">Printed parts</th><td>Body, lid, probe saddle and cap</td></tr>
+                <tr><th scope="row">Cables</th><td>STEMMA QT and Dupont: 13 plug-in connections</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+        <article class="stage-item" data-mark="MK1-B" data-name="Breakout pod" data-state="designed">
+          <div class="stage-pics">
+            <figure data-kind="drawing"><img src="img/pod-mk1b-diagram.svg" width="1600" height="980" alt="Block diagram of the MK1-B pod: the pitot and static lines to two airspeed sensors and the barometer, the sensors on I²C and SPI to an ESP32-S3 board, the laser, the cell and its power monitor"><figcaption><b>Air, power and data.</b> What feeds what on MK1-B: every part, bus and pin as it is to be wired.</figcaption></figure>
+          </div>
+          <div class="stage-copy">
+            <p class="tag designed"><i class="dot"></i>Proposed · not wired</p>
+            <h4>MK1-B <span>Breakout pod</span></h4>
+            <p>The parts chosen for the next pod board, each on its own breakout, on an ESP32-S3 board: every part, bus, address and pin proven before it is drawn in copper. It adds what MK1 lacks: a gyro and a magnetometer, a second airspeed sensor from another maker, a watchdog, and a cell.</p>
+            <dl class="specs">
+              <div><dt>Power</dt><dd>3,000 mAh cell, about 4.5 h, calculated</dd></div>
+              <div><dt>Wiring</dt><dd>Soldered, on an adapter board: no breadboard</dd></div>
+              <div><dt>Firmware</dt><dd>The pod firmware, moved to the S3: to write</dd></div>
+              <div><dt>Case</dt><dd>None drawn yet</dd></div>
+            </dl>
+            <table class="bom">
+              <caption class="lbl">Parts<span>12</span></caption>
+              <tbody>
+                <tr><th scope="row">Olimex ESP32-S3-DevKit-LiPo</th><td>Controller, with a charger for the cell.</td></tr>
+                <tr><th scope="row">TDK ICM-45686</th><td>Gyro and accelerometer, on SPI.</td></tr>
+                <tr><th scope="row">PNI RM3100</th><td>Magnetometer for the heading, on its own SPI.</td></tr>
+                <tr><th scope="row">Holybro MS5525DSO</th><td>Pitot airspeed, to −40 °C.</td></tr>
+                <tr><th scope="row">EchoUAS SDP33</th><td>A second airspeed sensor: the zero in flight, under about 96 kt.</td></tr>
+                <tr><th scope="row">Adafruit BMP585</th><td>Static pressure. In use on MK1</td></tr>
+                <tr><th scope="row">Sensirion SHT41</th><td>Outside air temperature. In use on MK1</td></tr>
+                <tr><th scope="row">ERDI LR1200E2</th><td>Laser height above ground. In use on MK1</td></tr>
+                <tr><th scope="row">Adafruit INA228</th><td>The pod’s real power draw. Proposed</td></tr>
+                <tr><th scope="row">LiPo cell, 3,000 mAh</th><td>To buy</td></tr>
+                <tr><th scope="row">Two 5 V boosts</th><td>For the laser and a camera, each switched off by a pin. To buy</td></tr>
+                <tr><th scope="row">TI TPS3431</th><td>Watchdog: resets the controller if it stops. To buy</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+        <article class="stage-item" data-mark="MK2-C" data-name="Camera pod" data-state="designed">
+          <div class="stage-pics">
+            <figure data-kind="render"><img src="img/pod-mk2c.webp" width="1400" height="778" alt="Render of the MK2-C pod from below: the camera window in the nose, the pitot tube under it"><figcaption><b>MK2-C from below.</b> The camera window in the nose, the pitot tube under it.</figcaption></figure>
+            <figure data-kind="render"><img src="img/pod-mk2c-wing.webp" width="1400" height="778" alt="The MK2-C pod under the right wing near its tip, on a tie-down camera mount"><figcaption><b>Under the right wing.</b> On a tie-down camera mount near the tip, ahead of the aileron.</figcaption></figure>
+            <figure data-kind="render"><img src="img/pod-mk2c-inside.webp" width="1400" height="778" alt="Inside the MK2-C pod with its lid off"><figcaption><b>Lid off.</b> Cell and charger in the tail, the ESP32 under the lid, the laser under it, the camera in the nose.</figcaption></figure>
+            <figure data-kind="render"><img src="img/pod-mk2c-section.webp" width="1400" height="778" alt="The MK2-C pod cut along its centre line"><figcaption><b>Cut along the centre line.</b> Nose to the right.</figcaption></figure>
+          </div>
+          <div class="stage-copy">
+            <p class="tag designed"><i class="dot"></i>Designed · could fly first</p>
+            <h4>MK2-C <span>Camera pod</span></h4>
+            <p>MK1’s modules in a streamlined, self-powered pod with a forward camera, on a wing tie-down mount: built to the camera exception, to fly air data before MK2.</p>
+            <dl class="specs">
+              <div><dt>Size</dt><dd>222 × 55 × 55 mm, about 250 g</dd></div>
+              <div><dt>Power</dt><dd>One 18650, about 2.5 h, calculated</dd></div>
+            </dl>
+            <table class="bom">
+              <caption class="lbl">Parts<span>7</span></caption>
+              <tbody>
+                <tr><th scope="row">ELEGOO ESP32</th><td>MK1’s board, under the lid, headers off</td></tr>
+                <tr><th scope="row">Adafruit BMP585</th><td>Static, under a printed cap</td></tr>
+                <tr><th scope="row">Matek ASPD-4525</th><td>Pitot airspeed, from a 4 mm tube</td></tr>
+                <tr><th scope="row">ERDI LR1200E2</th><td>Laser, on a glass pane in the floor</td></tr>
+                <tr><th scope="row">RunCam Thumb 2</th><td>Forward camera, records to its own card</td></tr>
+                <tr><th scope="row">18650 cell</th><td>With a charge-and-boost module</td></tr>
+                <tr><th scope="row">Sealed USB-C</th><td>Breather vent, latching switch</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+        <article class="stage-item" data-mark="MK2" data-name="Flight pod" data-state="designed">
+          <div class="stage-pics">
+            <figure data-kind="render"><img src="img/pod-mk2.webp" width="1400" height="778" alt="Render of the MK2 pod under the belly skin, seen from ahead and below, the probe's tip just out of its nose"><figcaption><b>MK2 under the belly.</b> Seen from ahead and below, the probe’s tip just out of the nose.</figcaption></figure>
+            <figure data-kind="render"><img src="img/pod-mk2-section.webp" width="1400" height="778" alt="The MK2 pod cut along its centre line"><figcaption><b>Cut along the centre line.</b> Board and probe in the sealed nose, the clamp in the drained middle bay, laser and cell in the sealed tail, the turbine behind.</figcaption></figure>
+            <figure data-kind="render"><img src="img/pod-mk2-nose.webp" width="1400" height="778" alt="The MK2 pod's nose with the probe's tip in its opening"><figcaption><b>The nose.</b> The probe’s tip stands 6 mm out of its opening. Flush static ports in both flanks.</figcaption></figure>
+            <figure data-kind="render"><img src="img/pod-mk2-inside.webp" width="1400" height="778" alt="Inside the MK2 pod with its plate removed"><figcaption><b>Inside.</b> The plate off: board, open middle bay, laser and cell.</figcaption></figure>
+            <figure data-kind="render"><img src="img/board.webp" width="1200" height="799" alt="KiCad render of the MK2 pod's board, revision B"><figcaption><b>The board, revision B.</b> 60 × 38 mm, four layers, routed and design-rule clean. Not yet reviewed by a person or ordered.</figcaption></figure>
+            <figure data-kind="drawing"><img src="img/pod-mk2-diagram.svg" width="1600" height="900" alt="Block diagram of the MK2 pod: air, power and data"><figcaption><b>Air, power and data.</b> What feeds what on the MK2 pod’s board.</figcaption></figure>
+          </div>
+          <div class="stage-copy">
+            <p class="tag designed final"><i class="dot"></i>Designed · final package</p>
+            <h4>MK2 <span>Flight pod</span></h4>
+            <p>Sealed, clamped round the main gear leg bolt. The probe lies inside the nose with only its tip out; a turbine in the tail powers it.</p>
+            <dl class="specs">
+              <div><dt>Size</dt><dd>311 × 62 mm, 37 mm below the skin</dd></div>
+              <div><dt>Power</dt><dd>About 2 h on the cell alone</dd></div>
+              <div><dt>Board</dt><dd>Revision B, drawn. Revision C takes the parts MK1-B proves</dd></div>
+            </dl>
+            <table class="bom">
+              <caption class="lbl">Parts<span>6</span></caption>
+              <tbody>
+                <tr><th scope="row">ESP32-S3</th><td>Controller and charger on the revision B board, 60 × 38 mm</td></tr>
+                <tr><th scope="row">BMP585</th><td>Static from flush ports in both flanks</td></tr>
+                <tr><th scope="row">MS4525DO</th><td>Pitot airspeed, from a probe inside the nose</td></tr>
+                <tr><th scope="row">ERDI LR1200E2</th><td>Laser through a window in the floor</td></tr>
+                <tr><th scope="row">ICM-42688-P, IIS2MDC</th><td>Gyro and magnetometer on revision B; the ICM-45686 and RM3100 on C</td></tr>
+                <tr><th scope="row">Turbine and cell</th><td>A tail turbine charges a lithium-titanate cell</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+
+      <div class="gallery" aria-labelledby="cabin-title">
+        <div class="g-head">
+          <h3 id="cabin-title">Cabin unit <span>Three versions</span></h3>
+          <div class="stages" role="tablist" aria-label="Cabin unit stages"></div>
+        </div>
+        <article class="stage-item" data-mark="v0" data-name="No case" data-state="built">
+          <div class="stage-pics">
+            <figure data-kind="photo"><img src="img/cabin-v0.webp" width="1200" height="676" alt="The v0 cabin unit: the bare CrowPanel showing the flight display, its sensors hanging on leads"><figcaption><b>v0 on the bench.</b> The bare CrowPanel, its sensors on leads.</figcaption></figure>
+          </div>
+          <div class="stage-copy">
+            <p class="tag built"><i class="dot"></i>Built · retired</p>
+            <h4>v0 <span>No case</span></h4>
+            <p>The bare CrowPanel with its attitude and pressure sensors on leads: where the firmware began.</p>
+            <dl class="specs">
+              <div><dt>Display</dt><dd>5-inch, 800 × 480 touch</dd></div>
+            </dl>
+            <table class="bom">
+              <caption class="lbl">Parts<span>3</span></caption>
+              <tbody>
+                <tr><th scope="row">CrowPanel Advanced 5-inch</th><td>Display and computer, ESP32-P4</td></tr>
+                <tr><th scope="row">Attitude sensor</th><td>On a lead</td></tr>
+                <tr><th scope="row">Pressure sensor</th><td>On a lead</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+        <article class="stage-item" data-mark="v1" data-name="Printed tray" data-state="built" data-default>
+          <div class="stage-pics">
+            <figure data-kind="photo"><img src="img/cabin-v1.webp" width="1200" height="1024" alt="The v1 cabin unit: the panel in a printed grey tray, three sensor boards along its top, a black ADS-B antenna standing up behind"><figcaption><b>v1 in use.</b> The panel on four seats, the sensors along the top edge, the ADS-B antenna behind.</figcaption></figure>
+          </div>
+          <div class="stage-copy">
+            <p class="tag built"><i class="dot"></i>Built · in use</p>
+            <h4>v1 <span>Printed tray</span></h4>
+            <p>The panel on four corner seats in an open printed tray, the cabin sensors on a deck behind it. It flies this page’s firmware on the bench.</p>
+            <dl class="specs">
+              <div><dt>Power</dt><dd>USB-C power bank, outside the tray</dd></div>
+            </dl>
+            <table class="bom">
+              <caption class="lbl">Parts<span>7</span></caption>
+              <tbody>
+                <tr><th scope="row">CrowPanel Advanced 5-inch</th><td>Display and computer, ESP32-P4, DHE04005D</td></tr>
+                <tr><th scope="row">Adafruit BNO085</th><td>Attitude and heading</td></tr>
+                <tr><th scope="row">Adafruit BMP580</th><td>Cabin static, the altimeter’s fallback</td></tr>
+                <tr><th scope="row">Adafruit VEML7700</th><td>Cabin light, for automatic brightness</td></tr>
+                <tr><th scope="row">SparkFun NEO-F10N</th><td>L1/L5 GPS, mounted outside the tray for now</td></tr>
+                <tr><th scope="row">Speaker, 4 Ω 3 W</th><td>Spoken alerts</td></tr>
+                <tr><th scope="row">ADS-B antenna</th><td>Receivers proposed</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+        <article class="stage-item" data-mark="v2" data-name="Closed case" data-state="designed">
+          <div class="stage-pics">
+            <figure data-kind="render"><img src="img/cabin-v2.webp" width="1400" height="875" alt="Render of the v2 cabin case: a closed graphite case, glass flush with the front, two antennas on its top edge"><figcaption><b>v2 from the front.</b> Glass flush with the front, both antennas on the top edge.</figcaption></figure>
+            <figure data-kind="render"><img src="img/cabin-v2-rear.webp" width="1400" height="875" alt="The v2 cabin case from behind"><figcaption><b>v2 from behind.</b> The back cover carries the sensors, vents over the barometer and a RAM mount pattern.</figcaption></figure>
+            <figure data-kind="render"><img src="img/cabin-v2-exploded.webp" width="1400" height="875" alt="The v2 cabin case exploded"><figcaption><b>v2 apart.</b> Front shell, panel on four standoffs, back cover with every sensor.</figcaption></figure>
+            <figure data-kind="render"><img src="img/cabin-v2-inside.webp" width="1400" height="875" alt="Inside the v2 cabin case's back cover"><figcaption><b>v2 cover, inside.</b> IMU, barometer, GPS and ADS-B receiver on their standoffs.</figcaption></figure>
+            <figure data-kind="render"><img src="img/cabin-v2-top.webp" width="1400" height="875" alt="The v2 cabin case's top edge with both antenna connectors"><figcaption><b>v2 top edge.</b> The GPS SMA and the ADS-B bulkhead, one near each end.</figcaption></figure>
+          </div>
+          <div class="stage-copy">
+            <p class="tag designed final"><i class="dot"></i>Case designed · assembly pending</p>
+            <h4>v2 <span>Closed case</span></h4>
+            <p>Every sensor inside a closed case, glass flush with the front, both antennas on the top edge. The case is drawn around the CrowPanel; the parts below are the ones chosen for the cabin’s own board, proven on breakouts first.</p>
+            <dl class="specs">
+              <div><dt>Size</dt><dd>138 × 86 × 40 mm</dd></div>
+              <div><dt>Mount</dt><dd>RAM pattern on the back cover</dd></div>
+              <div><dt>Retired</dt><dd>The BNO085: its compass is unusable in a car</dd></div>
+            </dl>
+            <table class="bom">
+              <caption class="lbl">Parts<span>12</span></caption>
+              <tbody>
+                <tr><th scope="row">Olimex ESP32-P4-DevKit</th><td>The processor, on a board that takes a debugger.</td></tr>
+                <tr><th scope="row">Riverdi RVT50HQTNWC00-B</th><td>The screen: 5-inch, 800 × 480, 850 cd/m², bonded touch. To buy</td></tr>
+                <tr><th scope="row">ESP32-C6 board</th><td>Wi-Fi for the P4, to the pod and the phone.</td></tr>
+                <tr><th scope="row">ST NUCLEO-G431KB</th><td>A monitor processor: it watches what the P4 draws.</td></tr>
+                <tr><th scope="row">Murata SCH16T</th><td>The monitor’s own gyro.</td></tr>
+                <tr><th scope="row">Adafruit ISM330DHCX</th><td>Gyro and accelerometer: the horizon.</td></tr>
+                <tr><th scope="row">SparkFun MMC5983MA</th><td>Compass, from another maker than the pod’s. To buy</td></tr>
+                <tr><th scope="row">BMP580 and ST LPS22DF</th><td>Cabin static, from two makers. One in use</td></tr>
+                <tr><th scope="row">SparkFun NEO-F10N</th><td>L1/L5 GPS: position, track, groundspeed. In use</td></tr>
+                <tr><th scope="row">ADSBee 1090</th><td>ADS-B in at 1090 MHz, for traffic</td></tr>
+                <tr><th scope="row">MAX98357A and speaker</th><td>Recorded voice alerts. To buy; in use</td></tr>
+                <tr><th scope="row">SD card</th><td>Terrain, runways, obstacles, airspace, approaches, flight recorder</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="sec" id="status" aria-labelledby="status-title">
+      <header class="sec-head">
+        <p class="lbl"><span>08</span>Status · 13 December 2026</p>
+        <h2 id="status-title">Where it stands.</h2>
+        <p>What works on the bench, what is on trial, what is only drawn, and what must happen before it flies.</p>
+      </header>
+
+      <ol class="track" aria-label="Milestones">
+        <li class="done"><i></i><span class="lbl">01 · Done</span><b>Firmware on the bench</b><span>Every screen and alert, on the v1 unit</span></li>
+        <li class="done"><i></i><span class="lbl">02 · Done</span><b>Bench pod</b><span>MK0: air data and laser height over Wi-Fi</span></li>
+        <li class="done"><i></i><span class="lbl">03 · Done</span><b>Test box, driven</b><span>MK1 and the panel by road, three times</span></li>
+        <li class="now"><i></i><span class="lbl">04 · Now</span><b>Breakout build</b><span>MK1-B and the cabin’s chosen parts, each proven on its breakout</span></li>
+        <li><i></i><span class="lbl">05 · Designed</span><b>Flight package</b><span>MK2 pod, boards of our own, v2 case</span></li>
+        <li><i></i><span class="lbl">06 · Ahead</span><b>Ground checks, first flight</b><span>After an engineer’s approval</span></li>
+      </ol>
+
+      <div class="board">
+        <div class="board-head">
+          <p class="lbl">Readiness</p>
+          <p class="tally"><span><i class="dot st-works"></i><b>9</b> working</span><span><i class="dot st-trial"></i><b>3</b> on trial</span><span><i class="dot st-later"></i><b>8</b> open</span></p>
+        </div>
+        <table class="ready">
+        <tbody>
+          <tr class="group"><th colspan="3" scope="rowgroup">Flight display<span>9</span></th></tr>
+          <tr><th scope="row">Attitude and heading</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>BNO085 on the v1 unit</td></tr>
+          <tr><th scope="row">Altimeter and airspeed</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>From the pod; cabin static stands in</td></tr>
+          <tr><th scope="row">Laser height above ground</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>The pod’s laser; GPS height over the terrain above its reach</td></tr>
+          <tr><th scope="row">Synthetic vision</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>90 m terrain from the card, 17 fps</td></tr>
+          <tr><th scope="row"><b>TERRAIN</b>, <b>OBSTACLE</b>, <b>PULL UP</b></th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>With recorded voice calls, and the way out on the box</td></tr>
+          <tr><th scope="row">Direct-to, flight plan, map, director</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>Speed, heading and altitude bugs, a 12-waypoint plan, the moving map and its terrain profile</td></tr>
+          <tr><th scope="row">Airspace</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>Told in a strip, standing in the view, on the map and profile. Published airspace only</td></tr>
+          <tr><th scope="row">Aircraft profiles</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>Three in the firmware, more from the card, chosen on the panel</td></tr>
+          <tr><th scope="row">Flight recorder</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>To the card, with a viewer for its logs</td></tr>
+        </tbody>
+        <tbody>
+          <tr class="group"><th colspan="3" scope="rowgroup">On trial in this build<span>3</span></th></tr>
+          <tr><th scope="row">Engine-out glide</th><td><span class="pill trial"><i class="dot"></i>Trial</span></td><td>Reach on the map, the Emergency page, Glide to</td></tr>
+          <tr><th scope="row">Instrument approaches</th><td><span class="pill trial"><i class="dot"></i>Trial</span></td><td>Briefed from the plates, flown on GPS, callouts at the minimums</td></tr>
+          <tr><th scope="row">Android app</th><td><span class="pill trial"><i class="dot"></i>Trial</span></td><td>Paired to the panel by a code on its screen: the same display, larger, on a phone or tablet</td></tr>
+        </tbody>
+        <tbody>
+          <tr class="group"><th colspan="3" scope="rowgroup">Not there yet<span>8</span></th></tr>
+          <tr><th scope="row">Traffic</th><td><span class="pill proposed"><i class="dot"></i>Proposed</span></td><td>Two receivers proposed. No traffic display yet.</td></tr>
+          <tr><th scope="row">Pod firmware for the ESP32-S3</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>Today’s firmware runs MK0 and MK1. MK1-B moves it to the S3, then MK2’s board</td></tr>
+          <tr><th scope="row">Pod heading and second gyro</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>MK1-B carries the magnetometer and gyro; the panel has no use for them yet</td></tr>
+          <tr><th scope="row">Monitor processor</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>Board and gyro selected. Firmware pending.</td></tr>
+          <tr><th scope="row">Angle of attack</th><td><span class="pill open"><i class="dot"></i>No sensor</span></td><td>So no stall warning from the air</td></tr>
+          <tr><th scope="row">Ice</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>The probe and the turbine’s scoop are unheated</td></tr>
+          <tr><th scope="row">VOR and ILS</th><td><span class="pill open"><i class="dot"></i>Exploring</span></td><td>Needs a companion computer beside the panel</td></tr>
+          <tr><th scope="row">Graphics display</th><td><span class="pill open"><i class="dot"></i>Planned</span></td><td>The separate, larger screen of the finished product</td></tr>
+        </tbody>
+        </table>
+      </div>
+
+      <div class="preflight">
+        <div>
+          <p class="lbl">Before it flies</p>
+          <p>It has not flown and is not certified. Each of these must pass first.</p>
+        </div>
+        <ul>
+          <li>The steering cues, on the move. The GPS track has been driven: 15 NM by road, on the map where the road is</li>
+          <li>Airspeed against a known pressure</li>
+          <li>Laser height against a measured reference</li>
+          <li>The aircraft figures against the flight manual</li>
+          <li>The pod’s fitting, approved by an aircraft maintenance engineer</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="wrap">
+  <footer class="foot">
+    <p><a href="https://github.com/yegors/true-horizon">Source code, hardware designs and documentation</a></p>
+    <p><b>A bench prototype.</b> It must never be the only reference for anything. Published airspace only: no NOTAMs, no temporary restrictions. Wires are in no database.</p>
+    <p>Terrain: Copernicus DEM GLO-90 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA. <a href="terrain-notice.txt">Terrain licence and notice</a>. Aerodromes and runways: OurAirports. Obstacles, fixes, airspace and instrument approaches (CIFP and the terminal procedures): US Federal Aviation Administration. Magnetic model: NOAA NCEI and the British Geological Survey. Typeface: Barlow (OFL).</p>
+  </footer>
+</div>
+
+<dialog class="viewer" id="viewer" aria-labelledby="v-title">
+  <div class="v-top">
+    <span class="v-count" id="v-count"></span>
+    <button type="button" class="v-close" id="v-close" aria-label="Close">
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="v-stage" id="v-stage">
+    <img id="v-img" alt="">
+    <button type="button" class="v-nav v-prev" id="v-prev" aria-label="Previous picture">
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" class="v-nav v-next" id="v-next" aria-label="Next picture">
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+  <div class="v-cap" aria-live="polite">
+    <b id="v-title"></b>
+    <span id="v-text"></span>
+  </div>
+</dialog>
+
+<script src="runtime.js"></script>
+<script>
+{
+const W = 800, H = 480;
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const wrap180 = d => ((d + 540) % 360) - 180;
+const code = c => c.charCodeAt(0);
+
+// Value ids, as in WebPanel.cpp.
+const ID = { live: 100, page: 101, tab: 102, booting: 103, paused: 104, air: 105, director: 106, brightness: 107,
+  speechSerial: 108, speechClip: 109, speechSamples: 110, soundGain: 111, alertLevel: 112, bank: 113, pitch: 114,
+  list: 115, profile: 116, menu: 117, gliding: 118, approach: 119, approachFeet: 120, approachView: 121, missed: 122,
+  lat: 130, lon: 131, feet: 132, heading: 133, speed: 134, power: 135, ground: 136, impact: 137, terrain: 138,
+  leg: 139, legLat: 140, legLon: 141, escapeBank: 142, escapePitch: 143 };
+// The panel's pages (PanelState.h).
+const PAGE = { flight: 0, settings: 1, direct: 2, altimeter: 3, map: 4, emergency: 5, approaches: 6, simulator: 7 };
+
+let panel, memory;
+const canvas = $("panel"), context = canvas.getContext("2d");
+let image = null, imageBuffer = null;
+
+// ---- What the page shows that is not the panel ----
+const parts = [
+  [50.2, 9.8, "<b>Heading</b>, magnetic. Turning, the rate is written beside it, and the time to the heading set."],
+  [58.6, 11.4, "<b>Heading bug.</b> The heading set reads after HDG and rides the tape. On a leg it reads NAV, and the leg’s course is the magenta mark beside it."],
+  [6.2, 21, "<b>Airspeed</b> from the pod’s pitot, on the aircraft’s arcs, with best glide marked, and a bar to where the speed will be in six seconds. True airspeed, groundspeed and the wind at its foot."],
+  [15, 37.6, "<b>Speed bug.</b> The speed set reads after SPD, at the head of the tape, with its mark on the tape’s edge. A climb or descent in FLC holds it."],
+  [94, 21, "<b>Altitude</b> from the pod’s static port, the vertical speed beside it. Cabin static stands in when the pod is lost."],
+  [84.6, 9.4, "<b>Altitude bug.</b> The altitude set reads after ALT, at the head of the tape; its mark waits at the tape’s end until the altitude comes onto the tape. The time to reach it counts down beside the vertical speed."],
+  [54.8, 44.5, "<b>Attitude</b> from the cabin IMU, over the outside view. With a bug set, the box is where to put the marker. Each bug is ice while you fly to it, and green once held."],
+  [77.5, 29, "<b>Terrain</b> from the card at 90 m. Ground above you is amber; ground you would hit turns red."],
+  [87.3, 78, "<b>Height above ground</b> from the pod’s laser. Above its reach, GPS height over the terrain."],
+  [34, 87.6, "<b>The leg</b>: distance, bearing and time to run, and when to start down. With nothing chosen, the four nearest aerodromes, then the track and the GPS fix."],
+  [8, 86.5, "<b>Keys</b>: the menu (settings, approaches, Emergency). Direct-to is on the right."],
+];
+
+// ---- The tour: each scene puts the simulator somewhere and flies it as a pilot would ----
+const KBFI = [47.5300, -122.3019];
+// Boeing Field’s runway 14R: its threshold, the final’s true course, and a place on the final `nm` out.
+const RW14R = [47.5385, -122.3098], FINAL = 150.3;
+function onFinal(nm) {
+  const r = Math.PI / 180;
+  return [RW14R[0] - nm * Math.cos(FINAL * r) / 60, RW14R[1] - nm * Math.sin(FINAL * r) / 60 / Math.cos(RW14R[0] * r)];
+}
+const scenes = [
+  { name: "Cascades valley", tag: "Terrain", at: [47.455, -121.70, 2800, 118], length: 26,
+    text: "2,800 ft up the Snoqualmie valley; ground above you is amber. Then the map, and its profile with the altitude that clears the ridge.",
+    fly: (t, s) => {
+      once(s, "map", t > 10, () => panel.command(code("N"), 0));
+      once(s, "profile", t > 13, () => panel.command(code("V"), 1));
+      return { heading: 118, alt: 2800 };
+    } },
+  { name: "Direct to Boeing Field", tag: "Director", at: [47.600, -122.375, 1400, 146], direct: "KBFI", director: true,
+    // A tap on the heading set, at the strip's left, opens its sheet once the targets are set, 1.5 s in; then Follow leg.
+    length: 22, taps: [[2.3, 160, 22], [.8, 632, 140]],
+    text: "Tap the heading, then Follow leg. Fly the marker into the box and along the tunnel to KBFI.",
+    fly: () => ({ to: KBFI, alt: 1400 }) },
+  { name: "Downtown Seattle", tag: "Obstacles", at: [47.6035, -122.368, 700, 88], length: 24,
+    text: "700 ft toward downtown. Towers taller than you turn red: OBSTACLE, and the tour turns away.",
+    fly: t => t < 17 ? { heading: 88, alt: 700 } : { heading: 185, alt: 1500 } },
+  { name: "Class B ahead", tag: "Airspace", at: [47.36, -122.05, 3500, 300], length: 26,
+    text: "Toward Seattle’s Class B: a strip tells of it once, and its walls stand in the view. Then the map, and the shelves side-on against your altitude.",
+    fly: (t, s) => {
+      once(s, "map", t > 12, () => panel.command(code("N"), 0));
+      once(s, "profile", t > 18, () => panel.command(code("V"), 1));
+      return { heading: 300, alt: 3500 };
+    } },
+  { name: "Engine out", tag: "Glide", at: [47.615, -122.255, 6500, 150], length: 34, taps: [[8, 540, 156]],
+    text: "Idle over Lake Washington. Emergency lists the fields in reach; one tap and the panel flies the glide.",
+    fly: (t, s) => {
+      if (t < 1.5) return { heading: 150, alt: 6500 };
+      once(s, "page", t > 3, () => panel.command(code("E"), 0));
+      once(s, "map", t > 20 && panel.get(ID.gliding), () => panel.command(code("N"), 0));
+      const to = panel.get(ID.leg) && t > 9 ? [panel.get(ID.legLat), panel.get(ID.legLon)] : null;
+      return to ? { to, speed: 88, power: 0 } : { heading: 150, speed: 88, power: 0 };
+    } },
+  // The final is five miles long. The tour flies up to its start, then cuts to the last mile. It begins well
+  // outside the final fix (4.8 NM): close to it, the panel adds a point to join at, behind the aircraft.
+  { name: "RNAV 14R, Boeing Field", tag: "Approach", at: [...onFinal(6.3), 1600, FINAL], length: 55, taps: [[9, 78, 446]],
+    text: "The brief read off the plate, its profile, then the director down the path. The tour cuts to the last mile for the minimums and the missed approach.",
+    fly: (t, s) => {
+      once(s, "page", t > 1.5, () => panel.command(code("R"), 0));
+      once(s, "brief", t > 3.5, () => { panel.command(code("R"), 5); panel.command(code("R"), 4); });
+      once(s, "profile", t > 6.5, () => panel.command(code("R"), 12));
+      if (!panel.get(ID.approach)) return { heading: FINAL, alt: 1600 };
+      s.flownAt ??= t;
+      // The cut is in two steps. Put straight on the last mile, 3.5 NM past the final fix, the panel would not
+      // know the fix had been passed and would lead back to it; a moment at 2.6 NM, and it takes the final leg.
+      const cut = nm => { panel.origin(...onFinal(nm), 73 + nm * 318.4 - 15, FINAL, 0, -1.5); lastFeet = lastSpeed = null; };
+      once(s, "near", t - s.flownAt > 13, () => { cut(2.6); s.nearAt = t; });
+      once(s, "cut", t - s.nearAt > .6, () => { cut(1.3); s.cutAt = t; });
+      // The director takes its altitude from the altimeter, which needs a moment after the cut.
+      if (s.cutAt != null && t - s.cutAt > 1.5 && t - s.cutAt < 6) director(true);
+      if (s.minimumsAt == null && cString(panel.text(0)) === "MINIMUMS") s.minimumsAt = t;
+      once(s, "around", !panel.get(ID.missed) && (t - s.minimumsAt > 2 || t - s.cutAt > 24), () => panel.command(code("R"), 3));
+      const up = panel.get(ID.missed), path = panel.get(ID.approachFeet), down = !up && path < 1590;
+      const to = panel.get(ID.leg) && !up ? [panel.get(ID.legLat), panel.get(ID.legLon)] : null;
+      return { ...(to ? { to } : { heading: FINAL }), alt: isFinite(path) ? path : 1600, vs: down ? -panel.get(ID.speed) * 5.6 : 0, power: down ? .12 : .55 };
+    } },
+  { name: "Mount Rainier", tag: "Pull up", at: [46.856, -121.824, 11000, 92], length: 44,
+    text: "Level at 11,000 ft toward a 14,411 ft summit. TERRAIN, then PULL UP, and the tour flies the box out.",
+    // Held level through TERRAIN to show PULL UP; then the box flown as it asks, and once clear a climb on.
+    fly: (t, s) => {
+      if (s.escapeAt == null) return { heading: 92, alt: 11000 };
+      const bank = panel.get(ID.escapeBank), pitch = panel.get(ID.escapePitch);
+      if (isFinite(bank) && isFinite(pitch)) return { bank, pitch, power: 1 };
+      s.outHeading ??= panel.get(ID.heading);
+      return { heading: s.outHeading, alt: 13500, power: 1 };
+    } },
+];
+function once(state, key, when, run) {
+  if (when && !state[key]) { state[key] = true; run(); }
+}
+// The simulator's own presets (WebPanel.cpp simulatorScene), the ones that raise an alert.
+const upsets = [
+  [2, "Bank angle", "A steep turn pulling 2 G. A caution names what is wrong."],
+  [5, "Overbank", "Past the bank limit. A warning is one instruction, with chevrons the way to roll."],
+  [6, "Nose high", "31° nose up. One instruction: pitch down."],
+  [7, "Nose low", "22° nose down and accelerating toward the speed limits."],
+  [8, "Stall", "Idle power, nose held up. The call comes before the stall.", 0],
+  [9, "Sink rate", "900 ft and descending at the ground."],
+];
+// Every screen. `on` says when the panel is showing it.
+const screens = [
+  { name: "Flight display", go: () => { panel.command(code("F"), 0); director(false); }, on: s => s.page === PAGE.flight && !s.director && !s.menu && !s.booting },
+  { name: "Targets set", go: () => { panel.command(code("F"), 0); director(true); }, on: s => s.page === PAGE.flight && s.director && !s.menu && !s.booting },
+  { name: "Moving map", go: () => { panel.command(code("N"), 0); panel.command(code("V"), 0); }, on: s => s.page === PAGE.map && !s.profile && !s.menu },
+  { name: "Terrain profile", go: () => { panel.command(code("N"), 0); panel.command(code("V"), 1); }, on: s => s.page === PAGE.map && s.profile && !s.menu },
+  { name: "Approaches", go: () => panel.command(code("R"), 0), on: s => s.page === PAGE.approaches && s.approachView !== 2 },
+  { name: "Approach brief", go: () => panel.command(code("R"), 5), on: s => s.page === PAGE.approaches && s.approachView === 2 },
+  { name: "Engine out", go: () => panel.command(code("E"), 0), on: s => s.page === PAGE.emergency },
+  { name: "Menu", go: () => panel.command(code("U"), 0), on: s => s.menu },
+  { name: "Direct-to", go: () => panel.command(code("S"), 0), on: s => s.page === PAGE.direct && s.list === 0 },
+  { name: "Search", go: () => panel.command(code("S"), 1), on: s => s.page === PAGE.direct && s.list === 1 },
+  { name: "Flight plan", go: () => panel.command(code("P"), 0), on: s => s.page === PAGE.direct && s.list === 4 },
+  { name: "Altimeter", go: () => panel.command(code("A"), 0), on: s => s.page === PAGE.altimeter },
+];
+// The panel's Settings groups in its rail's order, each by the bench key that opens it (WebPanel.cpp's command),
+// then the simulator's page.
+const service = [["Flight", "1"], ["Aircraft", "2"], ["Systems", "3"], ["Calibrate", "4"], ["Sensor pod", "5"], ["Blackbox", "6"],
+  ["Nav data", "0"], ["Storage", "9"], ["Phone", "8"]].map(([name, key], i) => (
+  { name, go: () => panel.command(code(key), 0), on: s => s.page === PAGE.settings && s.tab === i }));
+service.push({ name: "Simulator", go: () => panel.command(code("7"), 0), on: s => s.page === PAGE.simulator });
+service.push({ name: "Power-on", go: () => { panel.command(code("B"), 0); caption("Power-on", "Each instrument lights in place as its sensor reports. Every check settles in 5.7 s.", "Setup"); },
+  on: s => s.booting });
+// The simulated aircraft's sensor faults, as the panel's Settings, Simulator, Faults lists them (ids 150 on):
+// what each says working, and failed. The link's holes are on unless switched off: the link has them.
+const faults = [
+  ["Attitude", "Working", "Silent"], ["GPS", "Working", "Silent"], ["GPS jamming", "None", "Jammed"],
+  ["Cabin static", "Working", "Failed"], ["Pod link", "Working", "Down"], ["Pitot", "Working", "Iced over"],
+  ["Pod static", "Working", "Blocked"], ["Laser", "Working", "Silent"], ["Link holes", "As outdoors", "None", 1],
+].map(([name, ok, bad, normal = 0], i) => ({ id: 150 + i, name, ok, bad, normal }));
+
+function cString(at) {
+  const m = new Uint8Array(memory.buffer);
+  let end = at;
+  while (m[end]) end++;
+  return new TextDecoder().decode(m.subarray(at, end));
+}
+// What is happening, in the column beside the panel: what kind of thing, its name, a line on it.
+function caption(name, text, kind = "Now") {
+  $("act").replaceChildren(...(name || text ? [el("b", "", name), el("span", "", text)] : []));
+  $("act-kind").replaceChildren(el("b", "", kind));
+}
+// Heading and altitude set from the present values, or every target cleared. Setting takes the axes the panel
+// has a reading for, so a scene asks again until both are: the altimeter settles a moment after a move.
+function director(on) {
+  if (!!panel.get(ID.director) !== on) panel.command(code("T"), on ? 1 : 2);
+}
+
+// ---- Sound: the panel's recorded phrases (16 kHz mu-law), played by the page ----
+let audio = null, playing = null, spoken = 0;
+function say() {
+  const serial = panel.get(ID.speechSerial);
+  if (serial === spoken) return;
+  spoken = serial;
+  const gain = panel.get(ID.soundGain);
+  if (!audio || !gain) return;
+  const at = panel.get(ID.speechClip), samples = panel.get(ID.speechSamples);
+  if (playing) try { playing.stop(); } catch (e) {}
+  const volume = audio.createGain();
+  volume.gain.value = gain;
+  volume.connect(audio.destination);
+  if (!at) {
+    [880, 1175].forEach((hz, i) => {
+      const tone = audio.createOscillator();
+      tone.frequency.value = hz;
+      tone.connect(volume);
+      tone.start(audio.currentTime + i * .18);
+      tone.stop(audio.currentTime + i * .18 + .16);
+    });
+    return;
+  }
+  const ulaw = new Uint8Array(memory.buffer, at, samples);
+  const buffer = audio.createBuffer(1, samples, 16000), pcm = buffer.getChannelData(0);
+  for (let i = 0; i < samples; i++) {
+    const u = ~ulaw[i] & 255, magnitude = (((u & 15) << 3) + 132 << (u >> 4 & 7)) - 132;
+    pcm[i] = (u & 128 ? -magnitude : magnitude) / 32768;
+  }
+  playing = audio.createBufferSource();
+  playing.buffer = buffer;
+  playing.connect(volume);
+  playing.start();
+}
+$("sound").addEventListener("click", () => {
+  const on = $("sound").getAttribute("aria-pressed") !== "true";
+  $("sound").setAttribute("aria-pressed", String(on));
+  if (on) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      audio.resume().catch(() => {});
+    } catch (refused) {
+      audio = null;
+      $("sound").setAttribute("aria-pressed", "false");
+    }
+  } else {
+    if (playing) try { playing.stop(); } catch (e) {}
+    audio = null;
+  }
+});
+
+// ---- Flying: the tour's autopilot, the keys and the scenes ----
+// `waiting`: powered on where the tour begins, flown there until the panel has started and has its terrain.
+const tour = { on: false, at: 0, started: 0, state: {}, waiting: false, card: false, engaged: false };
+let lastScene = null, held = new Set(), vsNow = 0, speedRate = 0, lastFeet = null, lastSpeed = null;
+function bearingTo(lat, lon, [lat2, lon2]) {
+  const r = Math.PI / 180, y = Math.sin((lon2 - lon) * r) * Math.cos(lat2 * r);
+  const x = Math.cos(lat * r) * Math.sin(lat2 * r) - Math.sin(lat * r) * Math.cos(lat2 * r) * Math.cos((lon2 - lon) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+function setDirect(ident) {
+  if (!ident) { panel.directTo(1); return; }
+  const m = new Uint8Array(memory.buffer, panel.identBuffer(), 8);
+  m.fill(0);
+  m.set(new TextEncoder().encode(ident).slice(0, 7));
+  panel.directTo(0);
+}
+// The simulator at a scene's place, on the flight display.
+function place(scene) {
+  const [lat, lon, ft, hdg] = scene.at;
+  panel.origin(lat, lon, ft, hdg, 0, 0);
+  panel.directTo(1);
+  if (scene.direct) {
+    panel.tick(clock());  // A frame with no leg ends a glide; a leg set while gliding would be its new field.
+    setDirect(scene.direct);
+  }
+  lastScene = scene;
+  lastFeet = lastSpeed = null;
+  $("veil").hidden = true;
+}
+function startScene(i, here = false) {
+  tour.at = (i + scenes.length) % scenes.length;
+  tour.started = performance.now();
+  tour.state = {};
+  const s = scenes[tour.at];
+  if (here) lastScene = s;  // Already there: flown since power-on, so no cut.
+  else place(s);
+  panel.command(code("V"), 0);
+  panel.command(code(s.page || "F"), 0);
+  director(false);  // A scene that wants the director engages it once the sensors have the new place.
+  caption(s.name, s.text, `Tour · ${tour.at + 1} of ${scenes.length}`);
+  mark();
+}
+function mark() {
+  for (const [k, b] of [...$("scenes").querySelectorAll("button")].entries())
+    b.setAttribute("aria-current", String(tour.on && k === tour.at));
+}
+function startTour(i = tour.at, here = false) {
+  tour.on = true;
+  tour.waiting = false;
+  $("tour").setAttribute("aria-pressed", "true");
+  $("tour-label").textContent = "Stop the tour";
+  $("tour-icon").setAttribute("d", "M1 1h4v14H1zM9 1h4v14H9z");
+  startScene(i, here);
+}
+// The tour carries on from power-on the moment the panel has started and its terrain is in, as a unit switched
+// on in flight would: unless the visitor has taken the controls meanwhile.
+function beginWhenReady() {
+  if (!tour.waiting || panel.get(ID.booting) || !tour.card) return;
+  tour.waiting = false;
+  if (!tour.engaged) startTour(0, true);
+  else if ($("act-kind").textContent === "Starting") caption("", "", "Free flight");
+}
+const TOUCH = matchMedia("(hover: none)").matches;
+function stopTour() {
+  if (!tour.on) return;
+  tour.on = false;
+  caption("", "", "Free flight");
+  $("tour").setAttribute("aria-pressed", "false");
+  $("tour-label").textContent = "Play the tour";
+  $("tour-icon").setAttribute("d", "M1 1l12 7-12 7z");
+  mark();
+}
+// One step of a pilot holding what the scene asks: a heading or a bank, and an altitude, a
+// speed or a pitch. It moves the attitude at a hand's rate, as dragging the view does.
+function pilot(dt, want) {
+  const lat = panel.get(ID.lat), lon = panel.get(ID.lon), heading = panel.get(ID.heading);
+  const feet = panel.get(ID.feet), speed = Math.max(50, panel.get(ID.speed));
+  let bank = panel.get(ID.bank), pitch = panel.get(ID.pitch);
+  let wantBank = want.bank;
+  const course = want.to ? bearingTo(lat, lon, want.to) : want.heading;
+  if (wantBank == null && course != null) wantBank = clamp(wrap180(course - heading) * 1.6, -25, 25);
+  if (wantBank != null) bank += clamp(wantBank - bank, -14 * dt, 14 * dt);
+  if (want.speed != null) {
+    // Pitch for speed, as in a glide: nose up when fast, with the trend to steady it.
+    pitch = clamp(pitch + clamp((speed - want.speed) * .12 + speedRate * .5, -3, 3) * dt, -12, 8);
+  } else {
+    let wantPitch = want.pitch;
+    if (wantPitch == null) {
+      // `vs` is the rate a descending path asks for: with it, the altitude is followed, not approached.
+      const vs = want.alt != null ? clamp((want.alt - feet) * (want.vs ? 6 : 2.5) + (want.vs || 0), -1200, 900) : 0;
+      const path = Math.atan(vs / (speed * 101.27)) * 180 / Math.PI;
+      wantPitch = clamp(1.2 + path + (vs - vsNow) * .004, -12, 15);
+    }
+    pitch += clamp(wantPitch - pitch, -5 * dt, 5 * dt);
+  }
+  panel.set(ID.bank, bank);
+  panel.set(ID.pitch, pitch);
+  if (want.power != null) panel.set(ID.power, want.power);
+}
+function flyTour(dt) {
+  const s = scenes[tour.at], st = tour.state, t = (performance.now() - tour.started) / 1000;
+  if (panel.get(ID.alertLevel) === 3 && st.escapeAt == null && cString(panel.text(0)).includes("PULL UP")) st.escapeAt = t;
+  if (t > s.length || panel.get(ID.impact)) { startScene(tour.at + 1); return; }
+  // The leg set when the scene was placed began where the panel then showed itself, the place before:
+  // the simulated receiver had not yet reported the new one. Set it again once it has.
+  once(st, "direct", s.direct && t > 1.5, () => setDirect(s.direct));
+  if (s.director && t > 1.5 && t < 6) director(true);
+  // A scene's taps on the panel. Each is a press held over frames, as a finger is: the panel
+  // reads a tap only after it has seen the press in a frame. Each waits on the one before, so
+  // a slow first frame cannot run them together.
+  const taps = s.taps || [], n = st.tap || 0;
+  if (n < taps.length * 2) {
+    const [wait, x, y] = taps[n >> 1];
+    if (t > (st.tapAt ?? 0) + (n & 1 ? .15 : wait)) {
+      panel.touch(n & 1 ? 2 : 0, x, y);
+      st.tap = n + 1;
+      st.tapAt = t;
+    }
+  }
+  pilot(dt, s.fly(t, st));
+}
+function flyKeys(dt) {
+  const roll = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
+  // As a stick: up pushes the nose down, down pulls it up.
+  const climb = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
+  if (roll) panel.set(ID.bank, clamp(panel.get(ID.bank) + roll * 40 * dt, -80, 80));
+  if (climb) panel.set(ID.pitch, clamp(panel.get(ID.pitch) + climb * 9 * dt, -40, 40));
+}
+const keyNames = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+// The arrows fly only while the flight display is up, in view, and the simulator is flying, and
+// not while a list of tabs has the focus: there they move between the tabs.
+function flightKey(e) {
+  const k = keyNames[e.key];
+  if (!k || !panel || e.target.closest("input, [role=tab]") || $("viewer").open) return null;
+  if (panel.get(ID.live) || panel.get(ID.page) !== PAGE.flight) return null;
+  const box = canvas.getBoundingClientRect();
+  return box.bottom < 0 || box.top > innerHeight ? null : k;
+}
+window.addEventListener("keydown", e => {
+  const k = flightKey(e);
+  if (!k) return;
+  e.preventDefault();
+  tour.engaged = true;
+  stopTour();
+  held.add(k);
+});
+window.addEventListener("keyup", e => held.delete(keyNames[e.key]));
+window.addEventListener("blur", () => held.clear());
+// The keys under the screen: a finger holds one as the keyboard's key is held.
+for (const b of document.querySelectorAll(".pad .arrow")) {
+  const k = b.dataset.key, release = () => held.delete(k);
+  b.addEventListener("pointerdown", e => {
+    if (!panel || panel.get(ID.live) || panel.get(ID.page) !== PAGE.flight) return;
+    e.preventDefault();
+    b.setPointerCapture(e.pointerId);
+    tour.engaged = true;
+    stopTour();
+    held.add(k);
+  });
+  for (const kind of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(kind, release);
+}
+function showHeld() {
+  for (const b of document.querySelectorAll(".pad .arrow")) b.classList.toggle("held", held.has(b.dataset.key));
+}
+
+// ---- The console ----
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function key(parent, name, run) {
+  const b = el("button", "key", name);
+  b.type = "button";
+  b.addEventListener("click", run);
+  $(parent).append(b);
+  return b;
+}
+// A row of tabs: a click or the arrow keys choose one; only the chosen one is in the tab order.
+function tabRow(tabs, choose) {
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => choose(i));
+    t.addEventListener("keydown", e => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      const to = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : step ? (i + step + tabs.length) % tabs.length : -1;
+      if (to < 0) return;
+      e.preventDefault();
+      choose(to);
+      tabs[to].focus();
+    });
+  });
+  return i => tabs.forEach((t, k) => { t.setAttribute("aria-selected", String(k === i)); t.tabIndex = k === i ? 0 : -1; });
+}
+{
+  const tabs = [...document.querySelectorAll('.tabs [role="tab"]')];
+  const select = tabRow(tabs, i => {
+    select(i);
+    tabs.forEach((t, k) => { $(t.getAttribute("aria-controls")).hidden = k !== i; });
+  });
+}
+function build() {
+  scenes.forEach((s, i) => {
+    const li = el("li"), b = el("button");
+    b.type = "button";
+    b.append(el("i", "", String(i + 1)), el("span", "", s.name), el("em", "", s.tag));
+    b.addEventListener("click", () => startTour(i));
+    li.append(b);
+    $("scenes").append(li);
+  });
+  $("tour").addEventListener("click", () => tour.on ? stopTour() : startTour());
+  for (const [n, name, text, power] of upsets)
+    key("upsets", name, () => {
+      stopTour();
+      if (!lastScene) place(scenes[0]);
+      panel.command(code("s"), n);
+      if (power != null) panel.set(ID.power, power);
+      $("veil").hidden = true;
+      caption(name, text, "Alert");
+      sync();
+    });
+  $("power").addEventListener("input", () => { tour.engaged = true; stopTour(); panel.set(ID.power, +$("power").value); sync(); });
+  for (const [list, into] of [[screens, "screens"], [service, "service"]])
+    for (const s of list) s.key = key(into, s.name, () => { stopTour(); $("veil").hidden = true; s.go(); sync(); });
+  for (const f of faults) {
+    f.key = key("faults", f.name, () => {
+      stopTour();
+      if (panel.get(ID.live) || !lastScene) place(lastScene || scenes[0]);  // Faults are failed in flight.
+      panel.set(f.id, panel.get(f.id) ? 0 : 1);
+      $("veil").hidden = true;
+      sync();
+    });
+    f.label = el("small");
+    f.key.append(f.label);
+  }
+  $("restore").addEventListener("click", () => {
+    for (const f of faults) panel.set(f.id, f.normal);
+    caption("Every sensor working", "The pod's link still drops a reply now and then, as it does outdoors.", "Faults");
+    sync();
+  });
+  $("pause").addEventListener("click", () => { panel.command(code("p"), 0); sync(); });
+  $("again").addEventListener("click", () => { if (lastScene) { place(lastScene); sync(); } });
+}
+function sync() {
+  const live = !!panel.get(ID.live);
+  const s = { page: panel.get(ID.page), tab: panel.get(ID.tab), list: panel.get(ID.list), profile: !!panel.get(ID.profile),
+    menu: !!panel.get(ID.menu), director: !!panel.get(ID.director), booting: !!panel.get(ID.booting),
+    approachView: panel.get(ID.approachView) };
+  for (const k of [...screens, ...service]) k.key.setAttribute("aria-pressed", String(!!k.on(s)));
+  for (const f of faults) {
+    const failed = panel.get(f.id) !== f.normal;
+    f.label.textContent = failed ? f.bad : f.ok;
+    f.key.classList.toggle("off", failed);
+  }
+  $("pause").setAttribute("aria-pressed", String(!!panel.get(ID.paused)));
+  $("pause").disabled = live;
+  $("power").disabled = live;
+  for (const b of document.querySelectorAll(".pad .arrow")) b.disabled = live;
+  if (document.activeElement !== $("power")) $("power").value = panel.get(ID.power);
+  $("power-out").textContent = Math.round(panel.get(ID.power) * 100) + "%";
+  canvas.style.filter = `brightness(${(.25 + .75 * panel.get(ID.brightness) / 100).toFixed(3)})`;
+  const down = !live && panel.get(ID.impact);
+  if (down && $("veil").hidden && !tour.on) {
+    $("veil-title").textContent = "Ground contact";
+    $("veil-text").textContent = "The simulator met the terrain.";
+    $("veil-bar").hidden = true;
+    $("again").hidden = !lastScene;
+    $("veil").hidden = false;
+  } else if (!down && !$("again").hidden) $("veil").hidden = true;
+}
+
+// ---- The mouse as a finger ----
+function at(event) {
+  const box = canvas.getBoundingClientRect();
+  return [Math.round((event.clientX - box.left) * W / box.width), Math.round((event.clientY - box.top) * H / box.height)];
+}
+canvas.addEventListener("pointerdown", e => {
+  if (!panel || (e.pointerType === "mouse" && e.button !== 0)) return;
+  stopTour();
+  canvas.setPointerCapture(e.pointerId);
+  panel.touch(0, ...at(e));
+  e.preventDefault();
+});
+canvas.addEventListener("pointermove", e => { if (panel && canvas.hasPointerCapture(e.pointerId)) panel.touch(1, ...at(e)); });
+for (const end of ["pointerup", "pointercancel"])
+  canvas.addEventListener(end, e => { if (!panel) return; panel.touch(2, ...at(e)); sync(); });
+
+// ---- Running ----
+const clock = () => (performance.now() + 1000) >>> 0;
+let synced = 0, previous = performance.now(), visible = true;
+new IntersectionObserver(entries => { visible = entries[0].isIntersecting; }).observe(canvas);
+function frame() {
+  const t = performance.now(), dt = Math.min(.1, (t - previous) / 1000);
+  previous = t;
+  showHeld();
+  if (!panel.get(ID.live)) {
+    const feet = panel.get(ID.feet), speed = panel.get(ID.speed);
+    if (lastFeet != null && dt > 0) {
+      vsNow += ((feet - lastFeet) / dt * 60 - vsNow) * Math.min(1, dt * 3);
+      speedRate += ((speed - lastSpeed) / dt - speedRate) * Math.min(1, dt * 2);
+    }
+    lastFeet = feet;
+    lastSpeed = speed;
+    if (tour.on) flyTour(dt);
+    else if (tour.waiting && !tour.engaged) pilot(dt, scenes[0].fly(0, {}));
+    else flyKeys(dt);
+    beginWhenReady();
+  }
+  if (visible || tour.on) {
+    panel.tick(clock());
+    if (imageBuffer !== memory.buffer) {
+      imageBuffer = memory.buffer;
+      image = new ImageData(new Uint8ClampedArray(imageBuffer, panel.pixels(), W * H * 4), W, H);
+    }
+    context.putImageData(image, 0, 0);
+    say();
+  }
+  if (t - synced > 200) {
+    synced = t;
+    sync();
+  }
+  requestAnimationFrame(frame);
+}
+// A file with progress shown, as bytes arrive.
+async function load(url, report) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(url + ": " + response.status);
+  const total = +response.headers.get("content-length") || 0, reader = response.body.getReader(), pieces = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    pieces.push(value);
+    got += value.length;
+    if (report) report(got, total);
+  }
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const p of pieces) { out.set(p, o); o += p.length; }
+  return out;
+}
+// A file the host serves as base64 text, back to its bytes.
+function unpack(text) {
+  const letters = atob(new TextDecoder().decode(text).trim()), bytes = new Uint8Array(letters.length);
+  for (let i = 0; i < letters.length; i++) bytes[i] = letters.charCodeAt(i);
+  return bytes;
+}
+async function gunzip(bytes) {
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;  // Already unpacked on the way.
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+// The panel’s card, as far as the page has one: files under /sdcard, read through runtime.js.
+const cardFiles = {};
+let hand;  // runtime.js: copy a file into the program and announce it.
+const POWER_ON = "Each instrument lights in place as its sensor reports.";
+async function boot() {
+  // The program and the card come in together, as the panel has its card in when it is switched on: the
+  // terrain is there the moment the outside view opens, so the view opens on it and never on a flat grid first.
+  const got = {}, total = {};
+  const progress = name => (n, of) => {
+    got[name] = n; total[name] = of;
+    const all = (total.program || 3.7e6) + (total.terrain || 3.1e6);
+    $("veil-fill").style.width = (100 * ((got.program || 0) + (got.terrain || 0)) / all).toFixed(0) + "%";
+  };
+  const optional = promise => promise.then(value => value, error => { console.error(error); return null; });
+  const terrain = optional(load("terrain.txt", progress("terrain")).then(text => gunzip(unpack(text))));
+  const airspace = optional(load("airspace.txt").then(unpack));
+  // Named for the pack's format: a browser that kept an older format's file would hand the panel one it cannot read.
+  const approaches = optional(load("approach-v3.txt").then(unpack));
+  const program = await load("panel.wasm", progress("program"));
+  const run = await TrueHorizon.start(program, { files: cardFiles });
+  ({ panel, memory, hand } = run);
+  const region = await terrain, airspaceFile = await airspace, approachFile = await approaches;
+  // The simulator's clock: early afternoon in Seattle, where it flies, so the app's outside view has the sun
+  // where it would be (the app lights its ground by the time the panel sends; the panel's own view is not lit).
+  panel.start(clock(), SEATTLE_AFTERNOON);
+  // The card: terrain, runways, obstacles, airspace, approaches.
+  let card = !!region;
+  if (region && hand(region, panel.regionBuffer, panel.regionReady) < 0) { console.error("terrain: not a region"); card = false; }
+  if (airspaceFile && panel.airspaceReady) hand(airspaceFile, panel.airspaceBuffer, panel.airspaceReady);
+  if (approachFile && panel.approachOpen) { cardFiles["approach/approaches.bin"] = approachFile; panel.approachOpen(); }
+  // Switched on where the tour begins, already flying, so it carries on from the start-up without a cut.
+  panel.origin(...scenes[0].at, 0, 0);
+  panel.directTo(1);
+  panel.bootHere();  // Its own start-up, there: the display lighting, then the nine checks as each sensor reports.
+  tour.waiting = true;
+  tour.card = true;
+  // Only taking the controls stops it: a touch on the panel or the app, a key of the panes. Not a tab, the
+  // phone's size, the sound, the page.
+  for (const el of document.querySelectorAll("#panel, #app, .pane"))
+    for (const kind of ["pointerdown", "keydown"]) el.addEventListener(kind, () => { tour.engaged = true; }, { once: true });
+  build();
+  sync();
+  if (card) caption("Power-on", POWER_ON, "Starting");
+  else caption("Terrain unavailable", "The display keeps its flat grid, as the panel does without a card.", "Card");
+  $("veil").hidden = true;
+  requestAnimationFrame(frame);
+  startApp(run);
+}
+
+// ---- The app beside the panel ----
+// The app's flight display (web/app): the app's own Kotlin, compiled to JavaScript, drawing through
+// Filament as on a phone. It is paired to the panel above and talks the phone link with it: the page
+// carries each datagram between the two programs where a phone's Wi-Fi would.
+const SEATTLE_AFTERNOON = Math.round((13.6 + 8) * 3600);
+const APP_WIDTH_DP = 873;  // A 6.1-inch phone on its side, in the app's units.
+const APP_FONTS = ["Barlow-SemiBold", "Barlow-Medium", "BarlowSemiCondensed-SemiBold", "BarlowSemiCondensed-Medium"];
+const APP_MATERIALS = ["ui", "sky", "terrain", "solid"];
+const APP_PAGES = { Menu: "Menu", DirectTo: "Direct-to", Map: "the map", Approaches: "Approaches", Emergency: "Emergency", Settings: "Settings" };
+let app = null;
+function appVeil(title, text) {
+  $("app-veil").hidden = !title;
+  if (title) { $("app-veil-title").textContent = title; $("app-veil-text").textContent = text; }
+}
+function script(src) {
+  return new Promise((done, failed) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = done; s.onerror = () => failed(new Error(src));
+    document.head.appendChild(s);
+  });
+}
+async function startApp(run) {
+  const appCanvas = $("app");
+  if (!document.createElement("canvas").getContext("webgl2")) {
+    appVeil("The app needs WebGL 2", "The panel runs without it.");
+    return;
+  }
+  appVeil("Starting the app", "Loading its display and its 3D engine.");
+  try {
+    if (!(await fetch("app/app.mjs", { method: "HEAD" })).ok) {
+      appVeil("Not in this build", "Built without a JDK (web/README.md).");
+      return;
+    }
+    const files = async name => new Uint8Array(await (await fetch(name)).arrayBuffer());
+    await script("app/filament.js");
+    await new Promise(done => Filament.init([], done));
+    for (const f of APP_FONTS) {
+      const face = new FontFace(f, `url(app/fonts/${f}.ttf)`);
+      document.fonts.add(await face.load());
+    }
+    const assets = {};
+    for (const m of APP_MATERIALS) assets[`materials/${m}.filamat`] = await files(`app/materials/${m}.filamat`);
+    await import("./app/app.mjs");
+    // Pixels for the largest it is shown at, and at least a phone's; the app's units scaled to fill them. Where
+    // it can be shown at full size, pixels for that, so the full-size view is sharp and laid out as the phone is.
+    const box = appCanvas.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const largest = $("phone-big").offsetParent ? APP_WIDTH_DP : 520;
+    appCanvas.width = Math.round(Math.max(box.width, largest) * dpr);
+    appCanvas.height = Math.round(appCanvas.width * 393 / APP_WIDTH_DP);
+    app = trueHorizonApp.start({ program: run, canvas: appCanvas, assets, density: appCanvas.width / APP_WIDTH_DP,
+      onAppPage: name => appToast(`${APP_PAGES[name] || "That page"} is one of the app’s own pages, not on this page. The panel’s key opens its own.`) });
+    appVeil(null);
+    setInterval(showLink, 500);
+    new IntersectionObserver(entries => app.pause(!entries[0].isIntersecting)).observe(appCanvas);
+  } catch (error) {
+    console.error(error);
+    appVeil("The app could not start", "The panel runs without it.");
+  }
+}
+// Both screens at full size: the phone's cell moves beside the panel, and back to the top of its column.
+function phoneBig(on) {
+  const deck = $("fly"), cell = $("phone-cell");
+  if (on === deck.classList.contains("paired")) return;
+  deck.classList.toggle("paired", on);
+  if (on) document.querySelector("#fly .mount").append(cell);
+  else document.querySelector("#fly .side").prepend(cell);
+  $("phone-big").setAttribute("aria-pressed", on);
+  $("phone-big").focus({ preventScroll: true });
+  // The two screens in view from the top of the panel's cell, as far as the window holds them.
+  if (on) document.querySelector("#fly .stage").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+$("phone-big").addEventListener("click", () => phoneBig(!$("fly").classList.contains("paired")));
+window.addEventListener("keydown", e => { if (e.key === "Escape" && $("fly").classList.contains("paired")) phoneBig(false); });
+// Narrowed below where the button shows, the console goes back as it was.
+matchMedia("(max-width: 760px)").addEventListener("change", e => { if (e.matches) phoneBig(false); });
+let toastTimer = 0;
+function appToast(text) {
+  const t = $("app-toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
+}
+function showLink() {
+  const l = app.link(), on = l.state === "Connected" && l.perSecond > 0;
+  $("app-link").classList.toggle("on", on);
+  $("app-link").querySelector(".dot").classList.toggle("on", on);
+  $("app-link").querySelector("span").textContent = on ? `Linked · ${l.perSecond}/s` : l.state === "Connected" ? "Paired · waiting" : "Searching";
+  $("app-link").title = on ? `Phone link live from the panel, ${l.perSecond} messages a second` : "Phone link";
+}
+// A finger on the app's screen, as Android's touch events carry it: 0 down, 1 up, 2 moved, 3 cancelled.
+{
+  const appCanvas = $("app"), fingers = new Map();
+  const send = (action, e) => {
+    if (!app) return;
+    const box = appCanvas.getBoundingClientRect(), sx = appCanvas.width / box.width, sy = appCanvas.height / box.height;
+    fingers.set(e.pointerId, [(e.clientX - box.left) * sx, (e.clientY - box.top) * sy]);
+    const ids = [...fingers.keys()], index = ids.indexOf(e.pointerId);
+    const multi = ids.length > 1 && (action === 0 || action === 1);
+    app.touch(multi ? action + 5 : action, ids, ids.map(i => fingers.get(i)[0]), ids.map(i => fingers.get(i)[1]), index);
+    if (action === 1 || action === 3) fingers.delete(e.pointerId);
+  };
+  appCanvas.addEventListener("pointerdown", e => { appCanvas.setPointerCapture(e.pointerId); send(0, e); });
+  appCanvas.addEventListener("pointermove", e => { if (fingers.has(e.pointerId)) send(2, e); });
+  appCanvas.addEventListener("pointerup", e => { if (fingers.has(e.pointerId)) send(1, e); });
+  appCanvas.addEventListener("pointercancel", e => { if (fingers.has(e.pointerId)) send(3, e); });
+}
+
+// ---- The sections below ----
+// Each number on the picture and its line in the key light together. A tap on a number holds it
+// and brings its line into view on a narrow screen.
+{
+  const items = [], pins = [];
+  let held = -1;
+  const light = i => {
+    $("shot").classList.toggle("lit", i >= 0);
+    items.forEach((li, k) => li.classList.toggle("on", k === i));
+    pins.forEach((p, k) => p.classList.toggle("on", k === i));
+  };
+  const rest = () => light(held);
+  parts.forEach(([x, y, html], i) => {
+    const li = el("li"), span = el("span"), pin = el("button", "pin", String(i + 1));
+    span.innerHTML = html;  // Fixed text from this page.
+    li.id = "part-" + (i + 1);
+    li.append(span);
+    $("parts").append(li);
+    pin.type = "button";
+    pin.style.left = x + "%";
+    pin.style.top = y + "%";
+    pin.setAttribute("aria-label", `${i + 1}: ${span.textContent}`);
+    $("shot").append(pin);
+    items.push(li);
+    pins.push(pin);
+    for (const t of [li, pin]) {
+      t.addEventListener("pointerenter", () => light(i));
+      t.addEventListener("pointerleave", rest);
+    }
+    pin.addEventListener("focus", () => light(i));
+    pin.addEventListener("blur", rest);
+    pin.addEventListener("click", () => {
+      held = held === i ? -1 : i;
+      light(held);
+      const r = li.getBoundingClientRect();
+      if (held >= 0 && (r.top < 0 || r.bottom > innerHeight)) li.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  });
+}
+// Full size: one picture of a set over the page, stepping through the set.
+const viewer = { set: [], at: 0, opener: null };
+function showPicture(i) {
+  const n = viewer.set.length;
+  viewer.at = (i + n) % n;
+  const p = viewer.set[viewer.at];
+  $("v-img").src = p.src;
+  $("v-img").alt = p.title + ": " + p.text;
+  $("v-title").textContent = p.title;
+  $("v-text").textContent = p.text;
+  $("v-count").textContent = n > 1 ? `${viewer.at + 1} / ${n}` : "";
+  $("v-prev").hidden = $("v-next").hidden = n < 2;
+  for (const k of [viewer.at + 1, viewer.at - 1]) new Image().src = viewer.set[(k + n) % n].src;
+}
+// The panel's pictures are 800 x 480, small on a large screen: grow one to fill the stage, up
+// to twice its own size.
+function fitPicture() {
+  const img = $("v-img"), stage = $("v-stage");
+  if (!img.naturalWidth || !$("viewer").open) return;
+  const s = getComputedStyle(stage);
+  const w = stage.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+  const h = stage.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+  const k = Math.min(w / img.naturalWidth, h / img.naturalHeight, 2);
+  img.style.width = Math.floor(img.naturalWidth * k) + "px";
+  img.style.height = Math.floor(img.naturalHeight * k) + "px";
+}
+$("v-img").addEventListener("load", fitPicture);
+addEventListener("resize", fitPicture);
+function openViewer(set, i, opener) {
+  viewer.set = set;
+  viewer.opener = opener;
+  showPicture(i);
+  if (!$("viewer").open) $("viewer").showModal();
+  fitPicture();
+  $("v-close").focus();
+}
+$("v-prev").addEventListener("click", () => showPicture(viewer.at - 1));
+$("v-next").addEventListener("click", () => showPicture(viewer.at + 1));
+$("v-close").addEventListener("click", () => $("viewer").close());
+$("viewer").addEventListener("close", () => { if (viewer.opener) viewer.opener.focus(); });
+$("viewer").addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") { e.preventDefault(); showPicture(viewer.at - 1); }
+  if (e.key === "ArrowRight") { e.preventDefault(); showPicture(viewer.at + 1); }
+});
+$("v-stage").addEventListener("click", e => { if (e.target === $("v-stage")) $("viewer").close(); });
+{
+  let x0 = null;
+  $("v-stage").addEventListener("pointerdown", e => { x0 = e.clientX; });
+  $("v-stage").addEventListener("pointerup", e => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) > 50) showPicture(viewer.at + (dx < 0 ? 1 : -1));
+  });
+}
+{
+  // The alerts: a tab row by kind; a frame opens the kind's frames in the viewer.
+  const board = $("alert-board"), tabs = [...board.querySelectorAll(".a-tab")], panes = [...board.querySelectorAll(".a-grid")];
+  const select = tabRow(tabs, i => { select(i); panes.forEach((p, k) => { p.hidden = k !== i; }); });
+  for (const pane of panes) {
+    const figures = [...pane.querySelectorAll("figure")];
+    const set = figures.map(f => {
+      const cap = f.querySelector("figcaption"), said = cap.querySelector("q"), plain = s => s.replace(/\s+/g, " ").trim();
+      return { src: f.querySelector("img").getAttribute("src"), title: cap.querySelector(".plate").textContent,
+               text: plain((said ? "\u201C" + said.textContent + "\u201D " : "") + cap.querySelector("span").textContent) };
+    });
+    figures.forEach((f, i) => {
+      const img = f.querySelector("img"), b = el("button", "a-shot");
+      b.type = "button";
+      b.setAttribute("aria-label", "View full size: " + set[i].title);
+      img.replaceWith(b);
+      b.append(img);
+      b.addEventListener("click", () => openViewer(set, i, b));
+    });
+  }
+}
+// A figure's picture and words, for the viewer.
+function entry(f) {
+  const cap = f.querySelector("figcaption"), b = cap.querySelector("b").textContent;
+  return { src: f.querySelector("img").getAttribute("src"), title: b.replace(/\.$/, ""), text: cap.textContent.replace(b, "").trim(), kind: f.dataset.kind };
+}
+const ZOOM = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 2.5h3.5V6M6 13.5H2.5V10M13.5 2.5L9.2 6.8M2.5 13.5l4.3-4.3"/></svg>';
+{
+  // Each feature: one picture large, the rest as keys under it; the large one opens the set.
+  for (const pics of document.querySelectorAll(".feat .pics")) {
+    const figures = [...pics.querySelectorAll("figure")];
+    const set = figures.map(entry);
+    const lead = el("button", "lead"), frame = el("div", "shot-frame"), big = el("img"), words = el("p", "lead-cap"), thumbs = el("div", "thumbs");
+    big.width = 800;
+    big.height = 480;
+    frame.append(big);
+    lead.type = "button";
+    lead.append(frame);
+    let at = 0;
+    const keys = figures.map((f, i) => {
+      const b = el("button", "thumb"), img = f.querySelector("img");
+      b.type = "button";
+      b.setAttribute("aria-label", set[i].title);
+      img.loading = "lazy";
+      img.alt = "";
+      b.append(img);
+      b.addEventListener("click", () => show(i));
+      f.append(b);
+      return b;
+    });
+    function show(i) {
+      at = i;
+      big.src = set[i].src;
+      big.alt = set[i].title + ": " + set[i].text;
+      words.replaceChildren(el("b", "", set[i].title + ". "), set[i].text);
+      lead.setAttribute("aria-label", "View full size: " + set[i].title);
+      keys.forEach((k, n) => k.setAttribute("aria-pressed", String(n === i)));
+    }
+    lead.addEventListener("click", () => openViewer(set, at, lead));
+    thumbs.append(...figures);
+    pics.replaceChildren(lead, words, ...(figures.length > 1 ? [thumbs] : []));
+    show(0);
+  }
+  // The six as tabs beside the one shown.
+  const feats = [...document.querySelectorAll(".feat")], list = $("feat-list");
+  const tabs = feats.map((f, i) => {
+    const cap = f.querySelector(".copy > .lbl"), state = f.querySelector(".state");
+    const b = el("button", "feat-tab");
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.id = "feat-tab-" + f.id;
+    b.setAttribute("aria-controls", f.id);
+    f.setAttribute("role", "tabpanel");
+    f.setAttribute("aria-labelledby", b.id);
+    const tone = state.classList.contains("works") ? "st-works" : state.classList.contains("trial") ? "st-trial" : "st-later";
+    b.append(el("i", "", String(i + 1).padStart(2, "0")), el("span", "", cap.lastChild.textContent.trim()), el("i", "dot " + tone));
+    b.title = state.textContent;
+    list.append(b);
+    return b;
+  });
+  const select = tabRow(tabs, i => { select(i); feats.forEach((f, k) => { f.hidden = k !== i; }); });
+  select(0);
+  feats.forEach((f, k) => { f.hidden = k !== 0; });
+  $("explorer").classList.add("on");
+
+  // Hardware: each line's stages as tabs; the chosen stage's pictures, one large, the rest as keys.
+  for (const gallery of document.querySelectorAll(".gallery")) {
+    const items = [...gallery.querySelectorAll(".stage-item")], bar = gallery.querySelector(".stages");
+    const tabs = items.map((item, i) => {
+      const b = el("button", "stage-tab");
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      const tone = item.dataset.state === "built" ? "dot st-works" : "dot st-later";
+      b.append(el("i", tone), el("b", "", item.dataset.mark), el("span", "", item.dataset.name));
+      bar.append(b);
+
+      const pics = item.querySelector(".stage-pics"), figures = [...pics.querySelectorAll("figure")], set = figures.map(entry);
+      const lead = el("button", "g-lead"), big = el("img"), tag = el("span", "kind"), words = el("p", "g-cap"), thumbs = el("div", "g-thumbs");
+      lead.type = "button";
+      lead.append(big, tag);
+      lead.insertAdjacentHTML("beforeend", `<span class="zoom-hint">${ZOOM}</span>`);
+      let at = 0;
+      const keys = figures.map((f, k) => {
+        const t = el("button", "g-thumb" + (set[k].kind === "drawing" ? " drawing" : "")), img = f.querySelector("img");
+        t.type = "button";
+        t.setAttribute("aria-label", `${set[k].title} (${set[k].kind})`);
+        t.title = set[k].title;
+        img.loading = "lazy";
+        img.alt = "";
+        t.append(img, el("i", "tick " + set[k].kind));
+        t.addEventListener("click", () => show(k));
+        return t;
+      });
+      function show(k) {
+        at = k;
+        big.src = set[k].src;
+        big.alt = set[k].title + ": " + set[k].text;
+        lead.classList.toggle("drawing", set[k].kind === "drawing");
+        tag.className = "kind " + set[k].kind;
+        tag.textContent = set[k].kind;
+        words.replaceChildren(el("b", "", set[k].title + ". "), set[k].text);
+        lead.setAttribute("aria-label", "View full size: " + set[k].title);
+        keys.forEach((t, n) => t.setAttribute("aria-pressed", String(n === k)));
+      }
+      lead.addEventListener("click", () => openViewer(set, at, lead));
+      thumbs.append(...keys);
+      pics.replaceChildren(lead, words, ...(figures.length > 1 ? [thumbs] : []));
+      show(0);
+      item.setAttribute("role", "tabpanel");
+      return b;
+    });
+    const select = tabRow(tabs, i => { select(i); items.forEach((item, k) => item.classList.toggle("shown", k === i)); });
+    const first = Math.max(0, items.findIndex(item => item.hasAttribute("data-default")));
+    select(first);
+    items.forEach((item, k) => item.classList.toggle("shown", k === first));
+    gallery.classList.add("on");
+  }
+}
+
+boot().catch(error => {
+  console.error(error);
+  $("veil-title").textContent = "The panel could not start here";
+  $("veil-text").textContent = String(error.message || error);
+  $("veil-bar").hidden = true;
+  $("veil").hidden = false;
+});
+}
+</script>
+</body>
+</html>
