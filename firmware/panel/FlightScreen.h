@@ -2690,7 +2690,8 @@ int alertTop() {
   alertY = isfinite(alertY) && !across ? alertY + (target - alertY) * fminf(1, dt / .15f) : target;
   return int(lroundf(alertY));
 }
-void drawAlerts(int y = 232, int cx = CX) {
+// `single`: what one tap on an advisory's banner does here, when the advisory offers nothing of its own.
+void drawAlerts(int y = 232, int cx = CX, Action single = NoAction) {
   if (!alerts.text) {
     drawGlideNotice(y, cx);
     return;
@@ -2715,8 +2716,13 @@ void drawAlerts(int y = 232, int cx = CX) {
     if (rowsVisible(ky, ky + 34)) key(cx - 100, ky, 200, 34, "RESTART AT 650 FT", LowReset, 0, Selected, false, b13);
     else target(cx - 100, ky, 200, 34, LowReset);
   }
-  // An advisory that offers something to do opens it: CHECK ALTIMETER, the altimeter card.
-  if (!strcmp(alerts.text, "CHECK ALTIMETER")) target(cx - w / 2 - 8, y - 6, w + 16, h + 40, OpenBaro);
+  // An advisory is put away with two taps on it (TapNotice, PanelActions.h). One tap on one that offers
+  // something to do opens it: CHECK ALTIMETER, the altimeter card; on a page over the flight display, the
+  // way back to it (drawPageAlert). A caution or a warning is not put away.
+  if (alerts.level == PanelAlerts::Advisory) {
+    bool altimeter = !strcmp(alerts.text, "CHECK ALTIMETER");
+    target(cx - w / 2 - 8, y - 6, w + 16, h + 40, TapNotice, altimeter ? OpenBaro : single);
+  }
   if (alerts.cue == PanelAlerts::NoCue || !rowsVisible(y - 2, y + h + 2)) return;
   bool sideways = alerts.cue == PanelAlerts::CueLeft || alerts.cue == PanelAlerts::CueRight;
   int ax = alerts.cue == PanelAlerts::CueLeft ? -1 : alerts.cue == PanelAlerts::CueRight ? 1 : 0;
@@ -2766,8 +2772,10 @@ void drawPageAlert() {
   int bannerW = textWidth(b20, alerts.text, b20.size * .13f) + 44, lineW = d ? textWidth(b13, d) + 28 : 0;
   int w = (bannerW > lineW ? bannerW : lineW) + 24;
   box(CX - w / 2, y - 10, w, H - y + 6, night, 30);
-  drawAlerts(y);
+  // The plate takes a caution's tap; an advisory's own target (drawAlerts), registered after it, takes its
+  // taps over the banner: two put it away.
   if (strcmp(alerts.text, "CHECK ALTIMETER")) target(CX - w / 2, y - 10, w, H - y + 6, ShowFlight);
+  drawAlerts(y, CX, ShowFlight);
 }
 
 // The descent to an aerodrome flown to, for the leg's strip: to be at its pattern altitude (1,000 ft over the

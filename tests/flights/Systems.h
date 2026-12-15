@@ -423,8 +423,12 @@ void checkAltimeterFromPage() {
   fly(1);
   snap("advisory-on-page");
   // Proves part of ALR-025.
-  expect(page == Direct && tapOn(OpenBaro), "no way to the card from the %s page's strip", pageName(page));
+  // One tap on it, and the card opens once no second has followed (doubleTapMs): at the touch, until two taps
+  // came to put an advisory away (15 December 2026). The panel's loop looks every pass (serviceControls).
+  expect(page == Direct && tapOn(TapNotice, OpenBaro), "no way to the card from the %s page's strip", pageName(page));
   fly(1);
+  serviceControls(millis());
+  fly(.1f);
   expect(page == Altimeter, "the strip did not open the card: %s", pageName(page));
   expect(tapOn(BaroUseGps), "the card offers no GPS setting");
   fly(.5f);

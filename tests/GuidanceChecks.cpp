@@ -349,7 +349,7 @@ void terrainNoticeChecks() {
         held(trueFt(3000, 0, -37), 15, 3000, 0), held(trueFt(12000, 0, 30), 15, 12000, 0),
         held(trueFt(10000, 0, -20), 15, 10000, NAN)})
     CHECK(!c.failing() && !c.settingOff && !c.advising());
-  // Proves SNS-152.
+  // Proves SNS-152, ALR-196.
   // The setting: on the ramp at a 500 ft field, set 0.06 inHg high, the altimeter reads 56 ft high. 30 s
   // of it is CHECK ALTIMETER, owed once, with the setting that agrees with GPS; GPS stays trusted.
   {
@@ -360,13 +360,26 @@ void terrainNoticeChecks() {
     for (; t <= 31000; t += 100) c.update(500, 10, 556, 500, 2998, nullptr, t);
     CHECK(c.settingOff && c.advising() && c.owed && !c.failing());
     CHECK(near(c.limitFt, 55, .1) && near(c.steadyFt, -56, .1) && c.suggested == 2992);
-    // Owed until it has been on screen for 4 s, however long something else keeps it waiting.
+    // Owed until it has been on screen for 20 s, however long something else keeps it waiting. (4 s until
+    // 15 December 2026: on the road it was gone before it was read.)
     for (; t <= 60000; t += 100) c.update(500, 10, 556, 500, 2998, "GPS LOST", t);
     CHECK(c.owed);
-    for (int i = 0; i < 39; i++, t += 100) c.update(500, 10, 556, 500, 2998, "CHECK ALTIMETER", t);
+    for (int i = 0; i < 199; i++, t += 100) c.update(500, 10, 556, 500, 2998, "CHECK ALTIMETER", t);
     CHECK(c.owed);
     for (int i = 0; i < 2; i++, t += 100) c.update(500, 10, 556, 500, 2998, "CHECK ALTIMETER", t);
     CHECK(!c.owed && c.advising());  // Said; the hint on the altimeter stays.
+    // Put away with two taps before its time: no longer owed, and still advised on the altimeter; not
+    // acknowledged, so it is not held back as one seen on the card is.
+    {
+      GpsAltitudeCheck d;
+      uint32_t at = 0;
+      for (; at <= 31000; at += 100) d.update(500, 10, 556, 500, 2998, nullptr, at);
+      for (int i = 0; i < 30; i++, at += 100) d.update(500, 10, 556, 500, 2998, "CHECK ALTIMETER", at);
+      CHECK(d.owed);
+      d.dismiss();
+      d.update(500, 10, 556, 500, 2998, nullptr, at);
+      CHECK(!d.owed && d.advising() && d.suggested == 2992 && !isfinite(d.acknowledgedFt));
+    }
     // The pilot opens the altimeter card and looks: no longer advised for this difference.
     c.acknowledge();
     for (int i = 0; i < 600; i++, t += 100) c.update(500, 10, 556, 500, 2998, nullptr, t);
@@ -585,11 +598,22 @@ void terrainNoticeChecks() {
   seen = run(true, N::NoPosition, 60000, now + 8000);
   CHECK(n.state == N::Unavailable && n.why == N::NoPosition && !n.owed);
   CHECK(seen.firstNa >= 8000 && seen.firstNa < 8200 && near(seen.na * 50.0, 8000, 100));
-  // It comes back: 4 s is not enough, 5 s is. TERRAIN AVAILABLE for 4 s, once.
+  // Proves ALR-196.
+  // It comes back: 4 s is not enough, 5 s is. TERRAIN AVAILABLE for 20 s, once (4 s until 15 December 2026,
+  // as CHECK ALTIMETER's), or until the pilot puts it away.
   seen = run(true, N::Working, 4000);
   CHECK(n.state == N::Unavailable && !seen.back);
   seen = run(true, N::Working, 30000);
-  CHECK(n.state == N::Available && !n.owed && near(seen.back * 50.0, 4000, 100));
+  CHECK(n.state == N::Available && !n.owed && near(seen.back * 50.0, 20000, 100));
+  {
+    N away = n;
+    away.owed = "TERRAIN AVAILABLE";
+    away.dismiss();
+    CHECK(!away.owed);
+    away.owed = "TERRAIN N/A";  // A caution is not put away.
+    away.dismiss();
+    CHECK(away.owes("TERRAIN N/A"));
+  }
   // GPS altitude doubted, then landing before it is back: cleared on the ground without a word.
   run(true, N::GpsAltitudeDoubted, 10000);
   CHECK(n.state == N::Unavailable && n.why == N::GpsAltitudeDoubted);
@@ -4489,7 +4513,9 @@ void prematureChecks() {
   if (failed) std::printf("FAIL the terrain rules' own check: %s\n", failed);
   CHECK(!failed);
   // Proves part of ALR-176.
-  // The test's result is owed until it has been shown 4 s; a failure is told though nobody asked.
+  // The test's result is owed until it has been shown: TERRAIN TEST OK 20 s (4 s until 15 December 2026, as
+  // the other advisories that are not calls of the moment) or until it is put away, TERRAIN FAIL 4 s; a
+  // failure is told though nobody asked.
   {
     TerrainSelfTest test;
     CHECK(test.result == TerrainSelfTest::NotRun && !test.owed);
@@ -4501,11 +4527,15 @@ void prematureChecks() {
     test.update(nullptr, t);
     for (int i = 0; i < 30; i++) test.update("PULL UP", t += 100);  // Kept waiting by another alert.
     CHECK(test.owes(TerrainSelfTest::Passed));
-    for (int i = 0; i < 39; i++) test.update("TERRAIN TEST OK", t += 100);
+    for (int i = 0; i < 199; i++) test.update("TERRAIN TEST OK", t += 100);
     CHECK(test.owes(TerrainSelfTest::Passed));
     test.update("TERRAIN TEST OK", t += 100);
     CHECK(!test.owed && test.result == TerrainSelfTest::Passed);
+    test.finish(nullptr, true);
+    test.dismiss();  // Put away by the pilot: read.
+    CHECK(!test.owed && test.result == TerrainSelfTest::Passed);
     test.finish("the spoken phrases", true);
+    test.dismiss();  // A failure is not put away.
     CHECK(test.owes(TerrainSelfTest::Failed) && is(test.failure, "the spoken phrases"));
     for (int i = 0; i < 41; i++) test.update("TERRAIN FAIL", t += 100);
     CHECK(!test.owed && test.result == TerrainSelfTest::Failed);

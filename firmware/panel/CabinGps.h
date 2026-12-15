@@ -23,6 +23,7 @@ struct GpsEpoch {
   bool valid;                          // A fix the panel uses (CabinGps::valid).
   int32_t latitude, longitude;         // Degrees * 1e7.
   float altitudeM, speedMs, track, horizontalM, verticalM;
+  float pdop, speedAccuracyMs, courseAccuracy, climbMs;  // As the receiver gives them; the climb up.
 };
 
 // SparkFun NEO-F10N (or any u-blox M10/F10), UBX-NAV-PVT. Position, speed and track share one
@@ -87,6 +88,10 @@ struct CabinGps {
     e.track = track;
     e.horizontalM = horizontalAccuracyM;
     e.verticalM = verticalAccuracyFt * .3048f;
+    e.pdop = pdop;
+    e.speedAccuracyMs = speedAccuracyKt * .514444f;
+    e.courseAccuracy = courseAccuracy;
+    e.climbMs = climbFpm * .00508f;
   }
 
   bool hasTime() const { return fresh() && timeValid; }

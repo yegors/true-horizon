@@ -587,6 +587,7 @@ def drive_report(path, trim, banners, span=None):
             knots = r["Spd"] * KT
             sats.append(r["NSats"])
             track_rate = None
+            dt = t - prev_track[0] if prev_track is not None else 0  # Since the fix before, for the time in a band.
             if prev_track is not None and 0 < t - prev_track[0] < 1.5:
                 track_rate = _wrap(r["GCrs"] - prev_track[1]) / (t - prev_track[0])
             prev_track = (t, r["GCrs"])
@@ -891,7 +892,7 @@ def cmd_crash(args):
 # type, then the fields in the order of the type's "#" line. And the log's own timeline as the flights
 # write theirs (tests/Flights.cpp note()), so tools/flightdiff.py sets what the panel did then beside
 # what it does now with the same inputs.
-REPLAYED = ("ATT", "IMU", "AIR", "GPS", "ENV", "POD", "PANL", "EV", "ALRT", "MSG")
+REPLAYED = ("ATT", "IMU", "AIR", "GPS", "GPA", "ENV", "POD", "PANL", "EV", "ALRT", "MSG")
 
 
 def cmd_replay(args):
@@ -931,8 +932,13 @@ def cmd_replay(args):
             then.append(f"{s}\tSENSOR\tairspeed " + ("lost" if r["Id"] == 19 else "back") + where)
         elif n == "EV" and r["Id"] == 18 and r["Value"] in (1, 2):
             then.append(f"{s}\tSENSOR\taltitude from " + ("STATIC" if r["Value"] == 1 else "CABIN") + where)
-        elif n == "MSG" and r["Message"] in ("Airborne", "On the ground"):
-            then.append(f"{s}\tAIR/GND\t" + ("airborne" if r["Message"] == "Airborne" else "ground") + where)
+        elif n == "MSG" and r["Message"].split(":")[0] in ("Airborne", "On the ground"):
+            # Alone in older logs; since 15 Dec 2026 with what it was judged by after a colon.
+            then.append(f"{s}\tAIR/GND\t" + ("airborne" if r["Message"].startswith("Airborne") else "ground") + where)
+        elif n == "MSG" and r["Message"].startswith("Airspace told"):
+            then.append(f"{s}\tAIRSPACE\t" + r["Message"].split(": ", 1)[-1] + where)
+        elif n == "MSG" and r["Message"].startswith("Airspace no longer told"):
+            then.append(f"{s}\tAIRSPACE\t-" + where)
     with open(os.path.join(args.out, name + ".feed"), "w") as f:
         f.write("\n".join(lines) + "\n")
     with open(os.path.join(args.out, "then", name + ".tsv"), "w") as f:

@@ -1323,6 +1323,12 @@ void observeLevel() {
   }
   if (!levelSteadySince) levelSteadySince = now ? now : 1;
   if (now - levelSteadySince < levelStillMs) return;
+  // What the level was taken from: the attitude read before it (how far the old level was from this one),
+  // how long after the tap, and the weight the filter was giving the accelerometer. On the road test
+  // a level saved a second after the unit was put down, the attitude still 12 degrees from where it came to
+  // rest, left the horizon 7 degrees nose up for the drive, and nothing in the log said the level was early.
+  logNote("PANEL MOUNT level taken %.1f s after the tap: attitude read pitch %+.1f bank %+.1f before it, accelerometer weight %.2f",
+          (now - levelStartedAt) * .001f, hand.pitch, hand.bank, cabin.ahrsTrust);
   mount.level(hand.rawPose);
   gesture = Idle;
   alignmentNote = "Level saved.";

@@ -45,10 +45,11 @@ const char* const actionNames[] = {
     "ShowFlight", "LandHere", "NotLandingHere", "TerrainTest", "TerrainInhibit",
     "EndTerrainInhibit", "ToggleDriving", "EndDriving", "CompassSwing", "CompassFit", "CompassClear",
     "DirectNearest", "OpenCallSign", "CallSignKey", "CallSignBackspace", "CallSignClear", "CallSignDone",
-    "CallSignCancel", "SelectAircraft", "AircraftSection", "AircraftStrip", "SetHeightCall"
+    "CallSignCancel", "SelectAircraft", "AircraftSection", "AircraftStrip", "SetHeightCall",
+    "TapNotice", "PutAway"
 };
 // clang-format on
-static_assert(sizeof(actionNames) / sizeof(*actionNames) == SetHeightCall + 1, "an Action without its name");
+static_assert(sizeof(actionNames) / sizeof(*actionNames) == PutAway + 1, "an Action without its name");
 #include <functional>
 #include <set>
 #include <cstdarg>

@@ -184,6 +184,11 @@ void apply(const Record& r, uint32_t now) {
     g.horizontalAccuracyM = f.get(r, "HAcc");
     g.verticalAccuracyFt = f.get(r, "VAcc") / .3048f;
     g.speedAccuracyKt = .2f;
+    // The receiver's dilution of precision, which the altimeter setting check does not judge over 3: the
+    // GPA record's, which follows (below). A log from before that record has none: not a number, which the
+    // check takes as nothing to go by, where the receiver's 0 (none given yet) silenced CHECK ALTIMETER for
+    // the whole of a replay.
+    if (!f.has("GPA", "PDop")) g.pdop = NAN;
     gsKt = g.valid ? g.knots : NAN;
     flight.forward = g.valid ? speed : 0;
     g.keepEpoch(ubxReadUs());
@@ -218,6 +223,19 @@ void apply(const Record& r, uint32_t now) {
     if (air)
       fprintf(air, "%.1f\t%.0f\t%.0f\t%.0f\t%.0f\t%.1f\t%.1f\n", r.ms * .001f, thenAlt, alt, thenVs, vs, ias,
               shown.ias ? shown.iasKt : NAN);
+  } else if (r.type == "GPA") {
+    // The rest of the epoch the GPS record before it gave, as the receiver said it.
+    CabinGps& g = cabinGps;
+    g.pdop = f.get(r, "PDop");
+    g.speedAccuracyKt = f.get(r, "SAcc") * 1.943844f;
+    g.courseAccuracy = f.get(r, "CAcc");
+    g.climbFpm = f.get(r, "VSpd") / .00508f;
+  } else if (r.type == "MSG" && !r.values.empty()) {
+    // Driving mode as the log says it was (each start and change; an older log says so only when it was on):
+    // it decides whether the panel can be airborne at all.
+    const std::string& m = r.values.back();
+    if (m.find("Driving mode on") != std::string::npos || m.find("DRIVING on") != std::string::npos) drivingMode = true;
+    if (m.find("Driving mode off") != std::string::npos) drivingMode = false;
   } else if (r.type == "PANL") {
     int p = int(f.get(r, "Page"));
     if (p >= Instrument && p <= Approaches) page = Page(p);
@@ -300,7 +318,16 @@ void step(uint32_t now) {
 bool hadIas = false;
 AltitudeSource hadSource = AltitudeSource::None;
 uint32_t nextPicture = 30000;  // A frame every 30 s of the log, besides each alert's first.
+std::string airspaceWas;       // The airspace last told of, without its distance, which counts down.
 void eachFrame() {
+  // The airspace told of, each change (AIRSPACE lines): the log does not keep what its panel told.
+  if (airMap && airMap->store) {
+    std::string told = airMap->watch.fade > 0 ? std::string(airMap->saying) : "";
+    std::string key = told.substr(0, told.find(" in "));
+    key = key.substr(0, key.find(" \xC2\xB7 nearest edge"));
+    if (key != airspaceWas) note("AIRSPACE", told.empty() ? std::string("-") : told);
+    airspaceWas = key;
+  }
   if (logMs(millis()) >= nextPicture && !snapping) {
     char what[16];
     snprintf(what, sizeof(what), "at-%03us", unsigned(nextPicture / 1000));
@@ -334,6 +361,7 @@ void run(const std::string& file) {
   mount = Mount{};
   hand = CabinImu{};
   cabinGps = CabinGps{};
+  drivingMode = false;
   cabinPressure = CabinPressure{};
   hostPod = PodStatus{};
   snprintf(hostPod.paired, sizeof(hostPod.paired), "%s", "5E:00:00:00:51:4D");
@@ -359,6 +387,9 @@ void run(const std::string& file) {
   t0 = base * .001f;
   hostPod.radioReadyAt = hostPod.selectedAt = base;
   flights::eachFrame = replay::eachFrame;
+  // The test store's airspace (Toronto's, tests/data): a log from elsewhere is told nothing, as without one.
+  if (const airspace::Store* store = airspace::load("tests/data/toronto")) airspace::publish(store);
+  airspaceWas.clear();
   if (!folderOut.empty() && (air = fopen((folderOut + "/" + name + "-air.tsv").c_str(), "w")))
     fprintf(air, "s\talt then\talt now\tvs then\tvs now\tias then\tias now\n");
   replaying = step;

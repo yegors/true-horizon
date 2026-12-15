@@ -150,7 +150,8 @@ struct GpsAltitudeCheck {
   static constexpr int suggestHundredths = 10;  // The setting is offered when good to this.
   static constexpr int lowestSetting = 2800, highestSetting = 3100;  // Hundredths of an inch of mercury.
   static constexpr int plausibleSlack = 5;                           // Hundredths, to clear `implausible`.
-  static constexpr uint32_t sampleMs = 5000, sayMs = 4000;
+  // On screen 20 s: at 4 s it was gone before it was read (road test), and it is not said again.
+  static constexpr uint32_t sampleMs = 5000, sayMs = 20000;
   static constexpr int samples = 7;  // 30 s, end to end.
   // Why the setting is not judged now.
   enum Silence : uint8_t { Judging, Settling, Interference, FewSatellites, Geometry, StaticsApart, AboveTransition, Doubted };
@@ -178,6 +179,19 @@ struct GpsAltitudeCheck {
   int count = 0, setting = -1;
   uint32_t sampledAt = 0;
 
+  // In words, for the log.
+  static const char* reason(Silence s) {
+    switch (s) {
+      case Settling: return "GPS height not yet good to the setting's floor";
+      case Interference: return "GPS jamming or spoofing reported";
+      case FewSatellites: return "fewer than 6 satellites";
+      case Geometry: return "PDOP over 3, or none given";
+      case StaticsApart: return "the two static sources apart";
+      case AboveTransition: return "at or above 18,000 ft";
+      case Doubted: return "GPS altitude doubted";
+      default: return "judging";
+    }
+  }
   bool failing() const { return implausible || growing || moved; }
   // The advisory stands: the setting is off and the pilot has not looked at this difference yet.
   bool advising() const {
@@ -187,6 +201,9 @@ struct GpsAltitudeCheck {
   void acknowledge() {
     if (settingOff) acknowledgedFt = steadyFt, owed = false;
   }
+  // The pilot has put the advisory away (two taps on its banner): it has been read. The setting is still
+  // off and still offered on the altimeter, and the advisory comes again as it would have.
+  void dismiss() { owed = false; }
   // What the altimeter adds for a setting, feet, as PanelState.h's altitudeOffset; and the setting for an
   // addition, in hundredths.
   static float offsetFt(float hundredths) { return 145442.2f * (powf(hundredths / 2992.f, .190263f) - 1); }
@@ -353,7 +370,8 @@ struct GpsAltitudeCheck {
 // speed it does not look, on purpose: that is not a loss, and changes nothing here. A store that failed its
 // checks is TERRAIN FAIL. A change has to hold 5 s, so a late chunk or a fix that flickers does not chatter.
 // Then its alert, TERRAIN N/A or TERRAIN FAIL (or, on the way back, the TERRAIN AVAILABLE advisory), stays
-// owed until it has been on screen for 8 s (4 s), however long a higher alert keeps it waiting: when the fix
+// owed until it has been on screen for 8 s (20 s, as every advisory that is not a call of the moment; the
+// pilot puts that one away sooner with two taps), however long a higher alert keeps it waiting: when the fix
 // goes, GPS LOST has the first 8 s and TERRAIN N/A is said after it. The flight display keeps an amber tag
 // while it lasts. On the ground nothing is told, and landing clears it.
 struct TerrainNotice {
@@ -369,7 +387,7 @@ struct TerrainNotice {
     SelfTestFailed  // The terrain alerting failed its own test (TerrainSelfTest): not trusted to alert.
   };
   enum State : uint8_t { Available, Unavailable, Failed };
-  static constexpr uint32_t holdMs = 5000, sayMs = 8000, sayBackMs = 4000;
+  static constexpr uint32_t holdMs = 5000, sayMs = 8000, sayBackMs = 20000;
   State state = Available;
   Cause why = Working;         // What stops it, while it is not available.
   const char* owed = nullptr;  // The alert still to be shown, or nullptr.
@@ -405,6 +423,10 @@ struct TerrainNotice {
     owed = state == Available ? "TERRAIN AVAILABLE" : state == Failed ? "TERRAIN FAIL" : "TERRAIN N/A";
   }
   bool owes(const char* text) const { return owed && !strcmp(owed, text); }
+  // The pilot has put TERRAIN AVAILABLE away: it has been read. The cautions are not put away.
+  void dismiss() {
+    if (owes("TERRAIN AVAILABLE")) owed = nullptr;
+  }
   static const char* reason(Cause c) {
     switch (c) {
       case NoStore: return "no terrain store";
@@ -427,10 +449,12 @@ struct TerrainNotice {
 //  - Asked for by the pilot (Settings, Systems, Terrain; on the ground): the same, and then its result is
 //    shown and said, TERRAIN TEST OK or TERRAIN FAIL, so the pilot checks the display and the speaker, the
 //    two outputs nothing in the panel can check for itself (the TSO's own note to §8 allows it).
-// The result is owed until it has been on screen 4 s, as the other notices are.
+// The result is owed until it has been on screen: TERRAIN FAIL 4 s, and it stays as the caution it is;
+// TERRAIN TEST OK 20 s, as the other advisories that are not calls of the moment, or until the pilot puts
+// it away with two taps.
 struct TerrainSelfTest {
   enum Result : uint8_t { NotRun, Passed, Failed };
-  static constexpr uint32_t sayMs = 4000;
+  static constexpr uint32_t sayMs = 4000, sayPassedMs = 20000;
   Result result = NotRun;
   const char* failure = "";  // What failed, in words for the alert's line and the Systems page.
   bool owed = false, stepped = false;
@@ -449,9 +473,13 @@ struct TerrainSelfTest {
     stepped = true;
     steppedAt = now;
     if (owed && shown && !strcmp(shown, result == Failed ? "TERRAIN FAIL" : "TERRAIN TEST OK")) shownMs += step;
-    if (owed && shownMs >= sayMs) owed = false;
+    if (owed && shownMs >= (result == Passed ? sayPassedMs : sayMs)) owed = false;
   }
   bool owes(Result r) const { return owed && result == r; }
+  // The pilot has put TERRAIN TEST OK away: it has been read.
+  void dismiss() {
+    if (result == Passed) owed = false;
+  }
 };
 
 // One alert at a time. Every condition is tracked, then the most urgent one is the only
@@ -728,6 +756,27 @@ struct PanelAlerts {
   Cue cue = NoCue;
   uint32_t since = 0;  // When the alert shown now took the place of another, or of none.
   char callText[16] = "";
+  // An advisory the pilot put away with two taps on its banner (dismiss): gone at once, kept or not, and
+  // passed over for awayMs, longer than a call of the moment is called for (2.5 s) and kept. The advisories
+  // owed their 20 s (CHECK ALTIMETER, TERRAIN AVAILABLE, TERRAIN TEST OK) are also put away by what owes
+  // them (putAdvisoryAway, PanelActions.h), so they are not shown again after it. A caution or a warning is
+  // never put away: it goes when what it names is put right.
+  static constexpr uint32_t awayMs = 5000;
+  char awayText[24] = "";
+  uint32_t awayAt = 0;
+  bool away(const char* t, uint32_t now) const {
+    return awayText[0] && t && now - awayAt < awayMs && !strcmp(t, awayText);
+  }
+  bool dismiss(uint32_t now) {
+    if (level != Advisory || !text) return false;
+    snprintf(awayText, sizeof(awayText), "%s", text);
+    awayAt = now;
+    text = keptText = nullptr;
+    level = keptLevel = None;
+    keptPast = keptCarried = false;
+    since = now;
+    return true;
+  }
 
   // PULL UP on screen: the one test of an escape's red (BoxCue::alertStep) and of the warning's chevrons.
   bool pullUpShown() const { return level == Warning && text && !strcmp(text, "PULL UP"); }
@@ -992,24 +1041,26 @@ struct PanelAlerts {
         // The escape the ground caution or warning began, still flown: that caution, carried.
         text = byObstacle ? "OBSTACLE" : "TERRAIN";
         carried = true;
-      } else if (in.approachCall) {
+      } else {
+        // The advisories, in their order, less one the pilot has just put away (dismiss).
+        char height[16];
+        height[0] = 0;
+        if (heightCall >= 0) snprintf(height, sizeof(height), "%d FT", heightCall);
         level = Advisory;
-        text = in.approachCall;
-      } else if (heightCall >= 0) {
-        level = Advisory;
-        snprintf(callText, sizeof(callText), "%d FT", heightCall);
-        text = callText;
-      } else if (in.checkAltimeter) {
-        level = Advisory;
-        text = "CHECK ALTIMETER";
-      } else if (in.terrainAvailable) {
-        level = Advisory;
-        text = "TERRAIN AVAILABLE";
-      } else if (in.terrainTestPassed) {
-        level = Advisory;
-        text = "TERRAIN TEST OK";
-      } else
-        level = None;
+        if (in.approachCall && !away(in.approachCall, now)) {
+          text = in.approachCall;
+        } else if (heightCall >= 0 && !away(height, now)) {
+          memcpy(callText, height, sizeof(callText));
+          text = callText;
+        } else if (in.checkAltimeter && !away("CHECK ALTIMETER", now)) {
+          text = "CHECK ALTIMETER";
+        } else if (in.terrainAvailable && !away("TERRAIN AVAILABLE", now)) {
+          text = "TERRAIN AVAILABLE";
+        } else if (in.terrainTestPassed && !away("TERRAIN TEST OK", now)) {
+          text = "TERRAIN TEST OK";
+        } else
+          level = None;
+      }
     }
   }
   // A load factor counts once it has been held: the lowest reading over the last one to two seconds, so a

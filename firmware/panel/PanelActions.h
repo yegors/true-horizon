@@ -1210,6 +1210,25 @@ float* aircraftFigure(int index) {
                       &aircraft.arriveFt,      &aircraft.landingFt};
   return figures[constrain(index, 0, aircraftFigures - 1)];
 }
+// Two taps put away an advisory or the airspace told of: read, and in the way of what is behind it. One tap
+// still does what it did (CHECK ALTIMETER's opens the altimeter card, the airspace strip's the map), once
+// doubleTapMs have gone by with no second: the price of telling the two apart. Only what informs is put
+// away so; a caution or a warning goes when what it names is put right.
+constexpr uint32_t doubleTapMs = 400;
+struct NoticeTap {
+  bool waiting = false;
+  uint8_t single = 0;  // The action one tap does there.
+  uint32_t at = 0;
+} noticeTap;
+// The advisory on screen, put away by the pilot. What owed it its time stops owing.
+void putAdvisoryAway() {
+  if (alerts.level != PanelAlerts::Advisory || !alerts.text) return;
+  logNote("Advisory put away: %s", alerts.text);
+  if (!strcmp(alerts.text, "CHECK ALTIMETER")) gpsAltitudeCheck.dismiss();
+  if (!strcmp(alerts.text, "TERRAIN AVAILABLE")) terrainNotice.dismiss();
+  if (!strcmp(alerts.text, "TERRAIN TEST OK")) terrainSelfTest.dismiss();
+  alerts.dismiss(millis());
+}
 void act(Action action, int arg) {
 #ifdef PANEL_ACTION_SEEN
   PANEL_ACTION_SEEN(
@@ -1271,6 +1290,20 @@ void act(Action action, int arg) {
     case OpenAirspace:
       directorDrag = NoDrag;
       openAirspaceTold();
+      break;
+    case TapNotice:
+      // The second of two taps on the same notice puts it away; the first waits for it (serviceControls).
+      if (noticeTap.waiting && noticeTap.single == uint8_t(arg) && millis() - noticeTap.at < doubleTapMs) {
+        noticeTap.waiting = false;
+        act(PutAway, arg);
+      } else
+        noticeTap = {true, uint8_t(arg), millis()};
+      break;
+    case PutAway:
+      if (arg == OpenAirspace)
+        dismissAirspace();
+      else
+        putAdvisoryAway();
       break;
     case CloseMap: closeMap(); break;
     case MapUpSet:
@@ -2028,6 +2061,11 @@ void serviceControls(uint32_t now) {
   if (aircraftUnsaved && !touch.down && now - aircraftChangedAt > 1500) storeAircraft();
   profiles::tick();  // What the card's task found in aircraft/.
   followAmbientLight(now);
+  // One tap on a notice, and no second: what one tap does there.
+  if (noticeTap.waiting && now - noticeTap.at >= doubleTapMs) {
+    noticeTap.waiting = false;
+    if (noticeTap.single != NoAction) act(Action(noticeTap.single), 0);
+  }
 }
 // Settle everything the frame shows. Call once, then drawPage() for the whole frame or once
 // for each band of it.
