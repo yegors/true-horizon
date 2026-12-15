@@ -581,19 +581,26 @@ inline bool expired(const Store& s, uint32_t today) {
 // ---- What is told ---------------------------------------------------------------------------
 // One airspace at a time is told of, in one of three ways. Ahead: the path as it is flown goes into
 // it within the horizon. Close: within the minute. In: the aircraft has just gone into it, said for
-// a few seconds for airspace that takes a call, and for as long as it lasts for one to keep out of.
+// 20 s for airspace that takes a call, and for as long as it lasts for one to keep out of.
 //
 // So that it is said once and not over and over: it has to be there for a moment before it is
 // said, and gone for a few before it is taken back; the sectors of one airspace are one airspace;
 // and one that was said and taken back is not said again for a minute, unless it has come within
 // the minute or the pilot has just asked the director for something else.
+//
+// So that it is read: once told it stays until it has been on screen for 20 s (toldMs), with the words
+// it had, though the path has turned away from it. On the road test a zone 4 NM on was told for 8 s
+// and one gone into for 6, each read by no one. Under an alert, or on a page that does not show it, it
+// waits for its time, but not past a minute (toldLimitMs): older than that it is no longer news. One
+// nearer takes its place as before, and the pilot puts it away with two taps (dismiss).
 enum Stage : uint8_t { Ahead, Close, In };
 struct Watch {
-  // Gone for holdMs, it is taken back. In airspace that takes a call is said for enteredMs. One taken
-  // back is not told again for quietMs; one that was gone into, for quietInMs: its other sectors,
-  // met again a few miles on, are not news. Within closeS it is close, and told whatever was told
-  // before; and only what is within soonS takes the place of one just gone into.
-  static constexpr uint32_t holdMs = 3000, enteredMs = 6000, quietMs = 60000, quietInMs = 180000;
+  // Gone for holdMs, it is taken back, once it has been on screen for toldMs or told for toldLimitMs. In
+  // airspace that takes a call is said until it has been on screen that long too, or is left. One taken
+  // back is not told again for quietMs; one that was gone into, or put away by the pilot, for quietInMs:
+  // its other sectors, met again a few miles on, are not news. Within closeS it is close, and told
+  // whatever was told before; and only what is within soonS takes the place of one just gone into.
+  static constexpr uint32_t holdMs = 3000, toldMs = 20000, toldLimitMs = 60000, quietMs = 60000, quietInMs = 180000;
   static constexpr float closeS = 60, closeOffS = 75, soonS = 20;
   bool on = false;
   Stage stage = Ahead;
@@ -602,6 +609,14 @@ struct Watch {
   float fade = 0;
   bool wished = false;
   uint32_t wish = 0, wishSince = 0, seenAt = 0, enteredAt = 0;
+  uint32_t toldAt = 0;  // When what is told now began to be.
+  float shownMs = 0;    // How long it has been on screen since.
+  // What the pilot put away (dismiss), and when; `in`: one to keep out of, put away while in it, which
+  // is not told again until it has been left.
+  struct Away {
+    uint32_t record = 0, at = 0;
+    bool used = false, in = false;
+  } away;
   Occupied in;
   bool inKnown = false;  // `in` is from a look, not from before the first.
   bool owed = false;     // Airspace that takes a call was gone into while in one to keep out of,
@@ -624,10 +639,29 @@ struct Watch {
     past[pastNext] = {entry.record, now, quietFor, true};
     pastNext = uint8_t((pastNext + 1) % 6);
   }
+  // Whether what is told has had its time: on screen for toldMs, or told for toldLimitMs.
+  bool read(uint32_t now) const { return shownMs >= toldMs || now - toldAt >= toldLimitMs; }
+  // What is told now begins to be: its time on screen starts again.
+  void begin(uint32_t now) {
+    toldAt = now;
+    shownMs = 0;
+  }
+  // The pilot has put what is told away. It is not told of again for quietInMs, within the minute or gone
+  // into. One to keep out of, put away while in it, stays away until it has been left.
+  void dismiss(const Store& s, uint32_t now) {
+    if (!on) return;
+    away = {entry.record, now, true, stage == In && keepOut(s.records[entry.record].kind)};
+    takeBack(now, quietInMs);
+  }
+  bool putAway(const Store& s, uint32_t record, uint32_t now) const {
+    return away.used && (away.in || now - away.at < quietInMs) && related(s, away.record, record);
+  }
   // `found`: this moment's answer for the path ahead, `seconds` away. `inNow`: where the aircraft
   // is, null when that is not known. `dwellMs`: how long a new one must hold. `atOnce`: the pilot has just changed what is asked.
+  // `shown`: what is told was on screen since the last step.
   void step(const Store& s, uint32_t now, float dt, const Entry& found, float foundSeconds, const Occupied* inNow, bool atOnce,
-            uint32_t dwellMs = 1500) {
+            uint32_t dwellMs = 1500, bool shown = true) {
+    if (on && shown) shownMs += dt * 1000;
     // Gone into: an airspace it is in now and was in none of a moment ago. At the first look
     // nothing has been gone into: the aircraft is where it started. With no look (no position),
     // it is where it last was.
@@ -636,6 +670,14 @@ struct Watch {
     if (inNow) {
       for (unsigned i = 0; i < inNow->count && !kept; i++)
         if (keepOut(s.records[inNow->record[i]].kind)) kept = true, keptRecord = inNow->record[i];
+      // One to keep out of that the pilot put away while in it: away until it is left, and what is gone
+      // into meanwhile is told as if it were not there.
+      if (away.used && away.in) {
+        if (kept && related(s, away.record, keptRecord))
+          kept = false;
+        else
+          away.used = false;
+      }
       for (unsigned i = 0; i < inNow->count; i++) {
         uint32_t r = inNow->record[i];
         if (!inKnown || in.holds(s, r) || keepOut(s.records[r].kind)) continue;
@@ -653,7 +695,7 @@ struct Watch {
     bool telling = on && stage != In;
     if (kept) {
       // In somewhere to keep out of: said at once, whatever was being said, and until it is left.
-      if (!on || stage != In || !related(s, entry.record, keptRecord)) enteredAt = now;
+      if (!on || stage != In || !related(s, entry.record, keptRecord)) enteredAt = now, begin(now);
       on = true;
       stage = In;
       entry = Entry{};
@@ -675,14 +717,15 @@ struct Watch {
         entry.found = true;
         entry.record = enteredRecord;
         enteredAt = seenAt = now;
+        begin(now);
         wished = false;
       }
     }
     if (on && stage == In) {
-      // Airspace that takes a call: said for a few seconds, or until it is left, or until the
+      // Airspace that takes a call: said until it has been read, or until it is left, or until the
       // path goes into another that has held its moment.
       const Record& r = s.records[entry.record];
-      if (!keepOut(r.kind) && (now - enteredAt >= enteredMs || !in.holds(s, entry.record))) takeBack(now, quietInMs);
+      if (!keepOut(r.kind) && (read(now) || !in.holds(s, entry.record))) takeBack(now, quietInMs);
     }
     telling = on && stage != In;
     // One to keep out of that the aircraft is in keeps the place; one just gone into keeps it for
@@ -695,7 +738,7 @@ struct Watch {
       wish = found.record;
       wishSince = now;
     }
-    if (found.found && !keptIn) {
+    if (found.found && !keptIn && !putAway(s, found.record, now)) {
       bool close = foundSeconds <= (same && stage == Close ? closeOffS : closeS);
       if (same) {
         entry = found;
@@ -709,10 +752,12 @@ struct Watch {
         seconds = foundSeconds;
         stage = close ? Close : Ahead;
         seenAt = now;
+        begin(now);
       }
     } else if (!found.found)
       wished = false;
-    if (on && stage != In && !same && seenAt != now && (atOnce || now - seenAt >= holdMs)) takeBack(now);
+    // Gone from the path: taken back once it has been read, or at once when the pilot asked for another path.
+    if (on && stage != In && !same && seenAt != now && (atOnce || (now - seenAt >= holdMs && read(now)))) takeBack(now);
     fade = fmaxf(0, fminf(1, fade + (on ? dt : -dt) / .4f));
   }
   void clear() {

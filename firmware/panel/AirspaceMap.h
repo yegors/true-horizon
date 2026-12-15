@@ -480,6 +480,7 @@ unsigned airPassages(const airspace::Path& path, airspace::Passage* out, int ran
 // The watch stepped with this moment's answer. Once a frame, from the map or from away from it,
 // never both: one clock for its waits whichever page is up. `looked`: the answer is new this
 // frame, so where the aircraft is is looked at again too.
+bool airspaceSeen();  // Below: what is told is on the screen.
 void airStep(uint32_t now, float dt, const airspace::Entry& found, float kt, bool looked, bool atOnce) {
   using namespace airspace;
   const Store& s = *airMap->store;
@@ -497,7 +498,7 @@ void airStep(uint32_t now, float dt, const airspace::Entry& found, float kt, boo
   airMap->foundS = found.found && kt > 1 ? found.nm / kt * 3600 : 0;
   // A climb or descent the director is not flying wanders: it has to hold longer before it is believed.
   uint32_t dwell = found.found && found.how != Across && !director.verticalSet() ? 4000 : 1500;
-  w.step(s, now, dt, found, airMap->foundS, placed ? &airMap->in : nullptr, atOnce, dwell);
+  w.step(s, now, dt, found, airMap->foundS, placed ? &airMap->in : nullptr, atOnce, dwell, airspaceSeen());
   // In one to keep out of: the nearest way out of it.
   if (w.on && w.stage == In && keepOut(s.records[w.entry.record].kind)) {
     if ((looked || !isfinite(airMap->edgeNm)) && placed)
@@ -1219,6 +1220,11 @@ bool airspaceOnFlight() {
   bool glideSays = g.notice[0] && frameNow - g.noticeAt < 8000;
   return !alerts.text && !glideSays && editor.slide <= 0 && !menu.open;
 }
+// What is told is on the screen: the strip on the flight display, or the map, whose chip and profile
+// show it. On any other page, and under an alert, it waits (Watch::read).
+bool airspaceSeen() {
+  return airMap && airMap->store && airMap->watch.fade > 0 && (page == MapPage || (page == Instrument && airspaceOnFlight()));
+}
 inline int airFlightY() {
   return showTelemetry ? telemetrySheet.y - airStripH - 8 : telemetrySheet.y;
 }
@@ -1227,8 +1233,14 @@ void drawAirspaceLine() {
   AirStrip z = airStripSize();
   int x = CX - z.w / 2, y = airFlightY();
   drawAirStrip(x, y, z, airMap->watch.fade);
-  // A tap on it: the map, with this airspace's sheet.
-  if (airMap->watch.fade > .5f) target(x, y - 4, z.w, airStripH + 8, OpenAirspace);
+  // A tap on it: the map, with this airspace's sheet. Two put it away (TapNotice, PanelActions.h).
+  if (airMap->watch.fade > .5f) target(x, y - 4, z.w, airStripH + 8, TapNotice, OpenAirspace);
+}
+// The pilot has put what is told away: two taps on the strip.
+void dismissAirspace() {
+  if (!airMap || !airMap->store || !airMap->watch.on) return;
+  logNote("Airspace put away: %s", airMap->saying);
+  airMap->watch.dismiss(*airMap->store, millis());
 }
 // The map, opened on what is being told of: its sheet, and its outline in ice.
 void openAirspaceTold() {

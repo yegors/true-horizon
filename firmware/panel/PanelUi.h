@@ -210,6 +210,9 @@ enum Action : uint8_t {
   AircraftSection,       // arg: the Aircraft page's section, 0 speeds, 1 performance, 2 airframe.
   AircraftStrip,         // The Aircraft page's strip of profiles, on to the next that fit.
   SetHeightCall,         // arg: Settings, Flight: the height call, heightCalls' index (0 none).
+  TapNotice,             // A tap on an advisory's banner or the airspace strip. arg: the action one tap does
+                         // there, done when no second follows within doubleTapMs; a second puts it away.
+  PutAway,               // Two taps there: the advisory shown, or (arg OpenAirspace) the airspace told of, away.
 };
 struct Target {
   int16_t x, y, w, h;

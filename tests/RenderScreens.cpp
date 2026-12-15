@@ -6493,10 +6493,27 @@ void terrainNoticeChecks() {
             "the pilot's test passed: shows %s", alerts.text ? alerts.text : "nothing");
   drawPage();
   save("terrain-test-ok");
+  // Said once and shown for its 20 s (4 s until 15 December 2026): still up after 8.
   flySim(8000);
-  SIM_CHECK(said("TERRAIN TEST OK") == 1 && !alerts.text && !said("TERRAIN FAIL"),
+  SIM_CHECK(said("TERRAIN TEST OK") == 1 && alerts.text && !strcmp(alerts.text, "TERRAIN TEST OK") && !said("TERRAIN FAIL"),
             "the pilot's test passed: TERRAIN TEST OK said %d times, then %s", said("TERRAIN TEST OK"),
             alerts.text ? alerts.text : "nothing");
+  // Proves ALR-197.
+  // One tap on its banner does nothing; two put it away, and it is not said or shown again.
+  act(TapNotice, NoAction);
+  hostMillis += doubleTapMs;
+  serviceControls(millis());
+  flySim(500);
+  SIM_CHECK(alerts.text && !strcmp(alerts.text, "TERRAIN TEST OK"), "one tap on TERRAIN TEST OK: shows %s",
+            alerts.text ? alerts.text : "nothing");
+  act(TapNotice, NoAction);
+  hostMillis += 150;
+  act(TapNotice, NoAction);
+  SIM_CHECK(!alerts.text && !terrainSelfTest.owed, "two taps on TERRAIN TEST OK: shows %s, owed %d",
+            alerts.text ? alerts.text : "nothing", terrainSelfTest.owed);
+  flySim(8000);
+  SIM_CHECK(said("TERRAIN TEST OK") == 1 && !alerts.text, "put away, TERRAIN TEST OK said %d times, then %s",
+            said("TERRAIN TEST OK"), alerts.text ? alerts.text : "nothing");
   // Phrases that fail their checksum: TERRAIN FAIL with what failed, on the ground, and its chip stays.
   speaker.said.clear();
   voiceIntact = false;
@@ -7449,14 +7466,56 @@ void airspaceRuleChecks() {
   // Proves ASP-027.
   // Proves part of ASP-006.
   {
+    // One tap opens the map once no second has followed it (doubleTapMs): until 15 December 2026 it opened at
+    // the touch, and two taps could not have been told from one.
     uint32_t record = airMap->watch.entry.record;
     tap(CX, airFlightY() + airStripH / 2);
+    paint();
+    if (page != Instrument) wrong("one tap on the strip opens the map before a second could follow");
+    hostMillis += doubleTapMs;
+    serviceControls(millis());
     paint();
     if (page != MapPage || !airMap->selected || airMap->selection != record) wrong("a tap on the strip does not open the map on the sheet of the airspace told of");
     act(MapCloseSheet, 0);
     act(CloseMap, 0);
     paint();
     if (page != Instrument || !airspaceOnFlight()) wrong("back from the map the strip is not on the flight display");
+    // Proves ASP-051.
+    // Two taps put it away: the strip goes, the map is not opened, and it is not told of again though the
+    // path still goes into it.
+    // And the log has it (the blackbox's notes, BlackboxFeed.h): what was told in the strip's words, that
+    // the pilot put it away, and for how long it had been told and on screen. Nothing of the strip was in a
+    // log before 15 December 2026.
+    static std::vector<std::string> noted;
+    noted.clear();
+    auto notedWith = [](const char* start) {
+      for (const std::string& n : noted)
+        if (!n.compare(0, strlen(start), start)) return true;
+      return false;
+    };
+    void (*trailWas)(const char*) = blackbox::trail;
+    blackbox::trail = [](const char* line) { noted.push_back(line); };
+    blackbox::noteChanges(millis(), shown, framePod);  // The feed's first look is where it starts from.
+    blackbox::feed.airKey = 0;
+    blackbox::noteChanges(millis(), shown, framePod);
+    if (!notedWith((std::string("Airspace told: ") + airMap->saying).c_str())) wrong("the log does not say what the strip told");
+    airspace::Watch kept = airMap->watch;
+    tap(CX, airFlightY() + airStripH / 2);
+    paint();
+    hostMillis += 150;
+    tap(CX, airFlightY() + airStripH / 2);
+    if (airMap->watch.on) wrong("two taps on the strip do not put the airspace away");
+    runFor(5000);
+    show();
+    if (page != Instrument || airMap->watch.on || airspaceOnFlight()) wrong("the airspace put away is opened or told of again");
+    blackbox::noteChanges(millis(), shown, framePod);
+    if (!notedWith("Airspace put away: ") || !notedWith("Airspace no longer told: told "))
+      wrong("the log does not say the airspace was put away, and for how long it was told");
+    blackbox::trail = trailWas;
+    airMap->watch = kept;  // As it was, for what follows.
+    runFor(600);
+    show();
+    if (!airspaceOnFlight()) wrong("the strip is not back for the checks that follow");
   }
   // Proves ASP-009.
   {

@@ -44,6 +44,13 @@ struct Feed {
   uint8_t escape = 0;
   uint8_t airGround = 0, terrainState = 0;
   bool altimeterAdvised = false;
+  uint8_t altimeterWhy = 0;      // Why the setting was last not judged (GpsAltitudeCheck::Silence).
+  uint8_t driving = 2;           // Driving mode as last noted; 2 before the first note.
+  // The airspace told of: which and how (0 none), since when, whether on screen, and for how long it was.
+  uint32_t airKey = 0, airToldAt = 0, airStepAt = 0, airShownMs = 0;
+  bool airSeen = false;
+  char alertDetail[96] = "";     // The line under the alert shown, as last noted.
+  uint32_t alertDetailAt = 0;
   char legTo[8] = "";
   // The summary's flight detection.
   bool airborne = false;
@@ -342,9 +349,57 @@ inline void noteChanges(uint32_t now, const Shown& s, const PodStatus& pod) {
   }
   if (watchDropout(f.attitudeSource, s.att || s.attAligning, now, "Attitude", "no attitude")) logNote("Attitude up");
   if (watchDropout(f.airspeedSource, s.ias, now, "Airspeed", iasState)) logNote("Airspeed up");
+  // With what it was judged by: the speeds and the height then, and the flying speed. On the road test
+  // the log gave neither the height (AIR's AGL is the laser's alone) nor the speed that counts as flying,
+  // and why a car was airborne 94 s after reaching 50 kt, and not at once, could only be guessed.
   if (uint8_t(airGroundState.state) != f.airGround) {
     f.airGround = uint8_t(airGroundState.state);
-    if (airGroundState.state != AirGround::Unknown) logNote(airGroundState.state == AirGround::Airborne ? "Airborne" : "On the ground");
+    if (airGroundState.state != AirGround::Unknown) {
+      char height[24] = "no height";
+      if (s.heightSource != HeightSource::None && isfinite(s.heightFt)) snprintf(height, sizeof(height), "height %.0f ft", float(s.heightFt));
+      logNote("%s: IAS %.0f kt, GS %.0f kt, %s, flying speed %.0f kt",
+              airGroundState.state == AirGround::Airborne ? "Airborne" : "On the ground", orNan(s.ias, s.iasKt),
+              orNan(s.gs, s.gsKt), height, airGroundState.flyingKt);
+    }
+  }
+  // Driving mode, at the start whichever way it is and at each change: it decides whether the panel can be
+  // airborne and whether the ground ahead is watched. Off, nothing said so, and a drive with it forgotten
+  // read as two flights.
+  if (uint8_t(drivingMode) != f.driving) {
+    f.driving = uint8_t(drivingMode);
+    logNote(drivingMode ? "Driving mode on: never airborne, no terrain alerts" : "Driving mode off");
+  }
+  // The airspace told of (the strip on the flight display, the chip on the map): each telling in its words
+  // as it began, whether it is on the screen or waiting under an alert or another page, and its end, with how
+  // long it was told and how long of that it was on screen. None of it was in a log: what a drive had been
+  // told, and for how long, had to be worked out by replaying it.
+  if (airMap && airMap->store) {
+    const airspace::Watch& w = airMap->watch;
+    bool told = w.on && w.fade > 0, seen = told && airspaceSeen();
+    uint32_t key = told ? (w.entry.record << 2 | uint32_t(w.stage)) + 1 : 0;
+    if (f.airKey && f.airSeen) f.airShownMs += now - f.airStepAt;
+    f.airStepAt = now;
+    bool another = !f.airKey || !key || (key - 1) >> 2 != (f.airKey - 1) >> 2;
+    auto hidden = []() {
+      return alerts.text ? alerts.text : page != Instrument ? "another page is open" : "the director's card, the menu or the glide's word";
+    };
+    if (key != f.airKey) {
+      if (f.airKey && another)
+        logNote("Airspace no longer told: told %.1f s, on screen %.1f s", (now - f.airToldAt) * .001f, f.airShownMs * .001f);
+      if (another) f.airToldAt = now, f.airShownMs = 0;
+      if (key && seen)
+        logNote("Airspace told: %s", airMap->saying);
+      else if (key)
+        logNote("Airspace told, not on screen (%s): %s", hidden(), airMap->saying);
+      f.airKey = key;
+      f.airSeen = seen;
+    } else if (key && seen != f.airSeen) {
+      f.airSeen = seen;
+      if (seen)
+        logNote("Airspace on screen: %s", airMap->saying);
+      else
+        logNote("Airspace off screen: %s", hidden());
+    }
   }
   // Terrain alerting lost or back in the air (TerrainNotice), and why. For the GPS altitude check, by how
   // much: with the GPS and AIR records' two altitudes, what its provisional limit is set from.
@@ -374,8 +429,28 @@ inline void noteChanges(uint32_t now, const Shown& s, const PodStatus& pod) {
     else if (c.settingOff)
       logNote("Check altimeter: GPS altitude %+.0f ft from it for 30 s, limit %.0f ft, ISA %+.0f C; no setting, good to %d.%02d",
               c.steadyFt, c.limitFt, c.deviationC, c.suggestBound / 100, c.suggestBound % 100);
+    else if (c.why != GpsAltitudeCheck::Judging)
+      // Not the same as agreeing: the check has stopped judging, and the setting may be as far off as it was.
+      logNote("Altimeter setting no longer judged: %s", GpsAltitudeCheck::reason(c.why));
+    else if (!isfinite(c.steadyFt))
+      logNote("Altimeter setting judged afresh: a new setting, or GPS altitude lost");
     else
-      logNote("Altimeter agrees with GPS altitude");
+      logNote("Altimeter agrees with GPS altitude: %+.0f ft from it, limit %.0f ft", c.steadyFt, c.limitFt);
+  }
+  // Why the setting is not judged, each change that has held 5 s (few satellites and the geometry flicker):
+  // while it is not, no CHECK ALTIMETER can come, and a log that says nothing reads as an altimeter that agrees.
+  {
+    static uint8_t wanted = 0;
+    static uint32_t wantedAt = 0;
+    uint8_t why = uint8_t(gpsAltitudeCheck.why);
+    if (why != wanted) wanted = why, wantedAt = now;
+    if (wanted != f.altimeterWhy && now - wantedAt >= 5000) {
+      f.altimeterWhy = wanted;
+      if (wanted == GpsAltitudeCheck::Judging)
+        logNote("Altimeter setting judged against GPS altitude");
+      else
+        logNote("Altimeter setting not judged: %s", GpsAltitudeCheck::reason(GpsAltitudeCheck::Silence(wanted)));
+    }
   }
   // The flight director's reversions and what ended them, so a log says why the bars changed.
   bool lateralLost = director.on && director.lateralRevertedAt, verticalLost = director.on && director.verticalRevertedAt;
@@ -439,6 +514,21 @@ inline void noteChanges(uint32_t now, const Shown& s, const PodStatus& pod) {
       logNote("Landing after %lu:%02lu", (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
     }
   }
+}
+
+// The line under the alert shown (alertDetail, FlightScreen.h), as a note: at the alert's start, and again
+// when its words have changed and 5 s have passed, so the figures an alert stood on (the clearance, the feet
+// off the altitude, what GPS suggests) are in the log without a line a frame. The ALRT record has the name alone.
+inline void noteAlertDetail(Feed& f, uint32_t now, bool onset) {
+  if (!alerts.text) {
+    f.alertDetail[0] = 0;
+    return;
+  }
+  const char* d = alertDetail();
+  if (!d || !*d || !strcmp(d, f.alertDetail) || (!onset && now - f.alertDetailAt < 5000)) return;
+  copyText(f.alertDetail, sizeof(f.alertDetail), d);
+  f.alertDetailAt = now;
+  logNote("%s: %s", alerts.text, d);
 }
 
 // Call once a frame, after prepareFrame(): the display's state is settled then.
@@ -537,7 +627,13 @@ inline void recordFrame(uint32_t now) {
   }
   if (gps.kept - f.gpsKept > CabinGps::epochCapacity)  // Fallen behind, or a receiver started again.
     f.gpsKept = gps.kept > CabinGps::epochCapacity ? gps.kept - CabinGps::epochCapacity : 0;
-  while (f.gpsKept != gps.kept) write<GpsType>(gpsRecord(gps.epochs[f.gpsKept++ % CabinGps::epochCapacity]));
+  while (f.gpsKept != gps.kept) {
+    const GpsEpoch& e = gps.epochs[f.gpsKept++ % CabinGps::epochCapacity];
+    write<GpsType>(gpsRecord(e));
+    // What else the receiver said of the epoch, which the altimeter setting check and the heading go by: a
+    // replay had to make them up, and its PDOP of none kept CHECK ALTIMETER from ever coming.
+    write<GpaType>(Gpa{e.receivedUs, e.pdop, e.speedAccuracyMs, e.courseAccuracy, e.climbMs});
+  }
   if (gps.skyAt != f.skyAt) {
     f.skyAt = gps.skyAt;
     if (gps.skyAt) write<SkyType>(skyRecord(gps, us));
@@ -615,7 +711,10 @@ inline void recordFrame(uint32_t now) {
       if (alerts.level == PanelAlerts::Warning) current.warnings++;
       if (alerts.level == PanelAlerts::Caution) current.cautions++;
     }
-  }
+    if (onset) f.alertDetail[0] = 0;
+    noteAlertDetail(f, now, onset);
+  } else
+    noteAlertDetail(f, now, false);
   Panl p{us, uint8_t(live), uint8_t(page), uint8_t(tab), uint8_t(paused), uint8_t(brightness), uint8_t(soundLevel)};
   if (memcmp(&p.live, &f.panel.live, sizeof(Panl) - sizeof(p.us))) {
     f.panel = p;

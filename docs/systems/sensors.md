@@ -94,7 +94,7 @@ An altimeter set wrongly reads wrong everywhere, and nothing on the altimeter sh
 
 <!-- not numbered: the table is SNS-150 -->
 
-**The advisory.** **CHECK ALTIMETER** when the corrected difference's mean over 30 s is more than the budget. <sup>SNS-151</sup> It is said once each time it begins, and shown until it has been on screen for 4 s. It clears below 70 % of the budget or with a new setting; once the altimeter card has been opened while it stood, it is not raised again until the difference moves by the budget. <sup>SNS-152</sup>
+**The advisory.** **CHECK ALTIMETER** when the corrected difference's mean over 30 s is more than the budget. <sup>SNS-151</sup> It is said once each time it begins, and shown until it has been on screen for 20 s (4 s until 15 December 2026, when on the road test it was gone before it was read) or the pilot has put it away with two taps on its banner ([Alerting](alerting.md)); put away, the setting is still offered on the altimeter. It clears below 70 % of the budget or with a new setting; once the altimeter card has been opened while it stood, it is not raised again until the difference moves by the budget. <sup>SNS-152</sup>
 
 **What it promises.** With the setting right, the difference is within the budget whenever the budget's parts hold, so a right setting is not told. A setting that puts the altimeter out by more than twice the budget is told whatever the errors within it; between once and twice the budget it may or may not be. <!-- not numbered: what SNS-150 and SNS-151 give; proven together by SNS-151's tests --> With the receiver's accuracy at 10 ft, a setting this far off is always told: <!-- not numbered: a worked table of SNS-150 -->
 

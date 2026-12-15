@@ -67,6 +67,7 @@ enum Type : uint8_t {
   PanlType,     // The panel's mode and page, on each change.
   MagType,      // The compass: the sensor's own error estimate and the field against the world's model, 5 Hz.
   HdgType,      // The heading from the gyro, the compass and the GPS track (HeadingFusion.h), 5 Hz.
+  GpaType,      // With each GPS record: the receiver's PDOP, speed and track accuracy, and vertical speed.
   SkyType,      // The satellites in view and used, by constellation, and the strongest signals, about 1 Hz.
   FmtType = 128,  // Fixed by the format.
   UnitType,
@@ -110,6 +111,7 @@ constexpr Format formats[] = {
      "sd%%--dd-%%TTT", "F-------------"},
     {HdgType, "HDG", "QffBBffffffffff", "TimeUS,Hdg,Sig,Src,Ver,Cmp,CCor,GHdg,Apt,CNis,GNis,Dev,WN,WE,Air",
      "shd--hhhd--dKKK", "F--------------"},
+    {GpaType, "GPA", "Qffff", "TimeUS,PDop,SAcc,CAcc,VSpd", "s-ndn", "F----"},
 };
 struct Unit {
   char id;
@@ -215,6 +217,15 @@ struct Gps {
   int32_t lat, lng;  // Degrees * 1e7.
   float alt, speed, course, vAcc;  // m above mean sea level, m/s, deg true, m.
   uint16_t fix;  // The receiver's own: its fixType, plus 256 times its flags (1 gnssFixOK, 2 diffSoln).
+};
+// With every GPS record, the rest of what the receiver said of that epoch and the panel judges by. GPS's
+// labels are at DataFlash's 64 characters, so these have a record of their own, as ArduPilot's GPA.
+struct Gpa {
+  uint64_t us;     // The GPS record's.
+  float pdop;      // Position dilution of precision: the altimeter setting check does not judge over 3. 0 before any.
+  float speedAcc;  // The speed's stated accuracy, m/s.
+  float courseAcc; // The track's stated accuracy, degrees.
+  float climb;     // The receiver's own vertical speed, m/s up.
 };
 // About once a second, from UBX-NAV-SAT: satellites in view (a signal heard) and used, for GPS, Galileo,
 // BeiDou, SBAS and the others (QZSS, GLONASS, NavIC); the four strongest signals in view, dBHz; and

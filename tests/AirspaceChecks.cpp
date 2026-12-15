@@ -488,10 +488,41 @@ int main(int argc, char** argv) {
     h.step(s, 3000, .1f, none, 0, &nowhere, false);
     h.step(s, 5500, .1f, none, 0, &nowhere, false);
     check(h.on, "gone for two seconds, it is still said");
+    // Gone for three it was taken back, until 15 December 2026. Now it stays until it has been on screen
+    // for 20 s: one told for a few seconds was read by no one (the road test).
     h.step(s, 6200, .1f, none, 0, &nowhere, false);
-    check(!h.on, "gone for three, it is taken back");
-    for (int i = 0; i < 10; i++) h.step(s, 6300 + 100 * i, .1f, none, 0, &nowhere, false);
+    check(h.on, "gone for three, it is still told: not yet on screen 20 s");
+    // The steps to here were sparse, and time on screen is counted by the step: 15 s of it by 21 s.
+    for (uint32_t t = 6300; t <= 21000; t += 100) h.step(s, t, .1f, none, 0, &nowhere, false);
+    check(h.on && h.shownMs < 16000, "and with 15 s on screen");
+    for (uint32_t t = 21100; t <= 27000; t += 100) h.step(s, t, .1f, none, 0, &nowhere, false);
+    check(!h.on, "on screen for 20 s, and gone from the path: taken back");
+    for (int i = 0; i < 10; i++) h.step(s, 27100 + 100 * i, .1f, none, 0, &nowhere, false);
     check(h.fade == 0, "and has faded out");
+    // Proves ASP-050.
+    // Under an alert, or on a page that does not show it, it waits for its time on screen, but not past a
+    // minute from when it was told.
+    Watch hidden;
+    hidden.step(s, 0, .1f, found, 300, &nowhere, true);
+    for (uint32_t t = 100; t <= 40000; t += 100) hidden.step(s, t, .1f, none, 0, &nowhere, false, 1500, false);
+    check(hidden.on && hidden.shownMs < 200, "not on screen, it waits past 20 s");
+    for (uint32_t t = 40100; t <= 50000; t += 100) hidden.step(s, t, .1f, none, 0, &nowhere, false, 1500, true);
+    check(hidden.on, "shown for 10 s of its 20, it is still told");
+    for (uint32_t t = 50100; t <= 60200; t += 100) hidden.step(s, t, .1f, none, 0, &nowhere, false, 1500, false);
+    check(!hidden.on, "a minute after it was told it is taken back, read or not");
+    // Proves ASP-051.
+    // Put away by the pilot: gone at once, and not told of ahead again, even within the minute; another is.
+    Watch away;
+    away.step(s, 0, .1f, found, 300, &nowhere, true);
+    away.dismiss(s, 2000);
+    check(!away.on, "put away, it is not told");
+    for (uint32_t t = 2100; t <= 30000; t += 100) away.step(s, t, .1f, found, t < 15000 ? 300 : 40, &nowhere, false);
+    check(!away.on, "nor told again while the path still goes into it, close or not");
+    Watch awayOther = away;
+    for (uint32_t t = 30100; t <= 32000; t += 100) awayOther.step(s, t, .1f, entryOf(other), 300, &nowhere, false);
+    check(awayOther.on && awayOther.entry.record == other, "another airspace is told as ever");
+    for (uint32_t t = 30100; t <= 183000; t += 100) away.step(s, t, .1f, found, 300, &nowhere, false);
+    check(away.on && away.entry.record == zone, "three minutes after it was put away it is told again");
     // One that flickers never gets said.
     Watch flicker;
     for (uint32_t t = 0; t < 10000; t += 500) flicker.step(s, t, .5f, (t / 500) % 3 == 2 ? none : found, 300, &nowhere, false);
@@ -532,11 +563,14 @@ int main(int argc, char** argv) {
     // told again: that is the repeating. After a minute it is.
     Entry found = entryOf(zone);
     Watch w;
+    // Taken back once it has been on screen 20 s (after 3 s off the path, until 15 December 2026): at 13 s it
+    // went, and the times below are as they were.
     w.step(s, 0, .1f, found, 300, &nowhere, true);
-    for (uint32_t t = 100; t <= 3200; t += 100) w.step(s, t, .1f, none, 0, &nowhere, false);
+    w.shownMs = 10000;  // As if told 10 s before this began.
+    for (uint32_t t = 100; t <= 12900; t += 100) w.step(s, t, .1f, none, 0, &nowhere, false);
     check(!w.on, "told, and taken back");
     for (uint32_t t = 13000; t <= 30000; t += 100) w.step(s, t, .1f, found, 300, &nowhere, false);
-    check(!w.on, "ahead again ten seconds later, and for seventeen more: not told again");
+    check(!w.on, "ahead again a moment later, and for seventeen seconds more: not told again");
     Watch sectorAgain = w;
     for (uint32_t t = 30100; t <= 40000; t += 100) sectorAgain.step(s, t, .1f, entryOf(shelf), 300, &nowhere, false);
     check(!sectorAgain.on, "nor is another sector of it");
@@ -549,7 +583,7 @@ int main(int argc, char** argv) {
     Watch chosen = w;
     chosen.step(s, 30100, .1f, found, 300, &nowhere, true);
     check(chosen.on, "and when the pilot has just asked the director for something else");
-    for (uint32_t t = 30100; t <= 65000; t += 100) w.step(s, t, .1f, found, 300, &nowhere, false);
+    for (uint32_t t = 30100; t <= 75000; t += 100) w.step(s, t, .1f, found, 300, &nowhere, false);
     check(w.on, "a minute after it was taken back it is told again");
   }
   // Proves ASP-017.
@@ -575,30 +609,60 @@ int main(int argc, char** argv) {
     inRestricted.record[0] = restricted;
     inA.record[0] = partA;
     inB.record[0] = partB;
-    // Told of ahead, then gone into: said as being in it, for six seconds.
+    // Told of ahead, then gone into: said as being in it until that has been on screen for 20 s (six
+    // seconds, until 15 December 2026: gone before it was read on the road).
     Watch w;
     w.step(s, 0, .1f, entryOf(zone, 1), 30, &nowhere, true);
     check(w.on && w.stage == Close, "the zone is close ahead");
     w.step(s, 1000, .1f, none, 0, &inZone, false);
     check(w.on && w.stage == In && w.entry.record == zone, "gone into: told as being in it");
-    w.step(s, 6500, .1f, none, 0, &inZone, false);
-    check(w.on && w.stage == In, "for five seconds and a half, still");
-    w.step(s, 7100, .1f, none, 0, &inZone, false);
-    check(!w.on, "after six it is taken back, though the aircraft is still in it");
-    for (uint32_t t = 7200; t <= 20000; t += 100) w.step(s, t, .1f, none, 0, &inZone, false);
+    for (uint32_t t = 1100; t <= 20500; t += 100) w.step(s, t, .1f, none, 0, &inZone, false);
+    check(w.on && w.stage == In, "for nineteen seconds and a half, still");
+    for (uint32_t t = 20600; t <= 21200; t += 100) w.step(s, t, .1f, none, 0, &inZone, false);
+    check(!w.on, "after twenty it is taken back, though the aircraft is still in it");
+    for (uint32_t t = 21300; t <= 34000; t += 100) w.step(s, t, .1f, none, 0, &inZone, false);
     check(!w.on, "and is not told again while it stays in");
     // Left, and met again two minutes on from another side: not news. After three minutes it is.
-    for (uint32_t t = 20100; t <= 127000; t += 100) w.step(s, t, .1f, t > 100000 ? entryOf(shelf) : none, 300, &nowhere, false);
+    for (uint32_t t = 34100; t <= 141000; t += 100) w.step(s, t, .1f, t > 114000 ? entryOf(shelf) : none, 300, &nowhere, false);
     check(!w.on, "another sector of it, ahead two minutes after it was gone into, is not told of");
-    for (uint32_t t = 127100; t <= 190000; t += 100) w.step(s, t, .1f, entryOf(shelf), 300, &nowhere, false);
+    for (uint32_t t = 141100; t <= 204000; t += 100) w.step(s, t, .1f, entryOf(shelf), 300, &nowhere, false);
     check(w.on && w.entry.record == shelf, "three minutes after, it is");
+    // Proves ASP-051.
+    // Put away ahead, it is not said as it is gone into either. An area to keep out of, put away while in
+    // it, stays away until it is left, however long; gone into again, it is told at once.
+    Watch put;
+    put.step(s, 0, .1f, entryOf(zone, 1), 300, &nowhere, true);
+    put.dismiss(s, 1000);
+    put.step(s, 1100, .1f, none, 0, &nowhere, false);
+    for (uint32_t t = 2000; t <= 8000; t += 500) put.step(s, t, .5f, none, 0, &inZone, false);
+    check(!put.on, "put away ahead, it is not said when gone into");
+    Watch hush;
+    hush.step(s, 0, .1f, none, 0, &inRestricted, false);
+    check(hush.on && hush.stage == In, "in a restricted area: told");
+    hush.dismiss(s, 1000);
+    bool stayed = true;
+    for (uint32_t t = 1500; t <= 240000; t += 500) hush.step(s, t, .5f, none, 0, &inRestricted, false), stayed &= !hush.on;
+    check(stayed, "put away while in it, it stays away for as long as the aircraft is in it");
+    hush.step(s, 240500, .5f, none, 0, &nowhere, false);
+    hush.step(s, 241000, .5f, none, 0, &inRestricted, false);
+    check(hush.on && hush.stage == In && hush.entry.record == restricted, "left and gone into again, it is told at once");
+    // Left before its 20 s: taken back as it is left.
+    Watch left;
+    left.step(s, 0, .1f, none, 0, &nowhere, false);
+    left.step(s, 1000, .1f, none, 0, &inZone, false);
+    check(left.on && left.stage == In, "gone into");
+    left.step(s, 3000, .1f, none, 0, &nowhere, false);
+    check(!left.on, "left after two seconds: no longer told as being in it");
     // What is ahead waits for the few seconds of what was just gone into, unless it is almost here.
     Watch next;
     next.step(s, 0, .1f, none, 0, &nowhere, false);
     next.step(s, 1000, .1f, entryOf(other), 60, &inZone, false);
     next.step(s, 4000, .1f, entryOf(other), 57, &inZone, false);
     check(next.on && next.stage == In && next.entry.record == zone, "another airspace a minute ahead waits while the one gone into is told");
-    next.step(s, 7100, .1f, entryOf(other), 54, &inZone, false);
+    // Until it has been on screen 20 s, or what is ahead is within 20 s (six seconds, until 15 December 2026).
+    for (uint32_t t = 4100; t <= 19000; t += 100) next.step(s, t, .1f, entryOf(other), 57 - (t - 4000) * .001f, &inZone, false);
+    check(next.on && next.stage == In && next.entry.record == zone, "for fifteen seconds on screen");
+    for (uint32_t t = 19100; t <= 24500; t += 100) next.step(s, t, .1f, entryOf(other), 57 - (t - 4000) * .001f, &inZone, false);
     check(next.on && next.stage == Close && next.entry.record == other, "and follows it at once, with no gap");
     Watch soon;
     soon.step(s, 0, .1f, none, 0, &nowhere, false);
