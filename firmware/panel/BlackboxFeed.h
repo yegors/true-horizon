@@ -735,5 +735,12 @@ inline void recordPerf(float fps, float drawMs, float worstMs, float stepMs, uin
          uint16_t(worst > 65535 ? 65535 : worst)};
   write<PerfType>(p);
 }
+// With it: how the links are, and the chip. A drive's log could not say whether the attitude sensor's lost reports
+// were noise, overruns or the sensor's own restarts, nor which of jamming and spoofing the receiver reported.
+inline void recordHealth(uint32_t frames, uint32_t rejected, uint32_t overflows, uint32_t ringFull, uint32_t lineErrors,
+                         uint32_t ownResets, uint8_t phones, float chipC) {
+  write<HlthType>(Hlth{micros64(), frames, rejected, overflows, ringFull, lineErrors, ownResets,
+                       uint8_t(gps.securityKnown() ? gps.jamming : 0), uint8_t(gps.securityKnown() ? gps.spoofing : 0), phones, chipC});
+}
 
 }  // namespace blackbox

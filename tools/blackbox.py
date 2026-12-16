@@ -361,7 +361,7 @@ BANDS = (("stopped", 0, 2), ("10 to 25 kt", 10, 25), ("25 to 40 kt", 25, 40), ("
 VERDICTS = {0: "agree", 1: "disagree", 2: "compass left out", 3: "GPS left out"}
 # What a drive must show (docs/certification/drives.md says why each).
 LIMITS = {"fix_s": 60, "heading_median": 3, "heading_p95": 8, "turn_rate": 1, "roll_p95": 5, "attitude_out": 0.1,
-          "static_ft": 30, "pod_linked": 99, "pod_gap_s": 2, "ias_floor_kt": 15}
+          "static_ft": 30, "pod_linked": 99, "pod_gap_s": 2, "ias_floor_kt": 15, "fps_p5": 14}
 # The airspeed as the panel's tape reads it: the pod's, eased over this long (ShownSpeed, FlightScreen.h).
 SHOWN_SPEED_S = 0.5
 
@@ -509,6 +509,7 @@ def drive_report(path, trim, banners, span=None):
     signal, restarts = [], 0
     air_rows = []  # (time, airspeed as the pod sent it, groundspeed) in the part measured.
     fps, worst, step, write_worst = [], [], [], []
+    health, levels, chip_c = None, set(), []  # The last HLTH record, the interference levels seen, the chip's temperatures.
     alerts, other_alerts, chips, messages = {}, 0, {}, []
     prev_track = None
     for name, r in records:
@@ -565,6 +566,8 @@ def drive_report(path, trim, banners, span=None):
                 chips[chip.group(1)] = chips.get(chip.group(1), 0) + 1
             if "the loop was at" in m or re.search(r"BBOX (crash|older crash dump) in task", m):
                 messages.append(re.sub(r"^.*BBOX ", "", m).strip())
+            if re.search(r"TICK stopped|TICK counters|IMU port changed|IMU the sensor started again", m):
+                messages.append(m.strip())
             if "Pod restarted" in m:
                 restarts += 1
                 messages.append(re.sub(r"^.*(Pod restarted)", r"\1", m).strip())
@@ -572,6 +575,10 @@ def drive_report(path, trim, banners, span=None):
                 messages.append(re.sub(r"^.*(Pod: )", r"\1", m).strip())
             if re.search(r"Pod link lost \(.*signal", m):
                 messages.append(re.sub(r"^.*(Pod link lost)", r"\1", m).strip())
+        elif name == "HLTH":
+            health = r
+            chip_c.append(r["ChpT"])
+            levels.add((r["Jam"], r["Spf"]))
         elif name == "SKY":
             if heard_at is None and r["GV"] + r["EV"] + r["BV"] + r["SV"] + r["OV"] > 0:
                 heard_at = t
@@ -738,8 +745,17 @@ def drive_report(path, trim, banners, span=None):
         f"previous session ended in a {ENDS[b['PrevEnd']]}" for b in bad),
         "none", not bad)
     if fps:
+        slow = _pct(fps, 5)
+        row("Frame rate, all but the slowest 5 %", f"{slow:.1f} a second", f"over {L['fps_p5']}", slow > L["fps_p5"])
         row("Display", f"median {_median(fps):.0f} frames a second, slowest tenth {_pct(fps, 10):.0f}; "
             f"worst frame {max(worst):.0f} ms, worst loop step {max(step):.0f} ms, worst card write {max(write_worst):.0f} ms")
+
+    if health:
+        jam, spoof = max(j for j, _ in levels), max(s for _, s in levels)
+        row("Attitude sensor's link", f"{health['Rej']} of {health['Frm'] + health['Rej']} frames rejected, "
+            f"{health['Ovf']} port overflows, {health['Full']} buffer overflows, {health['Own']} restarts of its own")
+        row("Receiver's interference", f"highest jamming level {jam}, spoofing {spoof} (2 is indicated)")
+        row("Chip's temperature", f"{min(chip_c):.0f} to {max(chip_c):.0f} °C")
 
     out += ["| Figure | Measured | Must be | |", "| --- | --- | --- | --- |"]
     out += [f"| {a} | {b} | {c} | {d} |" for a, b, c, d in rows]

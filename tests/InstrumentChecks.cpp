@@ -6,6 +6,7 @@
 #include "../firmware/panel/AirInstruments.h"
 #include "../firmware/panel/LaserAgl.h"
 #include "../firmware/panel/BoardPower.h"
+#include "../firmware/panel/TickWatch.h"
 #include "../firmware/libraries/PodLink/src/PodLink.h"
 #include "../firmware/libraries/PodLink/src/SensorFilters.h"
 #include <array>
@@ -105,8 +106,24 @@ void staticPairChecks() {
   assert(stuck.compared() && !stuck.apart);
 }
 
+// The watch on the operating system's tick (TickWatch.h): when it counts as stopped, and what it finds changed.
+void tickWatchChecks() {
+  using namespace tickwatch;
+  assert(!still(1000, 0));  // Not ticked yet: nothing to judge.
+  assert(!still(1000, 1000) && !still(1000, 1001) && !still(1014, 1000) && still(1015, 1000));
+  assert(still(5, 0xfffffff0u) && !still(5, 0xfffffffau));  // Across the clock's wrap.
+  assert(lookUs / 1000 + stillMs + lookUs / 1000 < 100);     // Found long before the watchdog's 300 ms.
+  assert(!ticked(1001, 1001, 1000) && !ticked(1002, 1001, 1000) && ticked(1002, 1002, 1000));
+  Registers good{}, now{};
+  for (int i = 0; i < PartCount; i++) good.part[i] = now.part[i] = 0x100u + i;
+  assert(!changed(good, now));
+  now.part[Config] ^= 1u << 29, now.part[Line1] = 0;
+  assert(changed(good, now) == (1u << Config | 1u << Line1));
+  for (int i = 0; i <= Failed; i++) assert(cureName(i)[0]);
+}
 int main() {
   staticPairChecks();
+  tickWatchChecks();
   PitotIndication pitot;
   uint32_t sample = 0xfffffe00u;
   auto feed = [&](float pa) {

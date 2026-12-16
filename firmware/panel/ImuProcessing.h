@@ -27,15 +27,28 @@ struct ImuLock {
 };
 #endif
 
-// The sensor's stream lost: none of its own gyro or accelerometer reports for 2.2 s, once the session has run
-// 3 s. Not the published pose: a new mount (Settings, Calibrate: Set wings level, Identify nose, Reset)
+// The sensor's stream lost: none of its own gyro or accelerometer reports for 1.2 s, once the session has run
+// 3 s. The reports come every 10 ms, and are asked for again after 0.7 s without an attitude, so 1.2 s leaves
+// that a chance first. It was 2.2 s, and the attitude then took 7 s to come back in a drive (imuWakeNext). Not the published pose: a new mount (Settings, Calibrate: Set wings level, Identify nose, Reset)
 // clears that until the next sample, and the BNO085 task read the gap as the stream gone. In the road
 // test each tap restarted the sensor and its filter, 16 s without an attitude in all, and each
 // restart was reported as the feed lost, so the key was tapped again.
+constexpr uint32_t imuLostMs = 1200, imuAnswerMs = 500;
 inline bool imuStreamLost(const CabinImu& s, uint32_t now, uint32_t started) {
-  auto fresh = [now](uint32_t at) { return at && now - at < 2200; };
+  auto fresh = [now](uint32_t at) { return at && now - at < imuLostMs; };
   return now - started >= 3000 && !fresh(s.gyroAt) && !fresh(s.accelAt);
 }
+
+// After a session with the sensor has ended: whether it is to be woken through its receive line (wakeSensor) before
+// the next. One that said nothing at all is, and so is one that did not answer its reset, whatever else was
+// heard: stray bytes of a stream that has stopped once had it sent a second reset it did not answer either.
+inline bool imuWakeNext(bool heardFrames, bool answeredReset) {
+  return !heardFrames || !answeredReset;
+}
+// How long that leaves the panel with no attitude from the sensor: the stream missed, the moment given to a sensor
+// that spoke, the reset it does not answer, the wake, and its start (measured at 250 ms from a reset to an attitude).
+constexpr uint32_t imuPauseMs = 150, imuWakeMs = 220, imuStartMs = 350;
+constexpr uint32_t imuRecoveryMs = imuLostMs + imuPauseMs + imuAnswerMs + imuWakeMs + imuStartMs;
 
 struct ImuProcessor {
   // When the first of each arrived since start-up (the USB 'b' report), cabin milliseconds.

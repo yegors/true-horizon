@@ -15,7 +15,8 @@ bool configured, moved, stayPut;
 // What the receiver was last told, valid once configured; and whether its first epoch since has been
 // looked at for a position to aid it with.
 bool integritySent, aidDecided;
-uint32_t modelSent, packetsConfigured;
+uint32_t modelSent, packetsConfigured, monitorAskedAt;
+bool monitorDone;
 ReceiverPlan plan;
 
 void listenAt(uint8_t index, CabinGps& gps) {
@@ -98,8 +99,10 @@ void pollCabinGps(CabinGps& gps) {
     // verdict once a second, for the GPS page and the interference caution; and AssistNow
     // Autonomous, so a start after hours or days off has orbits without waiting for them to be
     // broadcast. SBAS (WAAS) is on by default with ranging and corrections, and stays that way.
+    // The monitor's settings are asked for first, and sent below only if they differ (ReceiverPlan).
     const UbxSetting model[] = {{ubxKey::dynamicModel, ubxKey::airborne2g}};
-    const UbxSetting monitor[] = {{ubxKey::interferenceMonitor, 1}, {ubxKey::antenna, ubxKey::activeAntenna}};
+    const UbxSetting modelNow[] = {{ubxKey::dynamicModel, ReceiverPlan::model(gps)}};
+    const uint32_t monitorKeys[] = {ubxKey::interferenceMonitor, ubxKey::antenna};
     const UbxSetting sky[] = {{ubxKey::satOnUart1, 5}};
     const UbxSetting signals[] = {{ubxKey::sigOnUart1, 5}};
     // SEC-SIG is made about once a second, not every epoch: a rate of 1 sends each one (5 sent
@@ -110,8 +113,13 @@ void pollCabinGps(CabinGps& gps) {
     // there, so a power-up started with it before the panel said anything. It goes on in RAM only,
     // in the air (below).
     const UbxSetting integrity[] = {{ubxKey::sbasIntegrity, 0}};
-    send(model, 1);
-    send(monitor, 2);
+    send(model, 1, ubxKey::batteryBacked);
+    send(modelNow, 1, ubxKey::ram);
+    uint8_t ask[24];
+    gps.monitorSet = 0;
+    if (size_t n = ubxValget(ask, sizeof(ask), monitorKeys, 2)) Serial2.write(ask, n);
+    monitorAskedAt = now;
+    monitorDone = false;
     send(sky, 1);
     send(signals, 1);
     send(security, 1);
@@ -119,8 +127,14 @@ void pollCabinGps(CabinGps& gps) {
     send(integrity, 1);
     configured = true;
     integritySent = aidDecided = false;
-    modelSent = ubxKey::airborne2g;
+    modelSent = modelNow[0].value;
     packetsConfigured = gps.packets;
+  }
+  if (configured && !monitorDone && (gps.monitorSet > 0 || ReceiverPlan::sendMonitor(gps.monitorSet, now - monitorAskedAt))) {
+    const UbxSetting monitor[] = {{ubxKey::interferenceMonitor, 1}, {ubxKey::antenna, ubxKey::activeAntenna}};
+    if (gps.monitorSet <= 0) send(monitor, 2);
+    gps.monitorSent = gps.monitorSet <= 0;
+    monitorDone = true;
   }
   if (configured) {
     // WAAS integrity, the pilot's setting, in the air only (ReceiverPlan).

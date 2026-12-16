@@ -65,6 +65,8 @@ struct CabinGps {
   // Signal security, from UBX-SEC-SIG: 0 unknown, 1 clear, 2 indicated, 3 critical (jamming,
   // no fix) or affirmed (spoofing).
   uint8_t jamming = 0, spoofing = 0;
+  int8_t monitorSet = 0;  // The monitor's settings as asked for: 1 they are, -1 they are not, 0 not said.
+  bool monitorSent = false;  // They were sent in this session.
   uint32_t securityAt = 0;
 
   // The last epochs, oldest first from epochs[kept % epochCapacity]: the newest is

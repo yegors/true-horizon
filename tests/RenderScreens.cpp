@@ -1098,6 +1098,32 @@ void startupScenes() {
   }
   assert(!booting && shown.position);
   save("startup-5-running");
+  // After a restart nobody asked for the same strip says so, with how it ended and how many there have been, until
+  // the checks have settled and 8 s more; one asked for, or a power-on, says nothing of it.
+  {
+    blackbox::BootInfo was = blackbox::boot;
+    blackbox::boot.previousEnd = blackbox::Watchdog, blackbox::boot.restarts = 2;
+    start += 10000;
+    at(0);
+    startBoot(start);
+    uint32_t t = 0, readyAt = 0;
+    for (; t < 30000 && (booting || !t); t += 40) {
+      at(t);
+      paint();
+      if (bootReadyAt && !readyAt) readyAt = t;
+      if (t == 2000) {
+        assert(shown.att && !strcmp(bootHeadline, "PANEL RESTARTED") && !strcmp(bootHint, "Watchdog " DOT " 2 since power-on"));
+        assert(bootColour == tint::Amber);  // The horizon is there meanwhile.
+        save("startup-6-restarted");
+      }
+    }
+    assert(readyAt && t - readyAt >= restartToldMs && t - readyAt < restartToldMs + 200);
+    blackbox::boot.previousEnd = blackbox::Restart;
+    assert(!startedByFault());
+    blackbox::boot.previousEnd = blackbox::PowerOff, blackbox::boot.restarts = 0;
+    assert(!startedByFault());
+    blackbox::boot = was;
+  }
   // The nine checks never held an instrument back: attitude was up within a frame of its sensor.
   hostMillis = start + 20000;
   liveBench();
@@ -5064,6 +5090,44 @@ void attitudeSweep() {
 }
 
 // ---- Blackbox ---------------------------------------------------------------------------------------
+// The log's last bytes across a restart (Held, Blackbox.h): as they were after the chip's start-up has tested the
+// memory, which writes one word in eight of it, and not taken at all when anything about them has changed.
+void heldLogChecks() {
+  using namespace blackbox;
+  alignas(64) static uint8_t memory[heldBytes];
+  static uint8_t log[heldCapacity], out[heldCapacity];
+  for (uint32_t i = 0; i < heldCapacity; i++) log[i] = uint8_t(i * 7 + i / 251);
+  assert(heldPlace(heldCapacity - 1) == heldBytes - 1);
+  Held h{};
+  h.magic = heldMagic, h.session = 12, h.memory = memory, h.fileBytes = 5000;
+  strcpy(h.file, "00000012.BIN");
+  for (uint32_t count : {1u, 27u, 28u, 29u, 5073u, heldCapacity}) {
+    memset(memory, 0, sizeof(memory));
+    for (uint32_t i = 0, n; i < count; i += n) {  // As it comes, in pieces of every length.
+      n = i % 97 + 1 < count - i ? i % 97 + 1 : count - i;
+      heldPut(memory, i, log + i, n);
+    }
+    h.count = count, h.dataCrc = crc32(log, count), h.crc = heldCrc(h);
+    for (uint32_t w = 0; w < heldBytes / 4; w += 8) reinterpret_cast<uint32_t*>(memory)[w] = w ^ 0xaaaaaaaa;  // The test.
+    assert(heldSound(h, memory));
+    heldGet(memory, 0, out, count);
+    assert(!memcmp(out, log, count));
+  }
+  assert(!heldSound(h, memory + 64));  // The buffer elsewhere.
+  h.fileBytes++;
+  assert(!heldSound(h, memory));  // A word of the account changed.
+  h.crc = heldCrc(h);
+  assert(heldSound(h, memory));
+  memory[heldPlace(1000)] ^= 1;
+  assert(!heldSound(h, memory));  // A byte of the log did.
+  memory[heldPlace(1000)] ^= 1;
+  h.count = 0, h.crc = heldCrc(h);
+  assert(!heldSound(h, memory));
+  h.count = heldCapacity + 1, h.crc = heldCrc(h);
+  assert(!heldSound(h, memory));
+  assert(abnormal(Watchdog) && abnormal(Crash) && abnormal(Brownout) && !abnormal(PowerOff) && !abnormal(Restart) && !abnormal(Reset));
+}
+
 blackbox::Summary sampleSession(uint32_t n, uint8_t day, uint8_t hour, uint32_t seconds, uint8_t end) {
   blackbox::Summary s = blackbox::freshSummary();
   s.session = n;
@@ -5323,6 +5387,7 @@ void blackboxRecording(const std::string& path) {
       if (now - lastPerf >= 3000) {
         lastPerf = now;
         recordPerf(42, 21, 30, .3f, 150000, 90000, 20000000);
+        recordHealth(now / 10, 3, 1, 0, 0, 0, 1, 48.5f);
       }
       while (uint32_t n = cardPeek(piece, sizeof(piece))) {
         fwrite(piece, 1, n, f);
@@ -8044,6 +8109,7 @@ int main(int argc, char** argv) {
   frameRate = 42;
   flightScenes();
   startupScenes();
+  heldLogChecks();
   settingsScenes();
   blackboxScenes();
   directScenes();

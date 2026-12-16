@@ -532,6 +532,7 @@ struct Recorder {
     if (now - lastPerf >= 3000) {
       lastPerf = now;
       recordPerf(42, 21, 30, .3f, 150000, 90000, 20000000);
+      recordHealth(now / 10, 0, 0, 0, 0, 0, 0, 48);
     }
     static uint8_t piece[4096];
     while (uint32_t n = cardPeek(piece, sizeof(piece))) {

@@ -118,7 +118,7 @@ What it needs, in order:
 
 **3. Dark before frozen.** When the monitor acts it does three things, in this order: it has the voice say that the display has failed, since the voice does not need the screen; it turns the backlight down, so a stale picture cannot be read as a live one; and it restarts the panel. After a restart the attitude is back in about a second in level flight and a few seconds in a turn ([the failure table](failures.md#processors-and-tasks)), with the cause recorded.
 
-**4. A restart that is told.** Today a restart in flight leaves only an amber dot on the MENU key. It should be an alert, said once, that names what was lost with it: the leg, the approach and the flight director's targets. Better, those are saved as they change and restored.
+**4. A restart that is told.** Today a restart in flight is told in the bar at the foot of the flight display, with its count, and leaves an amber dot on the MENU key. It should be an alert, said once, that names what was lost with it: the leg, the approach and the flight director's targets. Better, those are saved as they change and restored.
 
 **5. Something the pilot can see.** A mark on the flight display that moves only when a frame is drawn from new sensor data: the seconds of GPS time in the bar would do. It must be quiet, since the panel changes only for what needs the pilot's attention, and it is a last resort: a pilot notices a stopped clock only by looking at it. Steps 2 and 3 do not depend on the pilot noticing.
 

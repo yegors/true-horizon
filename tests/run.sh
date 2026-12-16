@@ -120,7 +120,7 @@ echo "Flown alone, $(ls "$out"/ci-timeline-alone/*.tsv | wc -l) flights went as 
 # The simulated panel on UDP, for the app without a panel (tools/phone/README.md). Built, not run.
 "${cxx[@]}" "${flags[@]}" -o "$out/replay" tools/phone/replay.cpp
 # RenderScreens recorded a simulated flight beside itself; the decoder must read every record.
-python3 tools/blackbox.py check "$out/blackbox-sim.BIN" --expect ATT,AIR,GPS,IMU,MAG,ENV,POD,NAV,ALRT,MSG,EV,PERF,PANL,BOOT
+python3 tools/blackbox.py check "$out/blackbox-sim.BIN" --expect ATT,AIR,GPS,IMU,MAG,ENV,POD,NAV,ALRT,MSG,EV,PERF,HLTH,PANL,BOOT
 # And that recording names its firmware: the version in FirmwareVersion.h, in the BOOT record and the start-up report.
 python3 tools/version.py --check "$out/blackbox-sim.BIN"
 # And flown again through the panel from its records (tools/replay.sh, tests/flights/Replay.h), every monitor

@@ -61,7 +61,17 @@ struct ImuStart {
   uint32_t sessions = 0;     // UART sessions opened; 1 is a clean start.
   uint32_t wakes = 0;        // Times a silent sensor had to be woken through its receive line.
   uint32_t bytes = 0, frames = 0, rejected = 0;
+  // Since power-on, what the serial port said went wrong, and the resets the sensor announced that the panel
+  // had not asked for (with why, by the sensor's own account: imuResetName).
+  uint32_t overflows = 0, ringFull = 0, lineErrors = 0, ownResets = 0;
+  uint8_t resetCause = 0;
 };
+// The attitude sensor's serial port is open, and its clocks are to stay as they are (TickWatch.h).
+inline volatile bool imuPortOpen = false;
+inline const char* imuResetName(uint8_t cause) {
+  static const char* const names[] = {"not said", "power on", "its own program", "its watchdog", "its reset pin"};
+  return cause < 5 ? names[cause] : "another cause";
+}
 ImuStart readImuStart();
 double cabinDownAt(uint32_t at);
 CabinPressure pollCabinPressure();
