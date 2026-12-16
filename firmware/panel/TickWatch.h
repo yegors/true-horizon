@@ -697,6 +697,7 @@ void breakTick(char how) {
       Serial.printf("PANEL CLOCK stress: the tick now %ld ticks off\n", (long)(int32_t(millis()) - int32_t(xTaskGetTickCount())));
       stressLeft = 500, stressFrom = repairs.count;
       break;
+    case 'p': spoilCabinBarometer(); break;
     // And the restarts themselves, for what the next start makes of them: the interrupt watchdog's, and a crash's.
     case 'w':
       portDISABLE_INTERRUPTS();

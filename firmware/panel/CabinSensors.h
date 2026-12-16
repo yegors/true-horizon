@@ -49,6 +49,9 @@ inline bool freshSample(uint32_t at, uint32_t maxAge) {
   return at && millis() - at < maxAge;
 }
 void beginCabinSensors();
+// On the bench (USB jbenchp): the barometer's correction of its own pressure switched off, as a disturbed write did to
+// the pod's. From the loop, which is what reads it.
+void spoilCabinBarometer();
 CabinImu readCabinImu();
 // How the attitude sensor came up, in milliseconds since the program started (0: not yet).
 // Kept for the USB 'b' report, so a start that went wrong can be read back afterwards.

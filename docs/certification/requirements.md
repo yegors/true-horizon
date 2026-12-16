@@ -138,14 +138,14 @@ The tests were matched to the rules on 2026-12-10. About 200 small tests were wr
 <!-- trace:start -->
 | System | Requirements | Proven by the desktop checks | Proven only by a test run by hand | Proven in part | No test | Next number |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Sensors](../systems/sensors.md) | 160 | 82 | 0 | 58 | 20 | SNS-164 |
+| [Sensors](../systems/sensors.md) | 161 | 82 | 0 | 59 | 20 | SNS-165 |
 | [Alerting](../systems/alerting.md) | 186 | 133 | 2 | 40 | 11 | ALR-198 |
 | [Navigation: airspace](../systems/navigation/airspace.md) | 51 | 33 | 1 | 8 | 9 | ASP-052 |
-| **All of them** | **397** | **248** | **3** | **106** | **40** | |
+| **All of them** | **398** | **248** | **3** | **107** | **40** | |
 
 Sensors, proven only by a test run by hand: none.
 
-Sensors, proven in part: SNS- 001, 002, 003, 004, 010, 011, 012, 017, 018, 019, 022, 025, 028, 030, 031, 034, 037, 038, 042, 043, 046, 050, 051, 052, 053, 054, 132, 133, 055, 056, 057, 058, 060, 062, 064, 067, 068, 069, 070, 121, 122, 078, 080, 083, 084, 091, 095, 096, 148, 102, 103, 104, 105, 108, 109, 110, 111, 112.
+Sensors, proven in part: SNS- 001, 002, 003, 004, 010, 011, 012, 017, 018, 019, 022, 025, 028, 030, 031, 034, 037, 038, 042, 043, 046, 050, 051, 052, 053, 054, 132, 133, 055, 056, 057, 058, 060, 062, 064, 067, 068, 069, 070, 121, 122, 078, 080, 083, 084, 091, 095, 096, 164, 148, 102, 103, 104, 105, 108, 109, 110, 111, 112.
 
 Sensors, no test: SNS- 134, 061, 071, 072, 113, 118, 119, 077, 092, 093, 094, 097, 098, 099, 145, 146, 147, 101, 106, 107.
 

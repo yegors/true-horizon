@@ -226,6 +226,22 @@ int main() {
   assert(alt.value == 1000 && !isfinite(alt.add(2000, 1500, 500, 120)));
   alt.add(2000, 1600, 500, 120);
   assert(alt.add(2000, 1700, 500, 120) == 2000);
+  // Proves part of SNS-164.
+  BarometerSetup setup;
+  const uint8_t right[8] = {3, 0, 0, 0, 0, 0, 0x61, 0xdc};  // 16x and 2x, the correction on, standby.
+  assert(setup.take(right, 0x61, 0xdc) && setup.holds(right));
+  for (int i = 0; i < 8; i++)
+    for (int bit = 0; bit < 8; bit++) {
+      uint8_t now[8];
+      memcpy(now, right, 8);
+      now[i] ^= 1 << bit;
+      assert(!setup.holds(now) && setup.changed(now) == (i == 7 ? -1 : i));
+    }
+  const uint8_t uncorrected[8] = {0, 0, 0, 0, 0, 0, 0x61, 0xdc};  // As the bench left one: 225 hPa and 7.6 C.
+  assert(!setup.holds(uncorrected) && !setup.take(uncorrected, 0x61, 0xdc));
+  const uint8_t busy[8] = {3, 0, 0, 0, 0, 0, 0x61, 0xde};
+  assert(!setup.take(busy, 0x61, 0xdc));
+
   // Proves SNS-081.
   PoseHistory poses;
   poses.add(0xfffffff0u, {});

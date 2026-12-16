@@ -60,7 +60,7 @@ These are fetched by the build and are not copied into this repository. Each is 
 
 | Library | Version | Used for |
 | --- | --- | --- |
-| Arduino core for ESP32 (Espressif) | 3.3.4 | The panel and the pod |
+| Arduino core for ESP32 (Espressif) | 3.3.4 for the panel, 3.3.13 for the pod | The panel and the pod |
 | Adafruit BNO08x, which includes CEVA's SH-2 driver | 1.2.7 | The cabin attitude sensor |
 | Adafruit BMP5xx Library | 1.0.3 | Cabin and pod pressure sensors |
 | Adafruit Unified Sensor | 1.1.15 | Needed by the two above |

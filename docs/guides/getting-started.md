@@ -88,7 +88,7 @@ You need the cabin panel and the sensor pod wired as in [Hardware](build-the-har
 | Cabin panel, Elecrow CrowPanel Advanced 5-inch (ESP32-P4) | `firmware/panel` | `panel` | `.build/panel` | The panel's **USB-C UART0** socket |
 | Sensor pod, ELEGOO ESP32 | `firmware/pod` | `pod` | `.build/pod` | The ESP32 board's USB socket |
 
-Each sketch's `sketch.yaml` pins the board core (esp32 3.3.4) and the library versions. Arduino CLI installs them on the first build, which downloads a large toolchain.
+Each sketch's `sketch.yaml` pins the board core (esp32 3.3.4 for the panel, 3.3.13 for the pod) and the library versions. Arduino CLI installs them on the first build, which downloads a large toolchain.
 
 ### Set up Arduino CLI
 
