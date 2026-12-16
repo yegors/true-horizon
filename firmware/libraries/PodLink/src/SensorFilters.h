@@ -21,6 +21,34 @@ struct PressureFilter {
   }
 };
 
+// The settings of a BMP580 or BMP585, its registers 0x30 to 0x37, as they were given to it. I2C has no checksum: a
+// write that is disturbed on the wires can land in another register and stays there until the sensor is reset or
+// loses its power. On the bench one switched off the sensor's own correction of its pressure, which then read
+// 225 hPa; nearer to the truth, nothing else would have told. So they are read back with every sample.
+struct BarometerSetup {
+  static constexpr uint8_t first = 0x30, count = 8;
+  static constexpr int correction = 0, oversampling = 6, mode = 7;  // Places in the block.
+  uint8_t given[count] = {};
+  // Just after a reset and the settings: whether they took, the correction of both readings on among them.
+  bool take(const uint8_t (&now)[count], uint8_t wantOversampling, uint8_t standby) {
+    for (int i = 0; i < count; i++) given[i] = now[i];
+    return (now[correction] & 3) == 3 && now[oversampling] == wantOversampling && now[mode] == standby;
+  }
+  // With a sample: every one as it was, and the conversion over (back in standby).
+  bool holds(const uint8_t (&now)[count]) const {
+    for (int i = 0; i < count; i++)
+      if (now[i] != given[i]) return false;
+    return true;
+  }
+  // The first that is not as it was given, for the log; -1 for none. The mode is left out: a conversion still under way
+  // is not a setting changed.
+  int changed(const uint8_t (&now)[count]) const {
+    for (int i = 0; i < mode; i++)
+      if (now[i] != given[i]) return i;
+    return -1;
+  }
+};
+
 struct PitotIndication {
   static constexpr uint32_t lifetime = 650;
   // The tape comes alive at 20 kt and goes back to zero under 15 kt, as an airspeed tape does. The sensor

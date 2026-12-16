@@ -141,10 +141,11 @@ An ESP32 module in today's pod. Three tasks: one reads the sensors, one reads th
 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
-| The sensor bus sticks | Static, airspeed and outside air stop together: they share one bus | Their ages | 1 s | The cabin sensor takes the tape; the airspeed dashed | None |
-| A task hangs | Its readings stop, or the pod stops answering | The readings' ages, or the link's silence. The pod sets no watchdog of its own, and each task sleeps, so the chip's default one does not see a loop that is stuck but still sleeping | 1 to 3.5 s | As the failed readings, or as the link lost | None |
-| The pod restarts | A new session begins | The reply's start-up number changes | **Could not tell** how long the pod takes to answer again; then up to 3 s of **WAIT** | The link lost, then back. The panel does not tell a restart from a rejoin, and nothing counts them | `InstrumentChecks` (the pitot zero is not sent again). None for a restart in flight |
-| Power lost, or the battery runs down | The pod goes silent | The link's silence | 3 s | **POD LOST**. The reply carries no battery level, voltage or restart cause, so there is no warning before | None |
+| The sensor bus sticks | Static, airspeed and outside air stop together: they share one bus | Their ages | 1 s | The cabin sensor takes the tape; the airspeed dashed | By hand: `b!` on the pod's USB port |
+| A disturbed write changes a setting of the barometer | Its pressure reads wrong, or not at all. On the bench it read 225 hPa | Its settings, read back with every sample; the sensor is then reset | One sample | Nothing, or the cabin sensor takes the tape if it goes on | `InstrumentChecks` (the comparison). By hand: `b!` |
+| A task hangs | Its readings stop, or the pod stops answering | The readings' ages, or the link's silence. The sampling loop and the radio task are watched: one that does not come round in 8 s restarts the pod. The laser's task is not watched; its serial port is opened again when it stays silent | 1 to 3.5 s; the restart within 8 s | As the failed readings, or as the link lost | By hand: `w!` on the pod's USB port |
+| The pod restarts | A new session begins | The reply's start-up number changes | **Could not tell** how long the pod takes to answer again; then up to 3 s of **WAIT** | The link lost, then back. The flight display does not tell a restart from a rejoin. The log does: each reply says what started the pod and how many starts nobody asked for | `InstrumentChecks` (the pitot zero is not sent again). None for a restart in flight |
+| Power lost, or the battery runs down | The pod goes silent | The link's silence | 3 s | **POD LOST**. The reply carries no battery level or voltage, so there is no warning before | None |
 
 ### The pod link
 
@@ -373,7 +374,7 @@ The work order for new fault-injection tests, most serious first within each gro
 
 ## What could not be told from the code
 
-- **The chip's watchdog, crash and brownout settings for the build tools the sketch names.** They are set by the tools, not by this repository. The settings read were version 3.3.12's, the one installed; the sketch names 3.3.4.
+- **The chip's watchdog, crash and brownout settings for the build tools the sketch names.** They are set by the tools, not by this repository. The settings read were version 3.3.12's; the panel's sketch names 3.3.4 and the pod's 3.3.13.
 - **Whether a stuck bus stalls the drawing loop**, and for how long. The firmware sets no time limit on the bus; the tools' default was read as 50 ms a transaction.
 - **Whether the attitude sensor's library can block its task, or passes on a repeated time stamp.** The library is not in the repository.
 - **Whether the screen can stop producing its frame signal**, and what it shows when it does.

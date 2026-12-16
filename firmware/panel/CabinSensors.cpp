@@ -6,6 +6,7 @@
 #include "LaserAgl.h"
 #include "Ahrs.h"
 #include "ImuProcessing.h"
+#include <SensorFilters.h>
 #include <Adafruit_BMP5xx.h>
 #include <Adafruit_BNO08x.h>
 #include <Wire.h>
@@ -437,20 +438,30 @@ bool writeBmp(uint8_t address, uint8_t reg, uint8_t value) {
 }
 // Keep deep standby disabled so the bus can start a fresh forced conversion.
 constexpr uint8_t bmpStandby = BMP5_DEEP_DISABLE_MSK | (BMP5_ODR_10_HZ << BMP5_ODR_POS);
+BarometerSetup barometer;
 uint8_t startBarometer() {
   for (uint8_t addr : {0x47, 0x46}) {
     uint8_t id, status;
     if (!readBmp(addr, BMP5_REG_CHIP_ID, &id, 1) || id != BMP580_CHIP_ID) continue;
+    // From its own defaults each time: a setting gone wrong is not one of the two set here.
+    writeBmp(addr, BMP5_REG_CMD, BMP5_SOFT_RESET_CMD);
+    delayMicroseconds(BMP5_DELAY_US_SOFT_RESET + 1000);
     if (!writeBmp(addr, BMP5_REG_ODR_CONFIG, bmpStandby)) continue;
     delayMicroseconds(BMP5_DELAY_US_STANDBY);
     // NVM-ready describes access to the NVM, not pressure data readiness.
     if (!readBmp(addr, BMP5_REG_STATUS, &status, 1) || (status & BMP5_INT_NVM_ERR)) continue;
     uint8_t osr = BMP5_PRESS_EN_MSK | (BMP5_OVERSAMPLING_16X << BMP5_PRESS_OS_POS) | BMP5_OVERSAMPLING_2X;
-    if (writeBmp(addr, BMP5_REG_OSR_CONFIG, osr)) return addr;
+    uint8_t now[BarometerSetup::count];
+    if (writeBmp(addr, BMP5_REG_OSR_CONFIG, osr) && readBmp(addr, BarometerSetup::first, now, sizeof(now)) &&
+        barometer.take(now, osr, bmpStandby))
+      return addr;
   }
   return 0;
 }
 }  // namespace
+void spoilCabinBarometer() {
+  for (uint8_t addr : {0x47, 0x46}) writeBmp(addr, BMP5_REG_DSP_CONFIG, 0);
+}
 CabinPressure pollCabinPressure() {
   static CabinPressure pressure;
   static uint8_t addr;
@@ -465,9 +476,14 @@ CabinPressure pollCabinPressure() {
   if (!addr) addr = startBarometer();
   if (!addr) return pressure;
   if (converting) {
-    uint8_t mode, data[6];
+    uint8_t setup[BarometerSetup::count], data[6];
+    bool answered = readBmp(addr, BarometerSetup::first, setup, sizeof(setup));
+    int wrong = answered ? barometer.changed(setup) : -1;
+    if (wrong >= 0)
+      logNote("PANEL BARO setting %02x was %02x for %02x: the sensor is reset and set up again", BarometerSetup::first + wrong,
+              setup[wrong], barometer.given[wrong]);
     // Forced mode returns to standby after exactly one completed conversion.
-    if (readBmp(addr, BMP5_REG_ODR_CONFIG, &mode, 1) && mode == bmpStandby &&
+    if (answered && barometer.holds(setup) &&
         readBmp(addr, BMP5_REG_TEMP_DATA_XLSB, data, sizeof(data))) {
       uint32_t raw = data[3] | (uint32_t(data[4]) << 8) | (uint32_t(data[5]) << 16);
       float hPa = raw / 6400.0f;  // Unsigned 24-bit result, 64 counts/Pa.

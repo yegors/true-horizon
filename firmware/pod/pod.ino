@@ -9,6 +9,8 @@
 #include <Wire.h>
 #include <bmp5_defs.h>
 #include <driver/gpio.h>
+#include <esp_rom_gpio.h>
+#include <soc/gpio_sig_map.h>
 #include <PodLink.h>
 #include <FirmwareVersion.h>
 #include <SensorFilters.h>
@@ -188,9 +190,16 @@ void inspectPressureBus() {
     responders++;
     Serial.printf("# I2C ACK 0x%02x\n", addr);
     if (addr != 0x46 && addr != 0x47) continue;
-    for (uint8_t reg : {0x01, 0x28, 0x36, 0x37}) {
-      uint8_t value;
-      if (readReg(addr, reg, &value, 1)) Serial.printf("# reg %02x=%02x\n", reg, value);
+    // All its registers but the FIFO's data (0x29), reading which takes from it: 16 a line.
+    for (unsigned row = 0; row < 8; row++) {
+      Serial.printf("# regs %02x:", row * 16);
+      for (unsigned i = 0; i < 16; i++) {
+        uint8_t value;
+        bool got = row * 16 + i != 0x29 && readReg(addr, uint8_t(row * 16 + i), &value, 1);
+        if (got) Serial.printf(" %02x", value);
+        else Serial.print(" --");
+      }
+      Serial.println();
     }
   }
   Serial.printf("# I2C responders=%u\n", responders);
@@ -235,14 +244,21 @@ void clearBus() {
   pinMode(bmpScl, INPUT_PULLUP);
 }
 
+BarometerSetup barometer;
 uint8_t findBarometer() {
   for (uint8_t addr : {0x47, 0x46}) {
     uint8_t id;
     if (!readReg(addr, BMP5_REG_CHIP_ID, &id, 1) || id != BMP585_CHIP_ID) continue;
+    // From its own defaults each time: a setting gone wrong is not one of the two set here.
+    writeReg(addr, BMP5_REG_CMD, BMP5_SOFT_RESET_CMD);
+    delayMicroseconds(BMP5_DELAY_US_SOFT_RESET + 1000);
     if (!writeReg(addr, BMP5_REG_ODR_CONFIG, standby)) continue;
     delayMicroseconds(BMP5_DELAY_US_STANDBY);
     uint8_t osr = BMP5_PRESS_EN_MSK | (BMP5_OVERSAMPLING_16X << BMP5_PRESS_OS_POS) | BMP5_OVERSAMPLING_2X;
-    if (writeReg(addr, BMP5_REG_OSR_CONFIG, osr)) return addr;
+    uint8_t now[BarometerSetup::count];
+    if (writeReg(addr, BMP5_REG_OSR_CONFIG, osr) && readReg(addr, BarometerSetup::first, now, sizeof(now)) &&
+        barometer.take(now, osr, standby))
+      return addr;
   }
   return 0;
 }
@@ -252,9 +268,14 @@ bool samplePressure(float& pressure, float& temperature, PodLink::Diagnostics& d
   if (!bmpAddress || !writeReg(bmpAddress, BMP5_REG_ODR_CONFIG, standby | BMP5_POWERMODE_FORCED))
     return false;
   delay(65);  // Allow the forced conversion to finish before reading the coherent six-byte snapshot.
-  uint8_t mode;
+  uint8_t setup[BarometerSetup::count];
   auto& data = diag.bmpBytes;
-  if (!readReg(bmpAddress, BMP5_REG_ODR_CONFIG, &mode, 1) || mode != standby ||
+  if (!readReg(bmpAddress, BarometerSetup::first, setup, sizeof(setup))) return false;
+  int wrong = barometer.changed(setup);
+  if (wrong >= 0)
+    Serial.printf("# barometer setting %02x was %02x for %02x: reset and set up again\n", BarometerSetup::first + wrong,
+                  setup[wrong], barometer.given[wrong]);
+  if (!barometer.holds(setup) ||
       !readReg(bmpAddress, BMP5_REG_TEMP_DATA_XLSB, data, sizeof(data)))
     return false;
   diag.bmpAddress = bmpAddress;
@@ -562,9 +583,48 @@ void watchBus(bool silent, uint32_t now) {
                 unsigned(busRecoveries));
 }
 
+// On the bench: what a bad connector, a burst of interference or a sensor that hangs does to the sensor bus. From a
+// task of its own, and while the loop is at a step that uses the bus, so that it falls in the middle of transfers: one
+// line or both are pulled low for 2 us to 200 ms. The pad itself is held, so that the line stays low whatever the bus
+// driver does with the pin, as it would with another chip holding it.
+volatile bool disturbing = false;
+void disturbBus(void*) {
+  const gpio_num_t pins[] = {gpio_num_t(bmpSda), gpio_num_t(bmpScl)};
+  const uint32_t signals[] = {I2CEXT0_SDA_OUT_IDX, I2CEXT0_SCL_OUT_IDX};
+  uint32_t until = millis() + 20000, pulls = 0;
+  while (int32_t(millis() - until) < 0) {
+    // Until a transfer may be under way, then a moment into it.
+    uint32_t from = micros();
+    while (!(keptStep == PodLink::StepBarometer || keptStep == PodLink::StepPitot || keptStep == PodLink::StepOutsideAir) &&
+           micros() - from < 150000) {}
+    delayMicroseconds(esp_random() % 1200);
+    uint32_t roll = esp_random();
+    int lines = roll % 3;  // The data, the clock, both.
+    // One in four outlasts the driver's own limit, 50 ms, more often than not.
+    uint32_t us = roll >> 8 & 3 ? 2 + (roll >> 12) % 300 : 1000 + (roll >> 12) % 199000;
+    for (int i = 0; i < 2; i++) {
+      if (lines != 2 && lines != i) continue;
+      gpio_set_level(pins[i], 0);
+      esp_rom_gpio_connect_out_signal(pins[i], SIG_GPIO_OUT_IDX, false, false);
+      gpio_hold_en(pins[i]);
+      // Behind the hold the pin is the bus controller's again.
+      esp_rom_gpio_connect_out_signal(pins[i], signals[i], false, false);
+      gpio_set_level(pins[i], 1);
+    }
+    delayMicroseconds(us);
+    for (int i = 0; i < 2; i++)
+      if (lines == 2 || lines == i) gpio_hold_dis(pins[i]);
+    pulls++;
+    delay(1);
+  }
+  Serial.printf("# sensor bus disturbed %lu times in 20 s; started again %u times\n", (unsigned long)pulls, unsigned(busRecoveries));
+  disturbing = false;
+  vTaskDelete(nullptr);
+}
 bool readCommands() {
   bool inspect = false;
   static bool fadeNext = false;  // 'm' was the last byte: a digit of seconds follows.
+  static bool busNext = false;   // 'b' was the last byte: '!' disturbs the sensor bus for 20 s.
   static bool hangNext = false;  // 'w' was the last byte: '!' stops the loop, to see the watchdog start the pod again.
   // No more bytes in one pass than a line holds: a serial line with noise on it is not to keep the loop here.
   for (int taken = 0; taken < 64 && Serial.available(); taken++) {
@@ -578,6 +638,11 @@ bool readCommands() {
       for (;;) delay(100);
     }
     hangNext = command == 'w';
+    if (busNext && command == '!' && !disturbing) {
+      Serial.println("# sensor bus disturbed on purpose for 20 s");
+      disturbing = xTaskCreatePinnedToCore(disturbBus, "disturb", 3072, nullptr, 2, nullptr, 0) == pdPASS;
+    }
+    busNext = command == 'b';
     if (command == 'h')
       Serial.printf("# health: start %s; %u not asked for since power on, the last with the loop at %s; I2C bus started again %u times\n",
                     PodLink::resetName(latest.health.resetReason - 1), unsigned(latest.health.unasked()),

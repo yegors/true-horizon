@@ -96,6 +96,7 @@ The rules are on [Sensors](../systems/sensors.md).
 | SNS-146 | No test | The bus is cleared and watched in pod.ino. Needs the real pod, with its data line held low and let go. |
 | SNS-147 | No test | The laser's port is opened again in pod.ino. Needs the real pod, with the laser's line taken off and put back. |
 | SNS-148 | In part | That the pod fills in its start, its unasked starts, its loop's step and its bus's count: pod.ino. Needs the real pod. `RenderScreens` holds that the panel's log says each as the reply gives it. |
+| SNS-164 | In part | The comparison is tested; that pod.ino and CabinSensors.cpp reset the sensor and refuse the reading is not built by the desktop checks. Needs the real pod: `b!` over its USB, and the pressure must come back by itself. |
 
 ## Alerting
 
