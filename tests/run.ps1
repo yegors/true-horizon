@@ -88,7 +88,7 @@ if ($IsLinux -or $IsMacOS) {
     if ($LASTEXITCODE) { throw 'replay failed to build' }
 }
 # RenderScreens recorded a simulated flight beside itself; the decoder must read every record.
-& python (Join-Path $root 'tools/blackbox.py') check (Join-Path $out 'blackbox-sim.BIN') --expect ATT,AIR,GPS,IMU,MAG,ENV,POD,NAV,ALRT,MSG,EV,PERF,PANL,BOOT
+& python (Join-Path $root 'tools/blackbox.py') check (Join-Path $out 'blackbox-sim.BIN') --expect ATT,AIR,GPS,IMU,MAG,ENV,POD,NAV,ALRT,MSG,EV,PERF,HLTH,PANL,BOOT
 if ($LASTEXITCODE) { throw 'The blackbox log did not decode' }
 # And that recording names its firmware: the version in FirmwareVersion.h, in the BOOT record and the start-up report.
 & python (Join-Path $root 'tools/version.py') --check (Join-Path $out 'blackbox-sim.BIN')

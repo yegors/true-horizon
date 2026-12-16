@@ -3724,6 +3724,29 @@ void skyChecks() {
   hostMillis += 3600;
   CHECK(!gps.securityKnown());
 
+  // Proves SNS-163.
+  // The interference monitor's settings, asked for before they are sent: a receiver that has them is not told
+  // again, which would start its monitor again; one that has others, or does not answer in 2 s, is.
+  {
+    const uint32_t keys[] = {ubxKey::interferenceMonitor, ubxKey::antenna};
+    uint8_t ask[24];
+    size_t n = ubxValget(ask, sizeof(ask), keys, 2);
+    CHECK(n == 20 && !ubxValget(ask, 19, keys, 2));
+    const std::vector<uint8_t> want = ubxFrame(6, 0x8b, {0, 0, 0, 0, 0x0d, 0, 0x41, 0x10, 0x10, 0, 0x41, 0x20});
+    CHECK(std::vector<uint8_t>(ask, ask + n) == want);
+    auto answer = [&](uint8_t on, uint8_t antenna) {
+      gps.monitorSet = 0;
+      feed(ubxFrame(6, 0x8b, {1, 0, 0, 0, 0x0d, 0, 0x41, 0x10, on, 0x10, 0, 0x41, 0x20, antenna}));
+      return gps.monitorSet;
+    };
+    CHECK(answer(1, 2) == 1 && answer(0, 2) == -1 && answer(1, 0) == -1);
+    gps.monitorSet = 0;
+    feed(ubxFrame(6, 0x8b, {1, 0, 0, 0, 0x0d, 0, 0x41, 0x10, 1}));  // Only one of the two: nothing said.
+    CHECK(!gps.monitorSet);
+    CHECK(!ReceiverPlan::sendMonitor(1, 60000) && ReceiverPlan::sendMonitor(-1, 0));
+    CHECK(!ReceiverPlan::sendMonitor(0, 1999) && ReceiverPlan::sendMonitor(0, 2000));
+  }
+
   // The fix's quality: SBAS corrections applied, OSNMA verified, climb, DOP.
   Pvt p;
   p.epoch = 3000000, p.latitude = 43.6, p.longitude = -79.6, p.flags = 1 | 2;

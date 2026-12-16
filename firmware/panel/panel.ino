@@ -18,6 +18,7 @@
 #include "TerrainCard.h"
 #include "CardUpload.h"
 #include "BlackboxCard.h"
+#include "TickWatch.h"
 #include "ConsoleLines.h"
 #include "UsbDisk.h"
 
@@ -690,6 +691,8 @@ void printBootTimeline() {
                 (unsigned long)imu.reportsAt, (unsigned long)imu.accelAt, (unsigned long)imu.gyroAt,
                 (unsigned long)imu.poseAt, (unsigned long)imu.sessions, (unsigned long)imu.wakes,
                 (unsigned long)imu.bytes, (unsigned long)imu.frames, (unsigned long)imu.rejected);
+  logNote("PANEL IMU link overflows=%lu ring_full=%lu line_errors=%lu own_resets=%lu last_reset=\"%s\"", (unsigned long)imu.overflows,
+          (unsigned long)imu.ringFull, (unsigned long)imu.lineErrors, (unsigned long)imu.ownResets, imuResetName(imu.resetCause));
 }
 // The speakers. The amplifiers are switched through the board controller at 0x2F
 // (register 0x1A: 0 on, 1 off), on when there is something to play and off 2 s after.
@@ -859,6 +862,7 @@ void serviceUsb(uint32_t now) {
       Serial.printf("PANEL GPS hacc_m=%.1f pdop=%.2f sbas=%d waas_integrity=%d osnma=%d in_view=%u dual_used=%u sky_age_ms=%ld\n",
                     gps.horizontalAccuracyM, gps.pdop, gps.corrected, gps.wantIntegrity, gps.authenticated, gps.inView(), gps.dualUsed(),
                     gps.skyAt ? long(millis() - gps.skyAt) : -1L);
+      Serial.printf("PANEL GPS monitor_set=%d sent=%d\n", gps.monitorSet, gps.monitorSent);
       Serial.printf("PANEL GPS jamming=%u spoofing=%u security_age_ms=%ld\n", gps.jamming, gps.spoofing,
                     gps.securityAt ? long(millis() - gps.securityAt) : -1L);
       // What the receiver has been told as the flight goes (ReceiverPlan, UbxPvt.h).
@@ -893,6 +897,19 @@ void serviceUsb(uint32_t now) {
     case 'b': printBootTimeline(); break;
     case 'l': blackboxcard::usb::printStatus(); break;
     case 'K': blackbox::mark(); break;
+    case 'j': {  // jbench and a letter: a fault made on purpose, to see what the panel does of it (TickWatch.h).
+      // A whole word, as some of them restart the panel and noise on the line has been taken for a letter
+      // before; and never in the air or moving.
+      char word[6] = {};
+      Serial.setTimeout(300);
+      if (Serial.readBytes(word, 6) != 6 || memcmp(word, "bench", 5)) break;
+      if (airGroundState.state == AirGround::Airborne || (gps.hasFix() && gps.knots >= 2)) {
+        Serial.println("PANEL TICK refused: airborne or moving");
+        break;
+      }
+      tickwatch::breakTick(word[5]);
+      break;
+    }
     case 'w': {  // Each Wi-Fi event and join attempt as a PANEL WIFI line, until sent again.
       static bool tracing = false;
       tracePodRadio(tracing = !tracing);
@@ -1026,6 +1043,7 @@ void setup() {
   Serial.begin(115200);
   consolelines::begin();  // The chip's own lines go through the serial driver from here, never past it.
   blackboxcard::begin();  // First: everything after this is recorded.
+  tickwatch::sayBefore(blackbox::boot.previousEnd == blackbox::PowerOff);
   navinstall::boot();  // The nav data installed from the card, before anything reads the nav data.
   loadPanelSettings();
   applyCabinMount(mount);
@@ -1064,6 +1082,7 @@ void setup() {
   esp_register_freertos_tick_hook_for_cpu(tickBeat1, 1);
   esp_register_freertos_idle_hook_for_cpu(idleBeat0, 0);
   esp_register_freertos_idle_hook_for_cpu(idleBeat1, 1);
+  tickwatch::begin(loopWhere.tickMs);  // And the tick kept going: TickWatch.h.
   previousTime = millis();
   startBoot(previousTime);
   setupDoneAt = previousTime;
@@ -1174,6 +1193,8 @@ void loop() {
     trailTime = now;
     blackboxcard::tick(now);
   }
+  blackboxcard::holdLog(now);
+  tickwatch::service();
   loopAt(StepUnderrunLine);
   // A line in the blackbox for the underruns, at most one a second: how many since the last, and the
   // flags and what was busy at the latest.
@@ -1242,6 +1263,11 @@ void loop() {
                          drawCount ? stepTotalMicros * .001f / drawCount : 0.f,
                          heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                          heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    {
+      ImuStart link = readImuStart();
+      blackbox::recordHealth(link.frames, link.rejected, link.overflows, link.ringFull, link.lineErrors, link.ownResets,
+                             readPhoneRadio().stations, temperatureRead());
+    }
     drawTotalMicros = drawCount = drawWorstMicros = stepTotalMicros = stepWorstMicros = 0;
     if (live)
       printSensorStatus();

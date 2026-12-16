@@ -1739,7 +1739,7 @@ const char* monthName(int month) {
   return names[constrain(month, 1, 12) - 1];
 }
 bool abnormalEnd(uint8_t end) {
-  return end == blackbox::Brownout || end == blackbox::Crash || end == blackbox::Watchdog;
+  return blackbox::abnormal(end);
 }
 const char* sessionName(const blackbox::Summary& s) {
   return s.year ? fmt("%s %u, %02u:%02u", monthName(s.month), s.day, s.hour, s.minute)
@@ -1806,6 +1806,7 @@ void blackboxTab() {
     const BootInfo& b = boot;
     if (abnormalEnd(b.previousEnd) || b.crashed)
       row("Last session ended", b.crashed ? fmt("Crash " DOT " %s", b.crashTask) : endName(b.previousEnd), amber);
+    if (b.restarts) row("Restarts", fmt("%lu since power-on", (unsigned long)b.restarts), amber);
     // The session's keys, side by side along the foot of the detail: a mark for later, and the earlier
     // sessions deleted, which takes a second tap.
     constexpr int keyY = H - 16 - 44, keyX = systemsDetailL, keysW = setR - keyX, half = keysW / 2;

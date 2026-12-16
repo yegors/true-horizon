@@ -116,6 +116,20 @@ struct UbxReceiver {
       gps.sky[i].dual = gps.sky[i].used && isDual(gps, gps.sky[i].gnss, gps.sky[i].sv);
     gps.signalsAt = millis();
   }
+  // UBX-CFG-VALGET's answer: the interference monitor's two settings, when both are in it.
+  void acceptSettings(CabinGps& gps) {
+    int monitor = -1, antenna = -1;
+    if (payload[0] != 1 || payload[1]) return;
+    for (unsigned at = 4; at + 5 <= length;) {
+      uint32_t key = field<uint32_t>(at);
+      unsigned size = (key >> 28) & 7;
+      size = size <= 2 ? 1 : size == 3 ? 2 : size == 4 ? 4 : 8;
+      if (key == 0x1041000d) monitor = payload[at + 4];
+      if (key == 0x20410010) antenna = payload[at + 4];
+      at += 4 + size;
+    }
+    if (monitor >= 0 && antenna >= 0) gps.monitorSet = monitor == 1 && antenna == 2 ? 1 : -1;
+  }
   void acceptSecurity(CabinGps& gps) {
     gps.jamming = payload[4] & 1 ? (payload[4] >> 1) & 3 : 0;
     gps.spoofing = payload[8] & 1 ? (payload[8] >> 1) & 7 : 0;
@@ -165,6 +179,7 @@ struct UbxReceiver {
         if (b == ckB && msgClass == 1 && msgId == 0x35 && length >= 8) acceptSky(gps);
         if (b == ckB && msgClass == 1 && msgId == 0x43 && length >= 8) acceptSignals(gps);
         if (b == ckB && msgClass == 0x27 && msgId == 9 && length == 12) acceptSecurity(gps);
+        if (b == ckB && msgClass == 0x06 && msgId == 0x8b && length >= 8) acceptSettings(gps);
         if (b == ckB && msgClass == 0x0a && msgId == 4 && length >= 40) {
           memcpy(gps.software, payload, 30);
           gps.software[30] = 0;
@@ -229,6 +244,22 @@ inline size_t ubxValset(uint8_t* out, size_t capacity, uint8_t layers, const Ubx
   out[n++] = b;
   return n;
 }
+// UBX-CFG-VALGET: what the receiver has some settings at, in the memory it runs from. Answered by the same message
+// with each key and its value (UbxReceiver::acceptSettings). 0 if `capacity` is short.
+inline size_t ubxValget(uint8_t* out, size_t capacity, const uint32_t* keys, size_t count) {
+  size_t length = 4 + 4 * count, n = 6;
+  if (length > 255 || capacity < length + 8) return 0;
+  const uint8_t head[] = {0xb5, 0x62, 0x06, 0x8b, uint8_t(length), 0};
+  memcpy(out, head, sizeof(head));
+  for (int i = 0; i < 4; i++) out[n++] = 0;  // Version, layer 0 (RAM), position.
+  for (size_t i = 0; i < count; i++)
+    for (unsigned k = 0; k < 4; k++) out[n++] = uint8_t(keys[i] >> (8 * k));
+  uint8_t a = 0, b = 0;
+  for (size_t i = 2; i < n; i++) a += out[i], b += a;
+  out[n++] = a;
+  out[n++] = b;
+  return n;
+}
 // UBX-MGA-INI-POS_LLH: where the receiver is, to within `accuracyCm` (one standard deviation), for a
 // receiver that has lost its own idea of it. The F10's interface description warns that a position
 // further out than the accuracy given can make the receiver substantially worse, so it is given
@@ -273,6 +304,13 @@ constexpr uint32_t automotive = 4, airborne2g = 7, activeAntenna = 2;
 // What the panel asks of the receiver as it goes, beyond the start-up settings (CabinGps.cpp sends it):
 // apart from the link, so the desktop checks can try it.
 struct ReceiverPlan {
+  // The interference monitor's settings, sent only to a receiver that does not have them: setting them starts the
+  // monitor again, and after each restart of the panel in a drive the receiver then reported interference for half a
+  // minute with the fix as good as before. One that does not say what it has is told after `monitorAnswerMs`.
+  static constexpr uint32_t monitorAnswerMs = 2000;
+  static bool sendMonitor(int8_t monitorSet, uint32_t sinceAskedMs) {
+    return monitorSet < 0 || (!monitorSet && sinceAskedMs >= monitorAnswerMs);
+  }
   static constexpr uint32_t integrityAfterMs = 5000;
   static constexpr float aidAboveM = 50000;  // The receiver's own idea of its place is worse than this.
   static constexpr uint32_t aidAccuracyCm = 3000000;  // 30 km: a parked aircraft's, with room to spare.

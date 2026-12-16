@@ -30,6 +30,7 @@
 #include <esp_vfs_fat.h>
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
+#include <esp_cache.h>
 
 namespace blackboxcard {
 using namespace blackbox;
@@ -47,11 +48,12 @@ uint8_t* header = nullptr;  // The self-description, built once, PSRAM.
 // through a crash, a watchdog or a brownout reset (not a power-off). The next start reads it.
 struct Trail {
   uint32_t magic, session, seconds;
+  uint32_t restarts;  // Since power-on, not asked for (BootInfo).
   uint32_t next;
   char lines[6][64];
   uint32_t crc;
 };
-constexpr uint32_t trailMagic = 0x4C525447;  // "GTRL"
+constexpr uint32_t trailMagic = 0x324C5254;  // "TRL2"
 RTC_NOINIT_ATTR Trail trailMemory;
 portMUX_TYPE trailLock = portMUX_INITIALIZER_UNLOCKED;
 uint32_t trailCrc(const Trail& t) {
@@ -75,6 +77,103 @@ void tick(uint32_t now) {
   trailMemory.session = session;
   trailMemory.crc = trailCrc(trailMemory);
   portEXIT_CRITICAL(&trailLock);
+}
+
+// ---- The log across a restart ---------------------------------------------------------------------
+// Blackbox.h, "The log's last seconds". Ten times a second the loop copies what is new to the buffer, sees it out
+// of the cache into the memory itself, and writes down how far it has got.
+RTC_NOINIT_ATTR Held heldMemory;
+uint8_t* bounce = nullptr;   // Internal memory the card's DMA reaches.
+uint8_t* heldLog = nullptr;  // The buffer. Until this session has its file it holds the last one's.
+Held salvaged{};             // What is in it from the session before; no bytes: nothing.
+const char* heldLost = nullptr;  // Why there is nothing, when there should have been.
+volatile uint64_t syncedRing = none;  // What the card has for certain: a place in the ring, and in the file.
+volatile uint32_t syncedBytes = 0;
+portMUX_TYPE syncLock = portMUX_INITIALIZER_UNLOCKED;
+void markSynced() {
+  uint64_t at;
+  {
+    Guard g;
+    at = ring.card;
+  }
+  portENTER_CRITICAL(&syncLock);
+  syncedRing = at;
+  syncedBytes = uint32_t(cardBytes);
+  portEXIT_CRITICAL(&syncLock);
+}
+void holdLog(uint32_t now) {
+  static uint32_t last = 0, count = 0, crc = 0;
+  static uint64_t from = none;
+  if (!heldLog || !session || now - last < 100) return;
+  last = now;
+  uint64_t synced, head, tail;
+  uint32_t bytes;
+  portENTER_CRITICAL(&syncLock);
+  synced = syncedRing, bytes = syncedBytes;
+  portEXIT_CRITICAL(&syncLock);
+  {
+    Guard g;
+    head = ring.head, tail = ring.tail;
+  }
+  // A card that has fallen this far behind is in trouble the log tells of; nothing is held for it.
+  if (synced == none || synced < tail || head - synced > heldCapacity) return;
+  if (from != synced) {  // The card has more: what is held starts again from there.
+    heldMemory.magic = 0;
+    from = synced, count = crc = 0;
+  }
+  uint32_t had = count;
+  uint8_t some[28 * 8];
+  while (count < uint32_t(head - from)) {
+    uint32_t n = uint32_t(head - from) - count;
+    if (n > sizeof(some)) n = sizeof(some);
+    detail::copyOut(from + count, some, n);  // Behind the ring's newest and ahead of its oldest: nothing writes here.
+    heldPut(heldLog, count, some, n);
+    crc = esp_rom_crc32_le(crc, some, n);
+    count += n;
+  }
+  if (count == had) return;
+  uint32_t first = heldPlace(had) & ~63u, end = (heldPlace(count - 1) + 64) & ~63u;
+  esp_cache_msync(heldLog + first, end - first, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+  Held h{};
+  h.magic = heldMagic, h.session = session, h.memory = heldLog, h.count = count, h.fileBytes = bytes, h.dataCrc = crc;
+  snprintf(h.file, sizeof(h.file), "%s", currentFile);
+  h.crc = heldCrc(h);
+  heldMemory = h;
+}
+// At the start: the buffer, and what the session before left in it.
+void takeHeld() {
+  heldLog = static_cast<uint8_t*>(heap_caps_aligned_alloc(64, heldBytes, MALLOC_CAP_SPIRAM));
+  const Held& h = heldMemory;
+  if (heldLog && h.magic == heldMagic) {
+    static char why[96];
+    if (heldSound(h, heldLog))
+      salvaged = h;
+    else {
+      snprintf(why, sizeof(why), "session %lu, %lu bytes at %p, now %p", (unsigned long)h.session, (unsigned long)h.count, h.memory,
+               heldLog);
+      heldLost = why;
+    }
+  }
+  heldMemory.magic = 0;
+}
+// Into the file of the session that ended, from where the card had it for certain. Once the card is in, before
+// that file is given its name and before this session has a number, from when the buffer is its own.
+void putSalvage() {
+  if (!salvaged.count) return;
+  char path[13 + sizeof(salvaged.file)];
+  snprintf(path, sizeof(path), "/sdcard/LOGS/%s", salvaged.file);
+  int fd = open(path, O_WRONLY);
+  bool ok = fd >= 0 && lseek(fd, off_t(salvaged.fileBytes), SEEK_SET) == off_t(salvaged.fileBytes);
+  for (uint32_t done = 0; ok && done < salvaged.count;) {
+    uint32_t n = salvaged.count - done < piece ? salvaged.count - done : piece;
+    heldGet(heldLog, done, bounce, n);
+    ok = write(fd, bounce, n) == ssize_t(n);
+    done += n;
+  }
+  if (fd >= 0) ok = !fsync(fd) && ok, close(fd);
+  logNote("PANEL BBOX the last %lu bytes of session %lu %s", (unsigned long)salvaged.count, (unsigned long)salvaged.session,
+          ok ? "kept through the restart and added to its file" : "could not be added to its file");
+  salvaged.count = 0;
 }
 
 const char* reasonName(uint8_t reason) {
@@ -113,14 +212,10 @@ End endFor(uint8_t reason) {
     default: return Unknown;
   }
 }
-bool abnormal(uint8_t end) {
-  return end == Brownout || end == Crash || end == Watchdog;
-}
 
 // ---- Start-up: before anything else is logged ------------------------------------------------------
 bool corePending = false;
 uint32_t storedBoots = 0, storedCrashes = 0, storedBrownouts = 0;
-uint8_t* bounce = nullptr;  // Internal memory the card's DMA reaches.
 void begin() {
   // Taken here, first, while internal memory is whole: once the radios are up no 4 KB block is left
   // (see terraincard::begin), and the recorder then kept its minutes in memory only.
@@ -128,6 +223,7 @@ void begin() {
   uint8_t* memory = static_cast<uint8_t*>(heap_caps_malloc(ringBytes, MALLOC_CAP_SPIRAM));
   header = static_cast<uint8_t*>(heap_caps_malloc(headerCapacity, MALLOC_CAP_SPIRAM));
   if (!memory || !header) return;  // Without PSRAM there is no blackbox; the panel runs on.
+  takeHeld();  // What the session before had not got onto the card.
   blackbox::begin(memory, ringBytes);
 
   BootInfo& b = boot;
@@ -138,6 +234,7 @@ void begin() {
   int lastCount = 0;
   if (t.magic == trailMagic && t.crc == trailCrc(t)) {
     b.previousSession = t.session;
+    if (b.previousEnd != PowerOff) b.restarts = t.restarts + abnormal(b.previousEnd);
     b.previousSeconds = t.seconds;
     if (abnormal(b.previousEnd)) {
       for (int i = 0; i < 6; i++) {
@@ -159,8 +256,10 @@ void begin() {
              (unsigned long)loopWhere.idleMs[0], (unsigned long)loopWhere.idleMs[1]);
   loopWhere = LoopWhere{};
   loopWhere.magic = loopWhereMagic, loopWhere.part = -1;
+  if (!b.restarts) b.restarts = abnormal(b.previousEnd);  // The trail did not survive, or this is the first.
   memset(&t, 0, sizeof(t));
   t.magic = trailMagic;
+  t.restarts = b.restarts;
   t.crc = trailCrc(t);
   trail = keepLine;
 
@@ -200,6 +299,8 @@ void begin() {
   event(Started, b.reason);
   current.resetReason = b.reason;
   logNote("PANEL BBOX start reason=%s boots=%lu", reasonName(b.reason), (unsigned long)b.boots);
+  if (heldLost && b.previousEnd != PowerOff) logNote("PANEL BBOX the last seconds did not survive the restart: %s", heldLost);
+  if (b.restarts) logNote("PANEL BBOX restarts not asked for since power on: %lu", (unsigned long)b.restarts);
   if (b.previousSession)
     logNote("PANEL BBOX previous session %lu ran %lu s, ended: %s", (unsigned long)b.previousSession,
             (unsigned long)b.previousSeconds, endName(b.previousEnd));
@@ -411,6 +512,7 @@ bool openSession() {
   uint32_t lowest, highest;
   int count = scan(lowest, highest);
   uint32_t previous = highest;
+  putSalvage();
   // The session before: how it ended, and how long it ran if the trail knows better.
   Summary last;
   bool known = count && readSlot(previous, last);
@@ -593,6 +695,7 @@ void run(void*) {
   }
   uint32_t lastWrite = millis(), syncedAt = millis(), storedAt = 0, freeAt = millis();
   bool unsynced = false;
+  if (!fsync(fileFd)) markSynced();
   storeSummary();
   for (;;) {
     uint32_t now = millis();
@@ -631,6 +734,7 @@ void run(void*) {
     if (fileFd >= 0 && unsynced && now - syncedAt >= 5000) {
       cardBusy = true;
       if (fsync(fileFd)) trouble("sync", now);
+      else markSynced();
       cardBusy = false;
       syncedAt = now;
       unsynced = false;

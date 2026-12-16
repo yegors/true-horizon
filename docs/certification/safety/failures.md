@@ -177,9 +177,11 @@ The panel is one ESP32-P4 with two cores. The drawing loop has one core; everyth
 | Phone radio | The phone's network and its messages | The app loses the panel | The app's own age limits | "No data from the panel" on the phone | `PhoneLinkChecks` (silence) |
 | USB upload | Card uploads over USB, on the ground | The upload stops | The sender | Nothing in flight | None |
 
+**The clocks.** On a drive the operating system's tick stopped on both cores at once, four times, and the interrupt watchdog restarted the panel. The probable cause is a fault known in this chip: a counter of its system timer loses part of its count, so that the tick stops or the panel's time runs backwards. The panel now compares both counters with a third clock and puts back what one lost within about a millisecond, tried on the bench with about 1,000 jumps made on purpose ([Blackbox](../../systems/blackbox.md)). Not seen yet with the fault itself. A jump during a long write to flash may still restart the panel.
+
 **Watchdogs.** The firmware sets none. The chip's standing ones, as the installed build tools configure them, are a 5 s watchdog on the shared core's idle time and a 300 ms watchdog on interrupts. So a task that spins without sleeping on the shared core restarts the panel after 5 s. A task that waits for ever, and anything at all on the drawing loop's core, is seen by neither. Three waits in the drawing loop have no time limit: for the screen's frame signal, for a band of the picture to be copied, and for the terrain strip helper. This is [readiness](../readiness.md) row C-4.
 
-**A crash.** The chip prints the fault, saves a memory dump and restarts. The cause of the last restart, the last six log lines and counts of crashes and brownouts are kept, and shown as an amber dot on the MENU key and a line on the Blackbox tab. No alert says the panel has restarted.
+**A crash.** The chip prints the fault, saves a memory dump and restarts. The cause of the last restart, the last six log lines and counts of crashes and brownouts are kept, and shown as an amber dot on the MENU key and lines on the Blackbox tab. The bar at the foot of the flight display says **PANEL RESTARTED**, with how the session ended and the count since power-on, for the start-up checks and 8 s more. It is not an alert and is not said aloud.
 
 **After a restart in flight:**
 
@@ -189,6 +191,8 @@ The panel is one ESP32-P4 with two cores. The drawing loop has one core; everyth
 | Brightness, volume, the aircraft, the mount, the flight plan, recent places | The approach being flown, and a declared glide |
 | The last position, saved at most once a minute | The flight director's mode and targets |
 | The pairing with the pod and the phone | The learned wind, which takes 20 s to learn again, and the learned offset between the two static sources |
+
+**How long it takes**, measured on the bench from the reset, after a watchdog restart and after a crash: the attitude in 1.6 s, the cabin's static in 1.7 s, the pod's airspeed and laser in 4.7 s, the pod's static in 6.7 s and the start-up checks settled in 7.6 s. GPS data comes in 1.6 s; on the last drive the receiver then reported interference for 27 to 35 s, which a change not yet driven is meant to end. A watchdog restart first waits 0.3 s for the watchdog and about 0.7 s for the memory dump.
 
 The panel always comes back on its own sensors, on the flight display. The screen draws within about half a second on the bench; the filter takes 2 s to settle; in a turn the horizon is withheld as **ATTITUDE ALIGNING** until it has settled and a speed has arrived. `Flights` `gnd-reboot` (by hand) darkens the panel for 2 s in a 25° turn: the attitude is back within 3 s of the airspeed and never more than 3° wrong in bank.
 

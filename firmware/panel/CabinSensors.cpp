@@ -46,7 +46,18 @@ void finishCommand(bool ok) {
     logNote("PANEL IMU command=%u %s", unsigned(pendingCommand), ok ? "ack" : "failed");
   pendingCommand = ImuCommand::None;
 }
+// The sensor's account of its last reset is in its product ID (SH-2 6.3.1): asked for after each one it
+// announces, without waiting for the answer, as the commands above.
+bool resetCauseWanted = false, resetUnasked = false;
+void takeProductId(const uint8_t* frame, unsigned len) {
+  if (!resetCauseWanted || frame[2] != controlChannel || (frame[1] & 0x80) || len < 4 + 16 || frame[4] != 0xf8) return;
+  resetCauseWanted = false;
+  start.resetCause = frame[5];
+  if (resetUnasked) logNote("PANEL IMU the sensor started again by itself: %s", imuResetName(frame[5]));
+  resetUnasked = false;
+}
 void checkCommandResponse(const uint8_t* frame, unsigned len) {
+  takeProductId(frame, len);
   if (pendingCommand == ImuCommand::None || frame[2] != controlChannel || (frame[1] & 0x80)) return;
   // The BNO085 can batch command replies and Get Feature Responses.
   for (unsigned i = 4; i < len;) {
@@ -235,8 +246,21 @@ bool enableImuReports() {
   return sent;
 }
 void openImuUart() {
+  // The driver's own state and its buffer in internal memory for this one port: its interrupt reads both,
+  // thousands of times a second, and from PSRAM each could wait on the display's reads.
+  heap_caps_malloc_extmem_enable(16384);
   Serial1.setRxBufferSize(4096);
   Serial1.begin(3000000, SERIAL_8N1, 48, 47);
+  heap_caps_malloc_extmem_enable(512);  // As setup left it.
+  // At 3 Mbaud the port's 128 bytes fill in 0.43 ms. The core empties them at 120, which leaves 27 us to
+  // get there: less than the radio's locks hold this core for. At 32 there are 320 us.
+  Serial1.setRxFIFOFull(32);
+  Serial1.onReceiveError([](hardwareSerial_error_t e) {
+    if (e == UART_FIFO_OVF_ERROR) start.overflows++;
+    else if (e == UART_BUFFER_FULL_ERROR) start.ringFull++;
+    else start.lineErrors++;
+  });
+  imuPortOpen = true;
   gpio_pullup_en(GPIO_NUM_48);  // As the GPS's (CabinGps.cpp): an open line idles, it does not chatter.
 }
 // A sensor that was already running is streaming, so a frame arrives at once. True when one does.
@@ -257,6 +281,7 @@ bool awaitSensor(uint32_t until) {
 // announce itself 85 ms later. Measured on the bench and proven on cold starts;
 // docs/design/decisions.md has the record.
 void wakeSensor() {
+  imuPortOpen = false;
   Serial1.end();
   digitalWrite(47, HIGH);
   pinMode(47, OUTPUT);
@@ -272,9 +297,10 @@ void wakeSensor() {
 void imuTask(void*) {
   openImuUart();
   awaitSensor(320);
-  bool silent = false;  // The last session heard nothing at all from the sensor.
+  uint32_t lostAt = 0;  // The last report before the stream stopped; 0 while there is one.
+  bool wake = false;  // The last session got no answer from the sensor (imuWakeNext).
   for (;;) {
-    if (silent) {
+    if (wake) {
       wakeSensor();
       if (awaitSensor(millis() + 200)) delay(20);
     }
@@ -283,17 +309,21 @@ void imuTask(void*) {
     start.sessions++;
     start.openedAt = millis();
     uint32_t framesBefore = start.frames;
+    bool answered = true;
     const char* fault = "could not open the sensor library";
     if (sh2_open(&transport, resetEvent, nullptr) == SH2_OK) {
       sh2_setSensorCallback(onSample, nullptr);
       uint32_t opened = millis(), started = opened, configuredAt = 0;
+      uint32_t causeAskedAt = 0;
       bool reportsSent = false, announced = false;
       for (;;) {
         sh2_service();
         uint32_t now = millis();
         if (resetSeen) {
           resetSeen = false;
-          announced = true;
+          if (announced) start.ownResets++, resetUnasked = true;
+          announced = resetCauseWanted = true;
+          causeAskedAt = 0;
           started = now;
           configuredAt = 0;
           reportsSent = false;
@@ -302,18 +332,29 @@ void imuTask(void*) {
         bool pose = freshSample(sample.poseAt, 650), mag = freshSample(sample.magAt, 650);
         // The sensor answers a reset within a quarter of a second. Silence for half a second
         // means the reset was not taken, and waiting longer will not change that.
-        if (!announced && !pose && now - opened >= 500) {
+        if (!announced && !pose && now - opened >= imuAnswerMs) {
           fault = "sensor did not answer the reset";
+          answered = false;
           break;
         }
         if (imuStreamLost(sample, now, started)) {
           fault = "no attitude stream";
+          if (!lostAt) lostAt = sample.gyroAt ? sample.gyroAt : now;
           break;
+        }
+        if (lostAt && pose) {
+          logNote("PANEL IMU attitude back %lu ms after the last report", (unsigned long)(now - lostAt));
+          lostAt = 0;
         }
         if (!configuredAt || ((!reportsSent || !pose || !mag) && now - configuredAt >= 700)) {
           configuredAt = now;
           reportsSent = enableImuReports();
           if (reportsSent && !start.reportsAt) start.reportsAt = now;
+        }
+        if (resetCauseWanted && reportsSent && controlChannel != 0xff && (!causeAskedAt || now - causeAskedAt >= 1000)) {
+          causeAskedAt = now;
+          uint8_t ask[6] = {6, 0, controlChannel, 0, 0xf9, 0};
+          writePacket(nullptr, ask, sizeof(ask));
         }
         if (pendingCommand != ImuCommand::None && now - commandAt >= 800) finishCommand(false);
         if (pendingCommand == ImuCommand::None) {
@@ -336,12 +377,12 @@ void imuTask(void*) {
       }
       sh2_close();
     }
-    silent = start.frames == framesBefore;
+    wake = imuWakeNext(start.frames != framesBefore, answered);
     logNote("PANEL IMU %s; session %lu restarting (bytes=%lu frames=%lu rejected=%lu wakes=%lu)", fault,
                   (unsigned long)start.sessions, (unsigned long)start.bytes, (unsigned long)start.frames,
                   (unsigned long)start.rejected, (unsigned long)start.wakes);
-    // A sensor that said nothing is woken at once. One that spoke gets a moment first.
-    if (!silent) delay(150);
+    // A sensor that did not answer is woken at once. One that did gets a moment first.
+    if (!wake) delay(imuPauseMs);
   }
 }
 }  // namespace

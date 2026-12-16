@@ -30,6 +30,7 @@ Data builders and bench tools. Run them from the project root. Python tools need
 | `Capture-Panel.ps1` | Saves the frame on the panel's screen as a PNG, after optional commands | Windows | [Capturing frames](../docs/guides/diagnostics.md#capturing-frames) |
 | `Bench-Panel.ps1` | Sends commands to the panel and prints the report lines after each | Windows | [Bench scripts](../docs/guides/diagnostics.md#bench-scripts) |
 | `Bench-Boots.ps1` | Resets the panel several times and prints each start's frame time and cache counters | Windows | [Bench scripts](../docs/guides/diagnostics.md#bench-scripts), [performance](../docs/design/performance.md) |
+| `soak.py` | Restarts the panel over and over, listens to each start, and counts those that restarted by themselves or had a clock go wrong and put right. `--rest` keeps it in reset before each, to cool. Its logs stay in `.private/soak` | Any, with `pyserial` | [Blackbox, the clocks](../docs/systems/blackbox.md) |
 | `Record-Pod.ps1` | Saves the pod's CSV rows (laser range, pressure, temperature) to a file | Windows | [Bench scripts](../docs/guides/diagnostics.md#bench-scripts) |
 | `card-upload.ps1` | Puts a file on the panel's SD card over USB while it runs | Windows | [Card uploads](../docs/guides/diagnostics.md#card-uploads-and-usb-disk) |
 

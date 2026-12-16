@@ -68,6 +68,7 @@ enum Type : uint8_t {
   MagType,      // The compass: the sensor's own error estimate and the field against the world's model, 5 Hz.
   HdgType,      // The heading from the gyro, the compass and the GPS track (HeadingFusion.h), 5 Hz.
   GpaType,      // With each GPS record: the receiver's PDOP, speed and track accuracy, and vertical speed.
+  HlthType,     // With PERF: the attitude sensor's link, the receiver's interference levels, phones, the chip's temperature.
   SkyType,      // The satellites in view and used, by constellation, and the strongest signals, about 1 Hz.
   FmtType = 128,  // Fixed by the format.
   UnitType,
@@ -112,6 +113,7 @@ constexpr Format formats[] = {
     {HdgType, "HDG", "QffBBffffffffff", "TimeUS,Hdg,Sig,Src,Ver,Cmp,CCor,GHdg,Apt,CNis,GNis,Dev,WN,WE,Air",
      "shd--hhhd--dKKK", "F--------------"},
     {GpaType, "GPA", "Qffff", "TimeUS,PDop,SAcc,CAcc,VSpd", "s-ndn", "F----"},
+    {HlthType, "HLTH", "QIIIIIIBBBf", "TimeUS,Frm,Rej,Ovf,Full,Line,Own,Jam,Spf,Phn,ChpT", "s---------O", "F----------"},
 };
 struct Unit {
   char id;
@@ -290,6 +292,14 @@ struct Perf {
   uint32_t dropped, used, written;   // Recorder: bytes refused, held in the ring, on the card.
   uint16_t writeWorstMs;             // The slowest card write since the last PERF.
 };
+struct Hlth {
+  uint64_t us;
+  uint32_t frames, rejected, overflows, ringFull, lineErrors;  // The attitude sensor's link, since power-on (ImuStart).
+  uint32_t ownResets;                                          // Its resets the panel did not ask for.
+  uint8_t jamming, spoofing;  // UBX-SEC-SIG: 0 unknown, 1 clear, 2 indicated, 3 critical or affirmed.
+  uint8_t phones;             // Joined to the panel's network.
+  float chipC;                // The chip's own temperature.
+};
 struct Boot {
   uint64_t us;
   uint32_t session;   // 0 until the card gives the session its number.
@@ -373,6 +383,10 @@ enum End : uint8_t { Running, PowerOff, Brownout, Crash, Watchdog, Restart, Rese
 inline const char* endName(uint8_t end) {
   static const char* const names[] = {"Recording", "Power off", "Brownout", "Crash", "Watchdog", "Restart", "Reset", "Unknown"};
   return names[end < 8 ? end : 7];
+}
+// An end nobody asked for.
+inline bool abnormal(uint8_t end) {
+  return end == Brownout || end == Crash || end == Watchdog;
 }
 // One slot of LOGS/INDEX.DAT, so the list of sessions opens without reading the logs.
 struct Summary {
@@ -465,6 +479,7 @@ struct BootInfo {
   uint8_t reason = 0;  // esp_reset_reason_t.
   uint8_t previousEnd = Unknown;
   uint32_t previousSession = 0, previousSeconds = 0, boots = 0;
+  uint32_t restarts = 0;  // Since power-on, those nobody asked for: crashes, watchdogs, brownouts.
   bool crashed = false;  // The last session panicked, and its core dump was found.
   char crashTask[16] = "";
   uint32_t crashPc = 0, crashRa = 0;
@@ -533,6 +548,60 @@ inline bool append(const uint8_t* record, uint32_t n) {
   ring.records++;
   return true;
 }
+// The log's last seconds, kept for the next start. The large memory keeps its contents through every reset but a
+// power-off, and these seconds are in no file yet: the card is written once a second and synced every five. So
+// what the card may lack is kept in a buffer of its own, with what it is written down beside it in RTC memory, and
+// the next start adds it to the file of the session that ended (BlackboxCard.h).
+//
+// The chip's start-up tests that memory by writing one word in every eight, at each address that divides by 32.
+// The buffer is laid out round them: 28 bytes of log after each such word. Kept in the ring itself, one word in
+// eight came back wrong.
+constexpr uint32_t heldBytes = 64 * 1024, heldCapacity = heldBytes / 32 * 28;  // Ten seconds and more.
+constexpr uint32_t heldPlace(uint32_t i) { return i / 28 * 32 + 4 + i % 28; }
+// `memory` starts at an address that divides by 32.
+inline void heldPut(uint8_t* memory, uint32_t at, const uint8_t* p, uint32_t n) {
+  while (n) {
+    uint32_t k = 28 - at % 28;
+    if (k > n) k = n;
+    memcpy(memory + heldPlace(at), p, k);
+    at += k, p += k, n -= k;
+  }
+}
+inline void heldGet(const uint8_t* memory, uint32_t at, uint8_t* out, uint32_t n) {
+  while (n) {
+    uint32_t k = 28 - at % 28;
+    if (k > n) k = n;
+    memcpy(out, memory + heldPlace(at), k);
+    at += k, out += k, n -= k;
+  }
+}
+struct Held {
+  uint32_t magic, session;
+  const uint8_t* memory;  // The buffer.
+  uint32_t count;         // Bytes of log in it.
+  uint32_t fileBytes;     // The file's length up to the first of them.
+  uint32_t dataCrc;       // Of those bytes.
+  char file[40];          // Its name (fileNameCapacity).
+  uint32_t crc;
+};
+constexpr uint32_t heldMagic = 0x324c4548;  // "HEL2"
+inline uint32_t crc32(const uint8_t* p, uint32_t n, uint32_t crc = 0);
+inline uint32_t heldCrc(const Held& h) { return crc32(reinterpret_cast<const uint8_t*>(&h), offsetof(Held, crc)); }
+// Whether what was kept lies in `memory`, this start's buffer, and is as it was left.
+inline bool heldSound(const Held& h, const uint8_t* memory) {
+  if (h.magic != heldMagic || h.crc != heldCrc(h) || h.memory != memory || !h.count || h.count > heldCapacity || !h.session ||
+      !h.file[0] || h.file[sizeof(h.file) - 1])
+    return false;
+  uint32_t crc = 0;
+  uint8_t piece[28];
+  for (uint32_t i = 0; i < h.count; i += 28) {
+    uint32_t n = h.count - i < 28 ? h.count - i : 28;
+    heldGet(memory, i, piece, n);
+    crc = crc32(piece, n, crc);
+  }
+  return crc == h.dataCrc;
+}
+
 template <uint8_t type, class T>
 inline bool write(const T& body) {
   static_assert(sizeof(T) + 3 == lengths.of[type], "the payload matches the type's format");
@@ -704,7 +773,7 @@ inline void mark() {
 // ---- The USB stream's lines ---------------------------------------------------------------------------
 // GBX <sequence> <base64 of up to 192 bytes> <CRC-32 of those bytes, hex>. Text, so the stream can
 // share the port with every other line, and checked, so a garbled line is dropped, not decoded.
-inline uint32_t crc32(const uint8_t* p, uint32_t n, uint32_t crc = 0) {
+inline uint32_t crc32(const uint8_t* p, uint32_t n, uint32_t crc) {
   crc = ~crc;
   while (n--) {
     crc ^= *p++;

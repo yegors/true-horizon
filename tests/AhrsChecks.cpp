@@ -698,7 +698,8 @@ int main() {
   // Proves part of SNS-056.
   // The mount set while the sensor streams (the Calibrate keys): the stream is not lost, so the BNO085 task
   // does not restart the sensor and its filter at every tap, as it did three times in the road
-  // test. Silent for 2.2 s, it is.
+  // test. Silent for 1.2 s, it is (2.2 s until 15 December 2026, when a drive's 7 s without an attitude had
+  // the sensor's stream missed late and its reset sent twice before it was woken).
   {
     ImuProcessor p;
     uint32_t now = 1;
@@ -714,12 +715,18 @@ int main() {
       }
       lostWhileStreaming |= imuStreamLost(p.read(), now, 0);
     }
-    bool lostAfter = imuStreamLost(p.read(), now + 2300, 0);
-    bool earlyAfter = imuStreamLost(p.read(), now + 2000, 0);
-    std::printf("mount set five times while streaming: stream lost %d; silent 2.0 s %d, 2.3 s %d\n",
+    bool lostAfter = imuStreamLost(p.read(), now + 1300, 0);
+    bool earlyAfter = imuStreamLost(p.read(), now + 1100, 0);
+    std::printf("mount set five times while streaming: stream lost %d; silent 1.1 s %d, 1.3 s %d\n",
                 lostWhileStreaming, earlyAfter, lostAfter);
     CHECK(!lostWhileStreaming && !earlyAfter && lostAfter);
   }
+
+  // Proves SNS-162.
+  // A sensor that stops: woken through its receive line before the next session when it said nothing or did not
+  // answer its reset, and only then; and the steps to an attitude add up to under 3 s.
+  CHECK(imuWakeNext(false, true) && imuWakeNext(false, false) && imuWakeNext(true, false) && !imuWakeNext(true, true));
+  CHECK(imuRecoveryMs < 3000 && imuLostMs > 700);  // Over 0.7 s: the reports are asked for again first.
 
   std::puts("AHRS checks passed");
   return 0;

@@ -17,6 +17,16 @@ Check checks[checkCount] = {{"Display"},   {"Attitude"}, {"Cabin static"}, {"Com
 const char *bootHeadline = "", *bootHint = "";
 Tint bootColour{};  // The headline's: ice while starting, green when ready, amber when something needs a look.
 char bootHintText[64];
+// A restart nobody asked for is told: the picture went and came back, and the pilot should know that it was the
+// panel and not the aircraft, and whether it keeps doing so. In amber, in place of the checks' headline, until
+// they have settled and restartToldMs more. After that Settings' amber dot and the Blackbox tab have it.
+constexpr uint32_t restartToldMs = 8000;
+bool startedByFault() {
+  return blackbox::boot.restarts && blackbox::abnormal(blackbox::boot.previousEnd);
+}
+const char* restartLine() {
+  return fmt("%s " DOT " %lu since power-on", blackbox::endName(blackbox::boot.previousEnd), (unsigned long)blackbox::boot.restarts);
+}
 
 void startBoot(uint32_t now) {
   bootStartedAt = now ? now : 1;
@@ -156,7 +166,14 @@ void evaluateStartup(uint32_t now) {
   // The bar goes back to navigation shortly after the last check settles: at once when all is
   // well, after a few seconds when something needs a look. Never later than 25 s.
   bool trouble = cautions || failures;
-  if ((bootReadyAt && now - bootReadyAt > (trouble ? 5000u : 1400u)) || t > 25000) booting = false;
+  uint32_t stays = startedByFault() ? restartToldMs : trouble ? 5000 : 1400;
+  if (startedByFault()) {
+    bootHeadline = "PANEL RESTARTED";
+    bootColour = tint::Amber;
+    snprintf(bootHintText, sizeof(bootHintText), "%s", restartLine());
+    bootHint = bootHintText;
+  }
+  if ((bootReadyAt && now - bootReadyAt > stays) || t > 25000) booting = false;
 }
 // Start-up, reported where navigation will be: what the panel is waiting for, and one
 // segment for each of the nine systems.
