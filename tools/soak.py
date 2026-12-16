@@ -23,7 +23,7 @@ import time
 
 BANNER = re.compile(rb"rst:0x[0-9a-f]+ \(([^)]*)\)|ESP-ROM:")
 # The lines that say why, printed by the start after.
-WHY = re.compile(r"PANEL BBOX (start reason|previous session|the loop was|crash in)|PANEL TICK|PANEL CLOCKS|Guru|panic|abort\(\)")
+WHY = re.compile(r"PANEL BBOX (start reason|previous session|the loop was|crash in)|PANEL TICK|PANEL CLOCKS?|Guru|panic|abort\(\)")
 
 
 def wilson(bad, n, z=1.96):
@@ -131,8 +131,9 @@ def main():
             bad += failed
             build = re.search(r"PANEL BUILD .*?commit=(\S+)", text)
             row = {"start": i, "ran_s": round(ran, 1), "restarted": failed, "build": build.group(1) if build else None}
-            # A tick that stopped and was brought back (TickWatch.h): no restart, and the thing looked for all the same.
-            ticks = [x.strip()[:400] for x in text.split("\n") if "PANEL TICK" in x and "session before" not in x]
+            # A clock that jumped and was put right, or a tick brought back (TickWatch.h): no restart, and the thing
+            # looked for all the same.
+            ticks = [x.strip()[:400] for x in text.split("\n") if re.search(r"PANEL (TICK|CLOCK) ", x) and "session before" not in x]
             if ticks:
                 row["tick"] = ticks[:8]
                 caught += 1
@@ -151,7 +152,7 @@ def main():
             log.flush()
             lo, hi = wilson(bad, done)
             print(f"start {i}: " + (f"RESTARTED at {ran:.1f} s" if failed else f"ran {ran:.0f} s")
-                  + (", TICK STOPPED and brought back" if ticks else "")
+                  + (", A CLOCK WENT WRONG and was put right" if ticks else "")
                   + f"   {bad} of {done} failed ({100 * lo:.0f} to {100 * hi:.0f} %), {caught} caught", flush=True)
             if args.stop_after and bad >= args.stop_after:
                 break

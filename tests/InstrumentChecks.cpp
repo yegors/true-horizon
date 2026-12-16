@@ -120,6 +120,38 @@ void tickWatchChecks() {
   now.part[Config] ^= 1u << 29, now.part[Line1] = 0;
   assert(changed(good, now) == (1u << Config | 1u << Line1));
   for (int i = 0; i <= Failed; i++) assert(cureName(i)[0]);
+  // The two counters against the third clock. Each loses one half of its 52 bits, as the chip does it (ESP-IDF issue
+  // 18899: 0xb0a5b3de9 to 0xb08000000 and the 299 ms after it), and is told from the others by the two that agree.
+  constexpr uint64_t low = (1ull << 26) - 1;
+  Clocks was{{0xb0a5b3de9ull, 0xb0a5b3de9ull + 40}, 5000000};
+  auto after = [&](uint32_t us) { return Clocks{{was.unit[0] + us * 16ull, was.unit[1] + us * 16ull}, was.ref + us}; };
+  for (uint32_t us : {1u, 1000u, 30000u, 4000000u}) assert(jumped(was, after(us)) == NoJump);
+  Clocks c = after(1000);
+  c.unit[1] = (was.unit[1] & ~low) + 16000;
+  assert(jumped(was, c) == TickJumped && strayed(was, c, 1) == -int64_t(was.unit[1] & low));
+  assert(c.unit[1] - strayed(was, c, 1) == after(1000).unit[1]);  // What is put back.
+  c = after(1000);
+  c.unit[0] &= low;
+  assert(jumped(was, c) == TimerJumped && strayed(was, c, 0) % (1ll << 26) == 0);
+  c.unit[1] &= ~low;
+  assert(jumped(was, c) == BothJumped);
+  c = after(1000);
+  c.unit[0] += 1ull << 33;  // Forward too.
+  assert(jumped(was, c) == TimerJumped && strayed(was, c, 0) == 1ll << 33);
+  c = after(1000);
+  c.ref = 12;  // The third clock's own jump: the two are left alone.
+  assert(jumped(was, c) == RefJumped);
+  c = after(1000);
+  c.unit[0] += 8 * 16, c.unit[1] += 30 * 16;  // Read a little apart.
+  assert(jumped(was, c) == NoJump);
+  // The tick's own count of what is due: never from a count that has gone back, or a second and more ahead.
+  assert(ticksDue(16000, 16000) == 0 && ticksDue(16000, 31999) == 0 && ticksDue(16000, 32000) == 1 && ticksDue(0, 300 * 16000) == 300);
+  assert(ticksDue(0xb0a5b3de9ull, 0xb08000000ull) == -1 && ticksDue(16000, 15999) == -1);
+  // And a time: from the last right count or a moment after, the guard held off by a write to flash or not.
+  assert(believed(was.unit[0], was.unit[0]) && believed(was.unit[0], was.unit[0] + 16000) && believed(was.unit[0], was.unit[0] + 400 * 16000));
+  assert(!believed(was.unit[0], was.unit[0] & ~low) && !believed(was.unit[0], was.unit[0] & low));
+  assert(!believed(was.unit[0], was.unit[0] + (1ull << 26)) && !believed(was.unit[0], was.unit[0] + (1ull << 33)));
+  assert(ticksDue(0, 1000 * 16000) == -1 && ticksDue(0, (1ull << 33) + (1ull << 27)) == -1);
 }
 int main() {
   staticPairChecks();
