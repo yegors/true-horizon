@@ -45,3 +45,26 @@ The instrument underneath stays the same. The layout, the words, the meaning of 
 - Does it look finished: aligned, evenly spaced and like the other pages?
 - Does any colour or movement suggest a meaning it does not have?
 - On the panel, does it keep the frame rate?
+
+## Where it stands
+
+Pictures from 17 December 2026, all from the simulator. The panel's come from the desktop checks (`RenderScreens`). The app's come from its web build beside the panel in the showcase, drawn in software without a graphics processor, so the light is flatter than on a phone.
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/panel-wind-oat-gps.png" alt="The panel flying into a light wind" width="100%"><br><sub>Into the wind: the headwind and the crosswind under the wings, the whole wind's speed on the heading strip where it comes from, the outside air under the speed column, and the GPS chip, a satellite and the count with no colour while all is well.</sub></td>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/panel-dead-reckoning.png" alt="The panel on dead reckoning" width="100%"><br><sub>Three minutes after the fix went: the alert list says DR and for how long, the GPS chip how far out the position may be. Each said once.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/panel-alert-log.png" alt="The panel's alert log" width="100%"><br><sub>The alert log: every alert and list entry since power-on, with when it came, when it went and for how long.</sub></td>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/panel-altimeter-card.png" alt="The altimeter card" width="100%"><br><sub>The altimeter card against the altitude column: the two altitudes side by side, the setting being dialled in ice, STD and GPS presets, Cancel and Set.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/panel-curtain-followed.png" alt="The curtain being followed" width="100%"><br><sub>A heading flown with no altitude set: the curtain is green all along while it is followed, as the tunnel is.</sub></td>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/app-cruise.png" alt="The app in cruise" width="100%"><br><sub>The app, the same instrument drawn with more: the wind, the outside air, the GPS chip and the track as on the panel.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/app-gps-lost.png" alt="The app as the GPS is lost" width="100%"><br><sub>The app as the GPS goes: the caution in the middle, DR in the alert list with its time, and the chip's words, all composed by the panel.</sub></td>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/app-alert-log.png" alt="The app's alert log" width="100%"><br><sub>The app's alert log, of what the app saw: an approach, its minimums and missed approach, and a terrain warning.</sub></td>
+</tr>
+</table>
