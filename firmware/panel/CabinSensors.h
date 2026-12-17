@@ -75,6 +75,9 @@ inline volatile bool imuPortOpen = false;
 // guard's own look does every 10 ms (TickWatch.h). After a power-on in December 2026 a write met the port's
 // clock off 8 s in, between two of those looks, and the panel restarted. Null until the guard has started.
 inline void (*imuPortCheck)() = nullptr;
+// For the bench (jbench o, TickWatch.h): one frame flag written to the sensor, a frame with nothing in it,
+// with the port's clocks looked at first or not. Nothing while the port is closed.
+void imuWriteFlag(bool looked);
 inline const char* imuResetName(uint8_t cause) {
   static const char* const names[] = {"not said", "power on", "its own program", "its watchdog", "its reset pin"};
   return cause < 5 ? names[cause] : "another cause";

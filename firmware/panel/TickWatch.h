@@ -695,6 +695,16 @@ void breakTick(char how) {
     case 'r': *routeRegister(1) = 0; break;
     case 's': HP_SYS_CLKRST.soc_clk_ctrl1.reg_uart1_sys_clk_en = 0; break;  // The sensor's port, its register clock.
     case 'q': HP_SYS_CLKRST.peri_clk_ctrl111.reg_uart1_clk_en = 0; break;   // And its baud clock.
+    // The port's bus, register and baud clocks off, and a byte written to the sensor at once, before the 10
+    // ms look: the write looks first and puts them back. On this panel a write with them off, or with the
+    // port held in reset, did not fault even without the look, so this shows the look working, not the road's
+    // crash prevented.
+    case 'o':
+      HP_SYS_CLKRST.soc_clk_ctrl2.reg_uart1_apb_clk_en = 0;
+      HP_SYS_CLKRST.soc_clk_ctrl1.reg_uart1_sys_clk_en = 0;
+      HP_SYS_CLKRST.peri_clk_ctrl111.reg_uart1_clk_en = 0;
+      imuWriteFlag(true);
+      break;
     case 'd':  // Both of that port's pins let go: the sensor is neither heard nor told until its task opens the port again.
       esp_rom_gpio_connect_in_signal(GPIO_MATRIX_CONST_ONE_INPUT, UART1_RXD_PAD_IN_IDX, false);
       esp_rom_gpio_connect_out_signal(47, SIG_GPIO_OUT_IDX, false, false);

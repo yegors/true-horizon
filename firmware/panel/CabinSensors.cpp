@@ -393,6 +393,15 @@ void imuTask(void*) {
   }
 }
 }  // namespace
+void imuWriteFlag(bool looked) {
+  if (!imuPortOpen) return;
+  if (looked) {
+    byteOut(0x7e);
+    return;
+  }
+  Serial1.write(uint8_t(0x7e));
+  delayMicroseconds(200);
+}
 void beginCabinSensors() {
   // On core 0, with everything else that is not drawing. The task opens the sensor's UART, and a
   // UART's interrupt stays on the core that opened it: left to start on either core, one start in
