@@ -253,7 +253,10 @@ def describe(name, r):
         firmware = f"firmware {r['Ver']}+{r['Git']}, " if r.get("Ver") else ""
         return f"boot: {RESETS.get(r['Reason'], r['Reason'])}, start {r['Boots']}, {firmware}built {r['Build']}{prev}"
     if name == "CRSH":
-        return f"crash: task {r['Task']} pc=0x{r['PC']:08x} ra=0x{r['RA']:08x} mcause=0x{r['Cause']:x} mtval=0x{r['Tval']:x}"
+        # A watchdog's dump has no exception: what is in its two registers then is left over, not a cause.
+        cause = r["Cause"] & 0x7FFFFFFF
+        registers = f" mcause=0x{r['Cause']:x} mtval=0x{r['Tval']:x}" if cause < 64 else " (no exception: a watchdog)"
+        return f"crash: task {r['Task']} pc=0x{r['PC']:08x} ra=0x{r['RA']:08x}{registers}"
     return None
 
 
@@ -471,11 +474,12 @@ class _Latest:
         return self.r.get(key, float("nan"))
 
 
-def drive_report(path, trim, banners, span=None):
+def drive_report(path, trim, banners, span=None, carried=True):
     """One drive as a section of Markdown with no position in it: no latitude or longitude, no place's name,
     no altitude (differences only) and no time of day. What is measured in motion leaves out the first and
     last `trim` seconds, to reduce endpoint detail; or, with `span`, is only what lies between
-    those two times in seconds from power-on (None for an end left open), for a part of a drive on its own."""
+    those two times in seconds from power-on (None for an end left open), for a part of a drive on its own.
+    `carried` False: the pod was left behind on purpose, so a link never made is not a failure."""
     reader, records = read_log(path)
     out = []
     times = [r["TimeUS"] for _, r in records if "TimeUS" in r]
@@ -501,7 +505,8 @@ def drive_report(path, trim, banners, span=None):
     heading_err, heading_kind, turn_err, roll_turns, ias_gs = [], None, [], [], []
     heading_pairs, variations = [], []
     bands = {name: {"s": 0.0, "cabin": [], "pod": [], "between": []} for name, _, _ in BANDS}
-    att_rows = att_out = 0
+    att_rows = att_out = 0  # From moving off: before it, the unit is being set in its place and turned about.
+    att_before, att_gaps, moved_at = 0.0, [], None  # Seconds with none before then; (time, none) of each ATT.
     verdict_s, hdg_last = {}, None
     pod_rows = drops = 0
     pod_s = pod_linked_s = 0.0  # By time, not by records: the pod's are written at the rate its samples come.
@@ -517,8 +522,7 @@ def drive_report(path, trim, banners, span=None):
         inside = first <= t <= last
         if name == "ATT":
             att.r = r
-            att_rows += 1
-            att_out += r["Roll"] != r["Roll"]
+            att_gaps.append((t, r["Roll"] != r["Roll"]))
         elif name == "ENV":
             env.r = r
         elif name == "AIR":
@@ -566,7 +570,8 @@ def drive_report(path, trim, banners, span=None):
                 chips[chip.group(1)] = chips.get(chip.group(1), 0) + 1
             if "the loop was at" in m or re.search(r"BBOX (crash|older crash dump) in task", m):
                 messages.append(re.sub(r"^.*BBOX ", "", m).strip())
-            if re.search(r"TICK stopped|TICK counters|IMU port changed|IMU the sensor started again", m):
+            if re.search(r"TICK stopped|TICK counters|IMU port changed|IMU the sensor started again|CLOCK .* (jumped|stopped)|"
+                         r"TERRAIN (slow request|a request has run)|BBOX an earlier restart", m):
                 messages.append(m.strip())
             if "Pod restarted" in m:
                 restarts += 1
@@ -592,6 +597,8 @@ def drive_report(path, trim, banners, span=None):
                 prev_track = None
                 continue
             knots = r["Spd"] * KT
+            if moved_at is None and knots > 5:
+                moved_at = t
             sats.append(r["NSats"])
             track_rate = None
             dt = t - prev_track[0] if prev_track is not None else 0  # Since the fix before, for the time in a band.
@@ -702,6 +709,17 @@ def drive_report(path, trim, banners, span=None):
                 p95 <= L["roll_p95"])
         else:
             row("Attitude: roll shown in turns", "not measured: no turn hard enough")
+    # A session a restart began counts from its start: what the restart cost is not setting up.
+    if boots and boots[0]["PrevEnd"] in (2, 3, 4):
+        moved_at = start
+    for (t, none), (t2, _) in zip(att_gaps, att_gaps[1:] + [(None, None)]):
+        if moved_at is not None and t >= moved_at:
+            att_rows += 1
+            att_out += none
+        elif none and t2 is not None and t2 - t < 1:
+            att_before += t2 - t
+    if att_before >= 1:
+        row("Attitude: none before moving off", f"{att_before:.0f} s, the unit being set in its place (not counted below)")
     if att_rows:
         share = 100 * att_out / att_rows
         row("Attitude: time with none", f"{share:.2f} %", f"{L['attitude_out']} %", share <= L["attitude_out"])
@@ -724,7 +742,9 @@ def drive_report(path, trim, banners, span=None):
                 f"({steady[4]} stretches of 10 s)")
         else:
             row("Airspeed: at a speed held above 40 kt", "not measured: under three stretches of 10 s within 1.5 kt")
-    if pod_rows and not pod_linked_s:
+    if not carried:
+        row("Pod", "left behind on purpose" + (": yet it linked" if pod_linked_s else ""))
+    elif pod_rows and not pod_linked_s:
         row("Pod: linked", "never", f"{L['pod_linked']} %, no gap over {L['pod_gap_s']} s", False)
     elif pod_rows:
         share = 100 * pod_linked_s / pod_s
@@ -840,7 +860,7 @@ def cmd_drive(args):
     """A validation drive's report (docs/certification/drives.md), a section for each log."""
     banners = banner_names()
     for path in args.files:
-        print("\n".join(drive_report(path, args.trim, banners, (args.since, args.until))))
+        print("\n".join(drive_report(path, args.trim, banners, (args.since, args.until), not args.no_pod)))
 
 
 def cmd_gpx(args):
@@ -1258,6 +1278,7 @@ def main():
     s = sub.add_parser("drive"); s.add_argument("files", nargs="+"); s.add_argument("--trim", type=float, default=180)
     s.add_argument("--from", dest="since", type=float, help="measure in motion only from this many seconds after power-on")
     s.add_argument("--until", type=float, help="and only until this many")
+    s.add_argument("--no-pod", action="store_true", help="the pod was left behind on purpose")
     s.set_defaults(run=cmd_drive)
     s = sub.add_parser("gpx"); s.add_argument("file"); s.add_argument("out"); s.set_defaults(run=cmd_gpx)
     s = sub.add_parser("crash"); s.add_argument("file"); s.add_argument("--elf"); s.set_defaults(run=cmd_crash)

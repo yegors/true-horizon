@@ -429,10 +429,13 @@ inline void noteChanges(uint32_t now, const Shown& s, const PodStatus& pod) {
     else if (c.settingOff)
       logNote("Check altimeter: GPS altitude %+.0f ft from it for 30 s, limit %.0f ft, ISA %+.0f C; no setting, good to %d.%02d",
               c.steadyFt, c.limitFt, c.deviationC, c.suggestBound / 100, c.suggestBound % 100);
-    else if (c.why != GpsAltitudeCheck::Judging)
+    else if (c.why != GpsAltitudeCheck::Judging) {
       // Not the same as agreeing: the check has stopped judging, and the setting may be as far off as it was.
       logNote("Altimeter setting no longer judged: %s", GpsAltitudeCheck::reason(c.why));
-    else if (!isfinite(c.steadyFt))
+      // Told, so its end is told too (below), however soon it comes. A reason gone within 5 s left the log
+      // saying the setting was not judged when it was, and a CHECK ALTIMETER followed with nothing between.
+      f.altimeterWhy = uint8_t(c.why);
+    } else if (!isfinite(c.steadyFt))
       logNote("Altimeter setting judged afresh: a new setting, or GPS altitude lost");
     else
       logNote("Altimeter agrees with GPS altitude: %+.0f ft from it, limit %.0f ft", c.steadyFt, c.limitFt);

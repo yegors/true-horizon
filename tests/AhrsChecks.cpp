@@ -2,9 +2,11 @@
 #include "../firmware/panel/Ahrs.h"
 #include "../firmware/panel/GpsAttitude.h"
 #include "../firmware/panel/ImuProcessing.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <utility>
 
 // Unlike assert(), active in optimized builds.
 #define CHECK(condition)                                                                 \
@@ -727,6 +729,40 @@ int main() {
   // answer its reset, and only then; and the steps to an attitude add up to under 3 s.
   CHECK(imuWakeNext(false, true) && imuWakeNext(false, false) && imuWakeNext(true, false) && !imuWakeNext(true, true));
   CHECK(imuRecoveryMs < 3000 && imuLostMs > 700);  // Over 0.7 s: the reports are asked for again first.
+
+  // Proves part of SNS-165.
+  // The BNO085 task given a pass on one tick in three (the rest taken by tasks of its priority), the sensor
+  // sending 380 frames a second of 23 bytes into the port's 4,096-byte buffer for a minute: taking every
+  // frame waiting, the buffer never holds more than a pass's worth; taking one a pass, as before, it fills
+  // within seconds.
+  {
+    auto run = [](bool all) {
+      int waiting = 0, worst = 0, full = 0;
+      double owed = 0;
+      for (int tick = 0; tick < 60000; tick++) {
+        owed += 380 / 1000.0;
+        for (; owed >= 1; owed -= 1)
+          if ((waiting + 1) * 23 <= 4096)
+            waiting++;
+          else
+            full++;
+        if (tick % 3) continue;
+        auto takeOne = [&] { return waiting > 0 ? (waiting--, true) : false; };
+        if (all)
+          imuTakeWaiting(takeOne);
+        else
+          takeOne();
+        worst = std::max(worst, waiting);
+      }
+      return std::make_pair(worst, full);
+    };
+    auto every = run(true), one = run(false);
+    std::printf(
+        "sensor frames at a pass in three ticks: every frame waiting, worst %d left and %d lost; one a pass, "
+        "%d and %d\n",
+        every.first, every.second, one.first, one.second);
+    CHECK(every.second == 0 && every.first <= 2 && one.second > 0);
+  }
 
   std::puts("AHRS checks passed");
   return 0;

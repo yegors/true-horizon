@@ -388,6 +388,32 @@ inline const char* endName(uint8_t end) {
 inline bool abnormal(uint8_t end) {
   return end == Brownout || end == Crash || end == Watchdog;
 }
+// Restarts nobody asked for whose account no session has recorded yet, kept through each restart until one
+// does (BlackboxCard.h, the crash trail). After one power-on in December 2026 the panel restarted three times
+// in a minute: the second start crashed before the card was ready, the third told of that crash, and nothing
+// told of the first.
+struct Unrecorded {
+  struct End {
+    uint8_t end;       // End.
+    uint32_t seconds;  // How long that start had run.
+    char task[16];     // The crashed task, from the dump, or empty.
+    uint32_t pc;
+  };
+  static constexpr int kept = 3;
+  End end[kept];
+  uint8_t count;
+  // A start's: the earlier ends still waiting, and the one before this start if it was nobody's asking. The
+  // oldest go first once there are more than kept.
+  void add(const End& e) {
+    if (!abnormal(e.end)) return;
+    if (count >= kept) {
+      for (int i = 1; i < kept; i++) end[i - 1] = end[i];
+      count = kept - 1;
+    }
+    end[count++] = e;
+  }
+};
+
 // One slot of LOGS/INDEX.DAT, so the list of sessions opens without reading the logs.
 struct Summary {
   uint32_t magic;  // summaryMagic when the slot is used.

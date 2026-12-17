@@ -136,10 +136,11 @@ inline const char* jumpName(uint8_t which) {
   }
 }
 
-// The attitude sensor's serial port, which shares two of those registers: its clocks and resets. In the same drives
-// its interrupt met a port that was not there (a load fault at its receive buffer), and its stream once stopped
-// until the port was opened again. On the bench the baud clock turned off does the first: the next access to that
-// buffer, at the same address, is a fault and a crash. Ten milliseconds is usually sooner than the next access.
+// The attitude sensor's serial port, which shares two of those registers: its clocks and resets. In the same
+// drives its interrupt met a port that was not there (a load fault at its receive buffer), and its stream
+// once stopped until the port was opened again. On the bench the baud clock turned off does the first: the
+// next access to that buffer, at the same address, is a fault and a crash. Ten milliseconds is usually sooner
+// than the next access, and the panel's own writes look first (checkPort).
 constexpr int portParts = 4;
 inline const char* portPartName(int p) {
   static const char* const names[portParts] = {"bus clock", "register clock", "baud clock", "reset"};
@@ -517,21 +518,28 @@ Port readPort() {
 Port portGood, portWas;
 volatile uint32_t portSaid = 0, portChanges = 0, portChanged = 0, portAtMs = 0;
 bool havePort = false;
+// From the guard's look and from the sensor's task before each byte it writes (imuPortCheck): one at a time.
+portMUX_TYPE portLock = portMUX_INITIALIZER_UNLOCKED;
 void lookAtPort(uint32_t now) {
   if (!imuPortOpen) {
     havePort = false;
     return;
   }
+  portENTER_CRITICAL_SAFE(&portLock);
   Port p = readPort();
   if (!havePort) {
     portGood = p;
     havePort = true;
+    portEXIT_CRITICAL_SAFE(&portLock);
     return;
   }
   uint32_t bits = 0;
   for (int i = 0; i < portParts; i++)
     if (p.part[i] != portGood.part[i]) bits |= 1u << i;
-  if (!bits) return;
+  if (!bits) {
+    portEXIT_CRITICAL_SAFE(&portLock);
+    return;
+  }
   auto& c = HP_SYS_CLKRST;
   if (bits & 1) c.soc_clk_ctrl2.reg_uart1_apb_clk_en = portGood.part[0];
   if (bits & 2) c.soc_clk_ctrl1.reg_uart1_sys_clk_en = portGood.part[1];
@@ -541,6 +549,12 @@ void lookAtPort(uint32_t now) {
   portChanged = bits;
   portAtMs = now;
   portChanges = portChanges + 1;
+  portEXIT_CRITICAL_SAFE(&portLock);
+}
+// Before each byte written to the sensor: the look every 10 ms is usually sooner than the next access, but
+// once, 8 s after a power-on, a write came first (CabinSensors.h, imuPortCheck).
+void checkPort() {
+  lookAtPort(nowMs());
 }
 // The guard goes by its own clock's alarm, which a jump of that clock would leave as far away as the tick's.
 void keepGuard() {
@@ -585,6 +599,7 @@ void begin(volatile uint32_t* times) {
   tickTaken[1] = takeTick();  // This core's: setup runs on core 1.
   if (!guarding) logNote("PANEL CLOCK guard did not start: a jump of the chip's counters will restart the panel");
   if (!tickTaken[0] || !tickTaken[1]) logNote("PANEL CLOCK the tick's own handler stayed on core %s: a jump while it runs will restart the panel", tickTaken[1] ? "0" : tickTaken[0] ? "1" : "0 and 1");
+  imuPortCheck = checkPort;
   const esp_timer_create_args_t args = {look, nullptr, ESP_TIMER_TASK, "tick_watch", true};
   if (esp_timer_create(&args, &timer) == ESP_OK) esp_timer_start_periodic(timer, lookUs);
 }

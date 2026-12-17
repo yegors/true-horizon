@@ -71,6 +71,10 @@ struct ImuStart {
 };
 // The attitude sensor's serial port is open, and its clocks are to stay as they are (TickWatch.h).
 inline volatile bool imuPortOpen = false;
+// Called before each byte the panel writes to that port: its clocks looked at and put back first, as the
+// guard's own look does every 10 ms (TickWatch.h). After a power-on in December 2026 a write met the port's
+// clock off 8 s in, between two of those looks, and the panel restarted. Null until the guard has started.
+inline void (*imuPortCheck)() = nullptr;
 inline const char* imuResetName(uint8_t cause) {
   static const char* const names[] = {"not said", "power on", "its own program", "its watchdog", "its reset pin"};
   return cause < 5 ? names[cause] : "another cause";
