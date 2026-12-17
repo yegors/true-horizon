@@ -1193,6 +1193,26 @@ int main(int argc, char** argv) {
     shown.iasPill = false;
     fill();
     assert(!(f.valid & Valid::SpeedTrend) && f.speedTrendKt == 0);
+    // The OAT cell under the speed column, as drawOutsideAir writes it: a figure only for a temperature measured,
+    // in amber for a stand-in's; dashes for a stand-in never compared with the SHT41, and for the standard day.
+    {
+      AirTempFeed keptAir = ::airTemp;
+      float keptC = outsideAirC;
+      const char* keptStandIn = airTempStandIn;
+      ::airTemp.source = AirTempSource::Probe, ::airTemp.standardDay = false, outsideAirC = -3.4f, airTempStandIn = nullptr;
+      fill();
+      assert((f.airTemp & AirTemp::Measured) && !(f.airTemp & AirTemp::Amber) && f.outsideAirC10 == -34);
+      ::airTemp.source = AirTempSource::PodChip, ::airTemp.chipLearned = false, airTempStandIn = "OAT POD BOX";
+      fill();
+      assert(!(f.airTemp & (AirTemp::Measured | AirTemp::Amber)));
+      ::airTemp.chipLearned = true;
+      fill();
+      assert((f.airTemp & AirTemp::Measured) && (f.airTemp & AirTemp::Amber));
+      ::airTemp.standardDay = true;
+      fill();
+      assert(!(f.airTemp & (AirTemp::Measured | AirTemp::Amber)));
+      ::airTemp = keptAir, outsideAirC = keptC, airTempStandIn = keptStandIn;
+    }
     shown = keptShown;
     // The chips the panel stacks on the outside view, each its own bit: the heading's, the inhibit, the landing.
     auto keptVerdict = headingFusion.verdict;
@@ -1206,6 +1226,14 @@ int main(int argc, char** argv) {
     fill();
     assert((f.chips & Chip::HdgCompass) && !(f.chips & Chip::HdgDisagree) && (f.chips & Chip::TerrainInhibit) && (f.chips & Chip::LandingHere));
     headingFusion.verdict = keptVerdict, terrainInhibit = keptInhibit, landingHere.on = keptLanding, shown = keptShown;
+    // DRIVING, the top right's with SIM: in a car the phone shows it, and no wind, as the panel does.
+    assert(!(f.chips & Chip::Driving));
+    drivingMode = true;
+    fill();
+    assert(f.chips & Chip::Driving);
+    drivingMode = false;
+    fill();
+    assert(!(f.chips & Chip::Driving));
     // The heading box's tag: GPS when the heading is magnetic by the GPS track alone, as the panel writes it.
     auto keptHeading = cabinHeading;
     shown.hdg = true, cabinHeading.source = NorthRef::Magnetic, cabinHeading.gps = true;
@@ -1231,14 +1259,34 @@ int main(int argc, char** argv) {
       assert(!strcmp(sp.label, "SPD") && !strcmp(sp.value, "95") && sp.labelTone == Tone::Dim && sp.valueTone == Tone::Reaching);
       assert(!strcmp(hd.label, "HDG") && !strcmp(hd.value, "270" DEG) && hd.labelTone == Tone::Dim && hd.valueTone == Tone::Reaching);
       assert(!strcmp(al.label, "ALT") && !strcmp(al.value, "4,500") && al.labelTone == Tone::Dim && al.valueTone == Tone::Reaching);
+      // The track at the strip's right end, as the TRK head writes it.
+      const Head& tr = seen.words.trackHead[0];
+      assert(!strcmp(tr.label, "TRK") && !strcmp(tr.value, trackHead().value) && tr.labelTone == Tone::Dim && tr.valueTone == Tone::Ink);
       // No leg yet: the bar is the nearest aerodrome and where the position comes from, which
       // is the Nav message's own two lines, now with their tones.
       assert(seen.words.barLeft == BarLeft::Nearest && !strncmp(seen.words.barLabel, "NEAREST", 7) && seen.words.barTitle[0]);
       assert(strstr(seen.words.barWhere, " NM") && seen.words.barTitleTone == Tone::Ink && seen.words.barWhereTone == Tone::Dim);
-      // Proves SNS-041.
-      assert(seen.words.barRight == BarRight::Fix && !strncmp(seen.words.barLine, "TRK ", 4) && seen.words.barLineTone == Tone::Ink);
-      assert(!strncmp(seen.words.barDetail, "3D " DOT, 4) && strstr(seen.words.barDetail, " SAT") && seen.words.barDetailTone == Tone::Green);
+      // Nothing at the bar's right: the GPS is the panel's chip on the outside view (17 December 2026: it was a
+      // block at the bar's right). The Nav message still says where the position comes from.
+      assert(seen.words.barRight == BarRight::Nothing && !seen.words.barLine[0]);
       assert(!strncmp(seen.nav.positionLine, "GPS 3D", 6));
+      // The GPS chip instead, as the panel draws it: a 3D fix is the satellite in ink and the count, no words.
+      assert((seen.words.gpsFlags & GpsFlag::Shown) && (seen.words.gpsFlags & GpsFlag::Count) && !seen.words.gpsWords[0]);
+      assert(seen.words.gpsTone == Tone::Ink && seen.words.gpsCount == gps.satellites && seen.words.gpsCount > 0);
+      assert(!(seen.words.gpsFlags & GpsFlag::Sbas) == !gps.corrected);
+      // The altimeter card's GPS key, as the card has it (SNS-166).
+      assert(seen.words.baroGps == gpsCardSetting());
+      // Each row of the alert list timed under its chip's bit, from when it came up (here TERRAIN N/A: the simulated
+      // panel has no terrain store); the simulator's chips not timed.
+      for (int i = 0; i < 16; i++) {
+        const char* row = nullptr;
+        const FlightChips c = flightChips(shown);
+        for (const char* r : {c.attitude, c.heading, c.position, c.terrain, c.inhibit, c.landing})
+          if (r && seen.words.chipSince[i]) row = r;
+        assert(!seen.words.chipSince[i] || ((seen.flight.chips >> i) & 1));
+        assert(!seen.words.chipSince[i] || (row && alertLog.openOne(row, false)));
+      }
+      assert(seen.words.chipSince[7] && !seen.words.chipSince[4] && !seen.words.chipSince[5]);
       // And the nearest few, the first of them the one in barTitle.
       assert(seen.words.barNearCount >= 1 && seen.words.barNearCount <= 4 && !strcmp(seen.words.barNear[0].ident, seen.words.barTitle));
       assert(seen.words.barNear[0].miles[0] && strstr(seen.words.barNear[0].bearing, DEG));
@@ -1360,10 +1408,23 @@ int main(int argc, char** argv) {
     assert(!w.barFigure[0] && !w.barUnit[0] && !strcmp(w.barLine, "GLIDING") && w.barLineTone == Tone::Magenta);
     // Proves SNS-041, SNS-045.
     // Proves part of SNS-051.
-    // On dead reckoning the bar says so.
+    // On dead reckoning the GPS chip says so, and the bar keeps the leg's progress (17 December 2026: the bar
+    // said DR in its place, as the chip does).
     navNow.reckoned = true, glide::panel->spareFt = 1234, shown.placeUncertaintyNm = .42f;
+    PositionSource placeBefore = shown.placeSource;
+    shown.placeSource = PositionSource::DeadReckoning;
     fill();
-    assert(w.barRight == BarRight::Lines && !strcmp(w.barLine, "DR " DOT " " PLUSMINUS "0.4 NM") && w.barLineTone == Tone::Amber && !strncmp(w.barDetail, "GPS lost ", 9));
+    assert(w.barRight != BarRight::Lines || strncmp(w.barLine, "DR ", 3));
+    assert(!strcmp(gpsChip(shown).words, "DR " PLUSMINUS "0.4 NM") && gpsChip(shown).tint.tone == Tone::Amber);
+    // The phone is sent the chip's own words and tone, without the count: the position is not the GPS's.
+    assert(!strcmp(w.gpsWords, "DR " PLUSMINUS "0.4 NM") && w.gpsTone == Tone::Amber && (w.gpsFlags & GpsFlag::Shown) &&
+           !(w.gpsFlags & (GpsFlag::Count | GpsFlag::Sbas)));
+    // The alert list's DR row, timed from when the alert log saw it come up, under DR's own bit.
+    alertLog.step(shown, frameNow - 4000, nullptr, tint::Ice, flightChips(shown));
+    fill();
+    assert(w.chipSince[1] == frameNow - 4000 && Chip::DeadReckoning == 1u << 1);
+    assert(!w.chipSince[4] && !w.chipSince[5]);  // SIM and SIM PAUSED: not the list's.
+    shown.placeSource = placeBefore;
     *glide::panel = keptGlide;
     glide::panel->active = false;
     director.vertical = FlightDirector::Altitude;

@@ -124,7 +124,7 @@ In the air the panel says when the look-ahead cannot answer, as the TSO asks of 
 | **TERRAIN AVAILABLE**, advisory | The look-ahead has answered again for 5 s. | "Terrain available" |
 
 - **Once.** Each is shown, and so said, once. A higher alert makes it wait, not lapse: when the fix goes, **GPS LOST** has the first 8 s, then **TERRAIN N/A** shows for its 8 s. **TERRAIN AVAILABLE** shows for 20 s, as the other advisories that are not calls of the moment, or until the pilot puts it away with two taps ([Alerting](alerting.md)).
-- **Kept in sight.** While terrain alerting cannot work, an amber **TERRAIN N/A** or **TERRAIN FAIL** chip stays at the top right of the outside view, under the chips there when there are any (**ATT DISAGREE**, then **DR**, **NO POSITION**, **GPS INTERFERENCE** or **SIM**).
+- **Kept in sight.** While terrain alerting cannot work, an amber **TERRAIN N/A** or **TERRAIN FAIL** row stays in the alert list at the top left of the outside view, under the rows there when there are any (**ATT DISAGREE**, the heading's, then **DR**, **NO POSITION** or **GPS INTERFERENCE**).
 - **Not a loss.** Below the flying speed, and taking off or landing near an aerodrome, the look-ahead does not look, on purpose. When it could otherwise look (a store, a fix and a GPS altitude not doubted), that is not **TERRAIN N/A** and changes nothing.
 - **Why.** The line under the banner gives the cause, as "No GPS position or track", and **Settings → Systems → Terrain** shows what the look-ahead is doing: its phase, its clearance and the runway it is judged from.
 - **On the ground** nothing is said or shown of **TERRAIN N/A**, and landing clears its chip. In the air is the airborne state of [Alerting](alerting.md), or flying speed while that is not yet known, as at a power-on in flight. **TERRAIN FAIL** is not a loss that comes and goes: a store that failed its checks or a failed test keeps its chip on the ground too, and a failed test is said there.
@@ -167,7 +167,7 @@ A landing where the stores have no runway, or a store or a GPS seen to be wrong,
 - **What stops:** the path ahead (**TERRAIN**, **OBSTACLE** and their **PULL UP**), the laser's closure that stands in for it, and **TOO LOW**.
 - **The flight director's escape** is not begun, and one being flown ends at once with its alert.
 - **What goes on:** **SINK RATE** and its **PULL UP**, **DON'T SINK** and the height call, which has its own Off ([Height alerts](#height-alerts)). The speed, stall and attitude alerts are not the terrain alerting's and never stop.
-- **Shown** as a **TERRAIN INHIBIT** chip at the top right of the outside view, in ice blue as a mode the pilot chose is, for as long as it lasts. Nothing is said of it, and it is not **TERRAIN N/A**.
+- **Shown** as a **TERRAIN INHIBIT** row in the alert list at the top left of the outside view, in ice blue as a mode the pilot chose is, for as long as it lasts. Nothing is said of it, and it is not **TERRAIN N/A**.
 - **It lasts** until it is ended or the panel is switched off: it is never kept across a power-off. A failed store or a failed test is still **TERRAIN FAIL** while it is on.
 - For one landing off any runway, **LANDING HERE** under the alert is the better key ([Alerting](alerting.md#on-the-panel)): it ends itself in the climb.
 

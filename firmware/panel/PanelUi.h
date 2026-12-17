@@ -69,7 +69,7 @@ enum Action : uint8_t {
   NoAction,
   OpenSettings,
   OpenSystems,
-  OpenGpsDetail,  // Settings, Systems, with the GPS row chosen: the bar's GPS block.
+  OpenGpsDetail,  // Settings, Systems, with the GPS row chosen: the GPS chip.
   OpenDirect,
   OpenPlan,
   OpenBaro,
@@ -213,6 +213,9 @@ enum Action : uint8_t {
   TapNotice,             // A tap on an advisory's banner or the airspace strip. arg: the action one tap does
                          // there, done when no second follows within doubleTapMs; a second puts it away.
   PutAway,               // Two taps there: the advisory shown, or (arg OpenAirspace) the airspace told of, away.
+  OpenAlertLog,          // The alert list's key, or a fault's row: the log of what was told, over the view.
+  AlertLogPage,          // arg: 0 the newer page of the log, 1 the older.
+  CloseAlertLog,
 };
 struct Target {
   int16_t x, y, w, h;

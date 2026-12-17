@@ -169,6 +169,13 @@ struct GpsAltitudeCheck {
   int impliedSetting = 0;      // The setting that GPS altitude implies, hundredths; 0 when not compared.
   int suggested = 0;           // While `settingOff` and good to 0.10 inHg: that setting, to a hundredth.
   int suggestBound = 0;        // While `settingOff`: how far that setting may be out, hundredths.
+  // The altimeter card's GPS setting, shown whenever there is a GPS altitude, judged or not (SNS-166): the
+  // setting that would put the altimeter on the corrected GPS altitude now, steadied over about 3 s and moved
+  // only once it is 0.7 of a hundredth from what is shown. It does not hang on the setting in use, so setting
+  // it does not move it. `cardBound` is how far it may be out: the error budget as a setting. 0 with no GPS
+  // altitude.
+  float cardSettingF = NAN;
+  int cardSetting = 0, cardBound = 0;
   Silence why = Judging;
   float acknowledgedFt = NAN;  // `steadyFt` when the pilot last saw the advisory on the altimeter card.
   // The advisory, said once for each time it begins: owed until it has been on screen for `sayMs`.
@@ -287,6 +294,12 @@ struct GpsAltitudeCheck {
     float lowerCorrected = fmaxf(0, fminf(altimeterFt, altimeterFt + correctedFt) - field);
     limitFt = budgetFt(accuracyFt, lowerCorrected, ratio, measured, standardK((altimeterFt + field) / 2),
                        staticErrorFt);
+    {
+      float raw = settingFor(offsetFt(float(baroSetting)) + correctedFt);
+      cardSettingF = isfinite(cardSettingF) ? cardSettingF + (raw - cardSettingF) * fminf(1, step / 3000.f) : raw;
+      if (!cardSetting || fabsf(cardSettingF - float(cardSetting)) > .7f) cardSetting = int(lroundf(cardSettingF));
+      cardBound = int(lroundf(fabsf(settingFor(offsetFt(float(cardSetting)) + limitFt) - float(cardSetting))));
+    }
     // What stops the setting being judged now. A receiver that does not know its height to the setting's
     // floor is still settling: in the road test, at 60 ft of stated accuracy, it swung 280 ft
     // and back in a minute. Its heights are not history: a swing would be taken for a jump, and a value

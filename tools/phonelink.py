@@ -23,7 +23,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 
-VERSION = 6
+VERSION = 7
 PORT = 42086
 MAGIC = 0x4854  # "TH" as the bytes arrive
 
@@ -92,6 +92,8 @@ ENUMS = {
         ("Corrected", 3, "The stand-in is corrected by what it read beside the SHT41"),
         ("StandIn", 4, "Say the stand-in at the foot of the airspeed tape: OAT POD BOX, OAT CABIN or OAT ISA"),
         ("StandardDay", 5, "True airspeed is the standard day's, not from a temperature measured"),
+        ("Measured", 6, "The OAT cell under the speed column writes `outsideAirC10`: from the SHT41, or from a stand-in once it was compared beside the SHT41, and not the standard day's. Clear: dashes"),
+        ("Amber", 7, "The OAT cell's figure is in amber: a stand-in's, as the foot of the airspeed tape says"),
     ]),
     "Chip": ("bits", [
         ("AttDisagree", 0, "ATT DISAGREE"),
@@ -107,6 +109,7 @@ ENUMS = {
         ("HdgCompass", 10, "HDG COMPASS: the GPS is left out of the heading"),
         ("TerrainInhibit", 11, "TERRAIN INHIBIT, in ice: the pilot's inhibit, a mode chosen"),
         ("LandingHere", 12, "LANDING HERE, in ice: the pilot's forced landing, a mode chosen"),
+        ("Driving", 13, "DRIVING, in ice, at the top right with SIM: the panel is in a car (drivingMode), and shows no wind. Since version 7"),
     ]),
     "State": ("bits", [
         ("Sim", 0, "The simulator is flying, not the aircraft"),
@@ -220,14 +223,14 @@ ENUMS = {
     ]),
     "BarRight": ("enum", [
         ("Nothing", 0, "Nothing right of the left part"),
-        ("Position", 1, "`barLine` over `barDetail`, against the right edge: where the position comes from"),
+        ("Position", 1, "Retired in version 7 (17 December 2026): was where the position comes from, against the right edge, now the GPS chip (`gpsWords`). Never sent; not to be used again"),
         ("Lines", 2, "After a divider, `barLine` in semibold over `barDetail`"),
         ("Glide", 3, "After a divider, `barFigure` large with `barUnit` after it, or `barLine` when there is no figure; under it `barDetail`, small"),
         ("Progress", 4, "After a divider: `barHead` above; a line from the aircraft's chevron, `barProgress` of the way along, to the waypoint's dot; over the dot `barSideHead`, under it `barSide`; `barThen` under the line's start"),
         ("Minimums", 5, "After a divider, `barHead` over `barLine` in ice, as the MINIMUMS banner is: at the minimums"),
         ("Missed", 6, "After a divider, `barHead` over `barLine`"),
         ("OnPath", 7, "After a divider, `barHead` over `barLine`; against the right edge `barSideHead` over `barSide`"),
-        ("Fix", 8, "A GPS fix, against the right edge: `barLine` (the track) over a lamp in `barDetailTone` with `barDetail` after it (3D · 12)"),
+        ("Fix", 8, "Retired in version 7 (17 December 2026): was a GPS fix against the right edge, now the GPS chip and the TRK head. Never sent; not to be used again"),
         ("Approach", 9, "After a divider, `barHead` over `barLine`; against the right edge, level with the head, `barSide`"),
     ]),
     "CheckState": ("enum", [
@@ -242,6 +245,11 @@ ENUMS = {
         ("Recorder", 5, "The recorder has something to say: an amber dot on the Menu key"),
         ("Gliding", 6, "The engine is out: a tap on the altitude head opens the emergency page"),
         ("ViewAligning", 7, "The attitude is there and still being found, after a restart in a turn: no horizon, `viewLine` in its tone with the working mark, `viewDetail` under it in Dim. Not a failure: no caution"),
+    ]),
+    "GpsFlag": ("bits", [
+        ("Shown", 0, "The GPS chip is drawn, over the bar and left of the height's cell. Not while the panel starts"),
+        ("Count", 1, "`gpsCount` is written after the words, in Ink"),
+        ("Sbas", 2, "SBAS after the count, in Dim: the fix is corrected"),
     ]),
     "ProcedureFlag": ("bits", [("Final", 0, "The final approach fix"), ("MissedPoint", 1, ""), ("Missed", 2, "Part of the missed approach"), ("Hold", 3, "")]),
     "Result": ("enum", [
@@ -657,6 +665,7 @@ MESSAGES = {
         ("speedHead", "Head[1]", "", "The speed column's head: the selected speed. A tap opens the speed sheet"),
         ("headingHead", "Head[1]", "", "The heading strip's left end: the selected heading, or the course of the leg flown. A tap opens the heading sheet"),
         ("altitudeHead", "Head[1]", "", "The altitude column's head: the selected altitude. A tap opens the altitude sheet"),
+        ("trackHead", "Head[1]", "", "The heading strip's right end, the heading head's twin: TRK and the GPS track, with a satellite before TRK. No tap. Empty while the panel starts, and while the heading box is itself the GPS track (its GPS tag)"),
         ("pad2", "u16", "", ""),
         ("pad3", "u16", "", ""),
         ("barLabel", "char[28]", "", "NEAREST, NEAREST · DR, NEAREST TO LAST POSITION"),
@@ -666,8 +675,8 @@ MESSAGES = {
         ("barMark", "char[8]", "", "GLIDE when the nearest aerodrome is within a glide. Green"),
         ("barText", "char[120]", "", "MissedText: the plate's words for after the coded missed approach. Ink"),
         ("barHead", "char[20]", "", "FROM LAST POSITION, MINIMUMS, MISSED APPROACH, PATH, PATH · ADVISORY, APPROACH"),
-        ("barLine", "char[56]", "", "GPS 3D · 9 SAT, NO POSITION, DR · ±0.4 NM, GLIDING, On path, 120 ft high, Climb to 3,000, the minimums, the approach's name"),
-        ("barDetail", "char[40]", "", "TRK 152°, Figures from the last position, GPS lost 2 min ago, BEST GLIDE 65 KT · 3:20"),
+        ("barLine", "char[56]", "", "NO POSITION, PAST KBFI, GLIDING, On path, 120 ft high, Climb to 3,000, the minimums, the approach's name"),
+        ("barDetail", "char[40]", "", "Figures from the last position, On along its course, 152°, BEST GLIDE 65 KT · 3:20"),
         ("barFigure", "char[8]", "", "Glide: the feet to spare or short"),
         ("barUnit", "char[12]", "", "FT TO SPARE or FT SHORT"),
         ("barSideHead", "char[12]", "", "ETE, MINIMUMS"),
@@ -681,6 +690,15 @@ MESSAGES = {
         ("barNearCount", "u8", "", "How many of `barNear` are set. 0 unless `barLeft` is Nearest"),
         ("pad1", "u16", "", ""),
         ("barNear", "Nearby[4]", "", "The nearest aerodromes with a runway long enough, nearest first"),
+        ("gpsTone", "u8", "Tone", "The GPS chip's satellite and `gpsWords`: Ink for a fix, Amber when something is wrong, Dim while a receiver on the ground is still searching. Its edge is a faint white hairline for Ink, else this tone's"),
+        ("gpsFlags", "u8", "GpsFlag", ""),
+        ("gpsCount", "u8", "", "Satellites used, as the chip writes them"),
+        ("baroGpsTone", "u8", "Tone", "`baroGpsWord`'s"),
+        ("baroGps", "u16", "0.01 inHg", "The altimeter card's GPS setting (SNS-166): the setting check's offer while it makes one (State.BaroAdvised, and then the figure is in ice), else the card's own, steadied. 0 with no GPS altitude"),
+        ("pad4", "u16", "", ""),
+        ("gpsWords", "char[16]", "", "After the satellite: 2D, DR ±0.4 NM, SEARCHING, NO POSITION, NO RECEIVER, NO DATA, SPOOFING, JAMMING. Empty for a 3D fix: the satellite and the count say it"),
+        ("baroGpsWord", "char[16]", "", "What qualifies `baroGps`, at its key's top right: DOUBTED or INTERFERENCE, SETTLING, ABOVE 18,000, or how far it may be out (±0.03). Empty while the check offers it"),
+        ("chipSince", "u32[16]", "ms", "For each bit of the Flight message's `chips`, by its number: the panel's clock when that row of the alert list came up, which the list counts its time from. 0 when it is not up, and for SIM, SIM PAUSED and DRIVING, which are not timed"),
         ("mac", "u8[8]", "", "Signature, under the session's key: the message is dropped without it"),
     ]),
     "Pack": ("every 4 seconds for each pack, and twice a second for one that is open", "Signed, as every message of the stream is. `hash`, `tag` and `opener` are set once `state` is Ready: the app fetches only on a Ready Pack that carries the number of its own PackOpen.", [

@@ -302,11 +302,11 @@ inline void fillFlight(wire::Flight& f, Stamps& at, uint32_t now) {
   auto is = [](const char* a, const char* b) { return a && !strcmp(a, b); };
   f.chips = (chips.attitude ? Chip::AttDisagree : 0) | (is(chips.position, "DR") ? Chip::DeadReckoning : 0) |
             (is(chips.position, "NO POSITION") ? Chip::NoPosition : 0) | (is(chips.position, "GPS INTERFERENCE") ? Chip::GpsInterference : 0) |
-            (is(chips.position, "SIM") ? Chip::Sim : 0) | (is(chips.position, "SIM PAUSED") ? Chip::SimPaused : 0) |
+            (is(chips.sim, "SIM") ? Chip::Sim : 0) | (is(chips.sim, "SIM PAUSED") ? Chip::SimPaused : 0) |
             (is(chips.terrain, "TERRAIN FAIL") ? Chip::TerrainFail : 0) | (is(chips.terrain, "TERRAIN N/A") ? Chip::TerrainNotAvailable : 0) |
             (is(chips.heading, "HDG DISAGREE") ? Chip::HdgDisagree : 0) | (is(chips.heading, "HDG GPS") ? Chip::HdgGps : 0) |
             (is(chips.heading, "HDG COMPASS") ? Chip::HdgCompass : 0) | (chips.inhibit ? Chip::TerrainInhibit : 0) |
-            (chips.landing ? Chip::LandingHere : 0);
+            (chips.landing ? Chip::LandingHere : 0) | (chips.driving ? Chip::Driving : 0);
   bool advised = gpsAltitudeCheck.advising() && gpsAltitudeCheck.suggested;
   f.state = (s.sim ? State::Sim : 0) | (s.sim && paused ? State::Paused : 0) | (booting ? State::Booting | State::WaitingAltitude : 0) |
             (k.flying ? State::Flying : 0) | (terrain::warning ? State::TerrainWarning : 0) | (s.laserExpected ? State::LaserExpected : 0) |
@@ -363,6 +363,9 @@ inline void fillFlight(wire::Flight& f, Stamps& at, uint32_t now) {
                : ::airTemp.source == ::AirTempSource::Cabin   ? AirTemp::Cabin | (::airTemp.cabinLearned ? AirTemp::Corrected : 0)
                                                               : 0) |
               (s.tas && airTempStandIn ? AirTemp::StandIn : 0) | (::airTemp.standardDay ? AirTemp::StandardDay : 0);
+  // The OAT cell under the speed column, as drawOutsideAir writes it: the figure only for a temperature measured,
+  // in amber for a stand-in's.
+  if (isfinite(outsideAirShown())) f.airTemp |= AirTemp::Measured | (airTempStandIn ? AirTemp::Amber : 0);
   if (isfinite(outsideAirC)) {
     f.valid |= Valid::OutsideAir;
     f.outsideAirC10 = int16_t(lroundf(constrain(outsideAirC, -99.f, 99.f) * 10));
@@ -811,6 +814,24 @@ inline void putHead(wire::Head& out, const HeadWords& h) {
   out.labelTone = h.labelTint.tone;
   out.valueTone = h.valueTint.tone;
 }
+// The alert list's rows, each by the Chip bit its words are sent as: when it came up, from the alert log the
+// panel's list counts its time from (drawAlertList). The simulator's chips are not the list's, and not timed.
+inline void putChipSince(wire::Words& w, const FlightChips& c) {
+  using namespace wire;
+  static const struct {
+    uint16_t bit;
+    const char* words;
+  } named[] = {{Chip::AttDisagree, "ATT DISAGREE"}, {Chip::DeadReckoning, "DR"}, {Chip::NoPosition, "NO POSITION"},
+               {Chip::GpsInterference, "GPS INTERFERENCE"}, {Chip::TerrainFail, "TERRAIN FAIL"},
+               {Chip::TerrainNotAvailable, "TERRAIN N/A"}, {Chip::HdgDisagree, "HDG DISAGREE"}, {Chip::HdgGps, "HDG GPS"},
+               {Chip::HdgCompass, "HDG COMPASS"}, {Chip::TerrainInhibit, "TERRAIN INHIBIT"}, {Chip::LandingHere, "LANDING HERE"}};
+  for (const char* row : {c.attitude, c.heading, c.position, c.terrain, c.inhibit, c.landing}) {
+    if (!row) continue;
+    const AlertEvent* e = alertLog.openOne(row, false);
+    for (const auto& n : named)
+      if (e && !strcmp(n.words, row)) w.chipSince[__builtin_ctz(n.bit)] = e->onAt;
+  }
+}
 inline uint8_t wordsSerial = 0;
 inline uint32_t wordsSum = 0, wordsAt = 0;
 constexpr uint32_t wordsEveryMs = 200;  // Composed at most this often, five times a second: it is words, read by eye.
@@ -875,8 +896,26 @@ inline void fillWords(wire::Words& w, uint32_t now) {
     putHead(w.speedHead[0], speedHead());
     putHead(w.headingHead[0], headingHead());
     putHead(w.altitudeHead[0], altitudeHead(gliding));
+    if (trackHeadShown(s)) putHead(w.trackHead[0], trackHead());
     if (gliding) flags |= WordsFlag::Gliding;
   }
+  // The GPS chip, as drawGpsChip draws it from gpsChip: its tone, its words, the count and SBAS. Not while the
+  // panel starts, when the screen has none.
+  if (!powerOn.running) {
+    const GpsChip g = gpsChip(s);
+    put(w.gpsWords, g.words);
+    w.gpsTone = g.tint.tone;
+    w.gpsFlags = GpsFlag::Shown | (g.count ? GpsFlag::Count : 0) | (g.sbas ? GpsFlag::Sbas : 0);
+    w.gpsCount = uint8_t(gps.satellites);
+  }
+  // The altimeter card's GPS key (SNS-166): the setting it dials in and what qualifies it, as the card writes them.
+  {
+    Tint tone;
+    put(w.baroGpsWord, gpsCardQualifier(tone));
+    w.baroGpsTone = tone.tone;
+    w.baroGps = uint16_t(gpsCardSetting());
+  }
+  putChipSince(w, flightChips(s));
   // With no attitude the view waits while the panel starts, and is the ATTITUDE caution after.
   if (!s.att) {
     ViewWords v = viewWords(s);

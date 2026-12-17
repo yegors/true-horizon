@@ -6,7 +6,7 @@
 #include <string.h>
 
 namespace phonewire {
-constexpr uint8_t version = 6;
+constexpr uint8_t version = 7;
 constexpr uint16_t port = 42086;
 constexpr uint16_t magic = 0x4854;
 
@@ -71,6 +71,8 @@ enum : uint16_t {
   Corrected = 1u << 3,  // The stand-in is corrected by what it read beside the SHT41
   StandIn = 1u << 4,  // Say the stand-in at the foot of the airspeed tape: OAT POD BOX, OAT CABIN or OAT ISA
   StandardDay = 1u << 5,  // True airspeed is the standard day's, not from a temperature measured
+  Measured = 1u << 6,  // The OAT cell under the speed column writes `outsideAirC10`: from the SHT41, or from a stand-in once it was compared beside the SHT41, and not the standard day's. Clear: dashes
+  Amber = 1u << 7,  // The OAT cell's figure is in amber: a stand-in's, as the foot of the airspeed tape says
 };
 }
 namespace Chip {
@@ -88,6 +90,7 @@ enum : uint16_t {
   HdgCompass = 1u << 10,  // HDG COMPASS: the GPS is left out of the heading
   TerrainInhibit = 1u << 11,  // TERRAIN INHIBIT, in ice: the pilot's inhibit, a mode chosen
   LandingHere = 1u << 12,  // LANDING HERE, in ice: the pilot's forced landing, a mode chosen
+  Driving = 1u << 13,  // DRIVING, in ice, at the top right with SIM: the panel is in a car (drivingMode), and shows no wind. Since version 7
 };
 }
 namespace State {
@@ -359,14 +362,14 @@ enum : uint16_t {
 namespace BarRight {
 enum : uint16_t {
   Nothing = 0,  // Nothing right of the left part
-  Position = 1,  // `barLine` over `barDetail`, against the right edge: where the position comes from
+  Position = 1,  // Retired in version 7 (17 December 2026): was where the position comes from, against the right edge, now the GPS chip (`gpsWords`). Never sent; not to be used again
   Lines = 2,  // After a divider, `barLine` in semibold over `barDetail`
   Glide = 3,  // After a divider, `barFigure` large with `barUnit` after it, or `barLine` when there is no figure; under it `barDetail`, small
   Progress = 4,  // After a divider: `barHead` above; a line from the aircraft's chevron, `barProgress` of the way along, to the waypoint's dot; over the dot `barSideHead`, under it `barSide`; `barThen` under the line's start
   Minimums = 5,  // After a divider, `barHead` over `barLine` in ice, as the MINIMUMS banner is: at the minimums
   Missed = 6,  // After a divider, `barHead` over `barLine`
   OnPath = 7,  // After a divider, `barHead` over `barLine`; against the right edge `barSideHead` over `barSide`
-  Fix = 8,  // A GPS fix, against the right edge: `barLine` (the track) over a lamp in `barDetailTone` with `barDetail` after it (3D · 12)
+  Fix = 8,  // Retired in version 7 (17 December 2026): was a GPS fix against the right edge, now the GPS chip and the TRK head. Never sent; not to be used again
   Approach = 9,  // After a divider, `barHead` over `barLine`; against the right edge, level with the head, `barSide`
 };
 }
@@ -389,6 +392,13 @@ enum : uint16_t {
   Recorder = 1u << 5,  // The recorder has something to say: an amber dot on the Menu key
   Gliding = 1u << 6,  // The engine is out: a tap on the altitude head opens the emergency page
   ViewAligning = 1u << 7,  // The attitude is there and still being found, after a restart in a turn: no horizon, `viewLine` in its tone with the working mark, `viewDetail` under it in Dim. Not a failure: no caution
+};
+}
+namespace GpsFlag {
+enum : uint16_t {
+  Shown = 1u << 0,  // The GPS chip is drawn, over the bar and left of the height's cell. Not while the panel starts
+  Count = 1u << 1,  // `gpsCount` is written after the words, in Ink
+  Sbas = 1u << 2,  // SBAS after the count, in Dim: the fix is corrected
 };
 }
 namespace ProcedureFlag {
@@ -876,6 +886,7 @@ struct Words {
   Head speedHead[1];  // The speed column's head: the selected speed. A tap opens the speed sheet
   Head headingHead[1];  // The heading strip's left end: the selected heading, or the course of the leg flown. A tap opens the heading sheet
   Head altitudeHead[1];  // The altitude column's head: the selected altitude. A tap opens the altitude sheet
+  Head trackHead[1];  // The heading strip's right end, the heading head's twin: TRK and the GPS track, with a satellite before TRK. No tap. Empty while the panel starts, and while the heading box is itself the GPS track (its GPS tag)
   uint16_t pad2;
   uint16_t pad3;
   char barLabel[28];  // NEAREST, NEAREST · DR, NEAREST TO LAST POSITION
@@ -885,8 +896,8 @@ struct Words {
   char barMark[8];  // GLIDE when the nearest aerodrome is within a glide. Green
   char barText[120];  // MissedText: the plate's words for after the coded missed approach. Ink
   char barHead[20];  // FROM LAST POSITION, MINIMUMS, MISSED APPROACH, PATH, PATH · ADVISORY, APPROACH
-  char barLine[56];  // GPS 3D · 9 SAT, NO POSITION, DR · ±0.4 NM, GLIDING, On path, 120 ft high, Climb to 3,000, the minimums, the approach's name
-  char barDetail[40];  // TRK 152°, Figures from the last position, GPS lost 2 min ago, BEST GLIDE 65 KT · 3:20
+  char barLine[56];  // NO POSITION, PAST KBFI, GLIDING, On path, 120 ft high, Climb to 3,000, the minimums, the approach's name
+  char barDetail[40];  // Figures from the last position, On along its course, 152°, BEST GLIDE 65 KT · 3:20
   char barFigure[8];  // Glide: the feet to spare or short
   char barUnit[12];  // FT TO SPARE or FT SHORT
   char barSideHead[12];  // ETE, MINIMUMS
@@ -900,9 +911,18 @@ struct Words {
   uint8_t barNearCount;  // How many of `barNear` are set. 0 unless `barLeft` is Nearest
   uint16_t pad1;
   Nearby barNear[4];  // The nearest aerodromes with a runway long enough, nearest first
+  uint8_t gpsTone;  // Tone · The GPS chip's satellite and `gpsWords`: Ink for a fix, Amber when something is wrong, Dim while a receiver on the ground is still searching. Its edge is a faint white hairline for Ink, else this tone's
+  uint8_t gpsFlags;  // GpsFlag
+  uint8_t gpsCount;  // Satellites used, as the chip writes them
+  uint8_t baroGpsTone;  // Tone · `baroGpsWord`'s
+  uint16_t baroGps;  // 0.01 inHg · The altimeter card's GPS setting (SNS-166): the setting check's offer while it makes one (State.BaroAdvised, and then the figure is in ice), else the card's own, steadied. 0 with no GPS altitude
+  uint16_t pad4;
+  char gpsWords[16];  // After the satellite: 2D, DR ±0.4 NM, SEARCHING, NO POSITION, NO RECEIVER, NO DATA, SPOOFING, JAMMING. Empty for a 3D fix: the satellite and the count say it
+  char baroGpsWord[16];  // What qualifies `baroGps`, at its key's top right: DOUBTED or INTERFERENCE, SETTLING, ABOVE 18,000, or how far it may be out (±0.03). Empty while the check offers it
+  uint32_t chipSince[16];  // ms · For each bit of the Flight message's `chips`, by its number: the panel's clock when that row of the alert list came up, which the list counts its time from. 0 when it is not up, and for SIM, SIM PAUSED and DRIVING, which are not timed
   uint8_t mac[8];  // Signature, under the session's key: the message is dropped without it
 };
-static_assert(sizeof(Words) == 864, "Words");
+static_assert(sizeof(Words) == 988, "Words");
 // every 4 seconds for each pack, and twice a second for one that is open. Signed, as every message of the stream is. `hash`, `tag` and `opener` are set once `state` is Ready: the app fetches only on a Ready Pack that carries the number of its own PackOpen.
 struct Pack {
   Header header;
@@ -1448,6 +1468,12 @@ inline void dump(const Words& m, FILE* f) {
     fprintf(f, "altitudeHead[%d].labelTone=%d\n", i2, int(m.altitudeHead[i2].labelTone));
     fprintf(f, "altitudeHead[%d].valueTone=%d\n", i2, int(m.altitudeHead[i2].valueTone));
   }
+  for (int i2 = 0; i2 < 1; i2++) {
+    fprintf(f, "trackHead[%d].label=\"%.8s\"\n", i2, m.trackHead[i2].label);
+    fprintf(f, "trackHead[%d].value=\"%.10s\"\n", i2, m.trackHead[i2].value);
+    fprintf(f, "trackHead[%d].labelTone=%d\n", i2, int(m.trackHead[i2].labelTone));
+    fprintf(f, "trackHead[%d].valueTone=%d\n", i2, int(m.trackHead[i2].valueTone));
+  }
   fprintf(f, "barLabel=\"%.28s\"\n", m.barLabel);
   fprintf(f, "barTitle=\"%.24s\"\n", m.barTitle);
   fprintf(f, "barWhere=\"%.56s\"\n", m.barWhere);
@@ -1477,6 +1503,14 @@ inline void dump(const Words& m, FILE* f) {
     fprintf(f, "barNear[%d].latitude=%d\n", i2, int(m.barNear[i2].latitude));
     fprintf(f, "barNear[%d].longitude=%d\n", i2, int(m.barNear[i2].longitude));
   }
+  fprintf(f, "gpsTone=%d\n", int(m.gpsTone));
+  fprintf(f, "gpsFlags=%d\n", int(m.gpsFlags));
+  fprintf(f, "gpsCount=%d\n", int(m.gpsCount));
+  fprintf(f, "baroGpsTone=%d\n", int(m.baroGpsTone));
+  fprintf(f, "baroGps=%d\n", int(m.baroGps));
+  fprintf(f, "gpsWords=\"%.16s\"\n", m.gpsWords);
+  fprintf(f, "baroGpsWord=\"%.16s\"\n", m.baroGpsWord);
+  for (int i = 0; i < 16; i++) fprintf(f, "chipSince[%d]=%lu\n", i, (unsigned long)m.chipSince[i]);
   for (int i = 0; i < 8; i++) fprintf(f, "mac[%d]=%d\n", i, int(m.mac[i]));
 }
 inline void dump(const Pack& m, FILE* f) {

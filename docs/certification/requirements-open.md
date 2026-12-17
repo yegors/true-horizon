@@ -35,7 +35,7 @@ The rules are on [Sensors](../systems/sensors.md).
 | SNS-031 | In part | That it is never taken from dead reckoning or the last position with terrain there: FlightScreen.h's `if (s.gpsAlt)` has no check. That the laser's state word shows instead is drawn only. |
 | SNS-034 | In part | That the store is the top of trees and buildings smoothed to 90 m: that is the terrain data's making, not checked here. |
 | SNS-037 | In part | That it is not shown on the ground, and that after landing it is kept for the glide: no check lands and looks. |
-| SNS-038 | In part | That the arrow sits in the shelf's left slot (drawing). |
+| SNS-038 | In part | That the headwind's figure is under the left wing and the crosswind's under the right (drawing). |
 | SNS-042 | In part | Once each time it stops for 10 s: by reading, tests/RenderScreens.cpp passes whether or not the stop stores anything (see odd). |
 | SNS-043 | In part | Synthetic vision from it, and Direct to: pictures only. Until the fix arrives: nothing asserts the label goes. |
 | SNS-046 | In part | The outside view: that synthetic vision gives way to the plain grid and the DR chip shows (flightChips, FlightScreen.h) is not asserted. |
@@ -113,7 +113,7 @@ The rules are on [Alerting](../systems/alerting.md).
 | ALR-007 | In part | That the cue is drawn as three red chevrons on each side, lit in turn: no check reads the drawing. |
 | ALR-009 | In part | The case with the director's own escape on, end to end. |
 | ALR-019 | In part | The 8 s of GPS INTERFERENCE, ATTITUDE FAIL and ATT DISAGREE: no flight the checks fly raises them. |
-| ALR-020 | In part | That the mark is drawn, and where (chip at the top right, flag at the foot of a tape): the checks read state variables, not the display. |
+| ALR-020 | In part | That the mark is drawn, and where (a row of the alert list at the top left, a flag at the foot of a tape): the checks read state variables, not the display. |
 | ALR-021 | In part | That every caution and advisory has a line is held for the ones a saved scene or a flight shows, not for each by name; and that each line gives the figures the panel judged by. |
 | ALR-022 | In part | Only the lines that come up in a saved scene or a flight are read. |
 | ALR-024 | In part | An open director card (a target sheet): no sys-warn flight opens one before the warning. |

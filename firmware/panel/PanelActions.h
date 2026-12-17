@@ -1050,6 +1050,8 @@ void stepPanel(uint32_t now) {
   terrain::warning = alerts.level == PanelAlerts::Warning && alerts.terrain == PanelAlerts::Pull;
   terrain::alerted = alerts.terrain >= PanelAlerts::Closing;
   giveWayToWarning(escapeWas == FlightDirector::NoEscape && director.escaping());
+  // What was told, into the log: the banner as it now stands and the alert list's rows.
+  alertLog.step(shown, now, alerts.text, alertTint(alerts.level), flightChips(shown));
 
   noteMilestones(now);
   if (booting) evaluateStartup(now);
@@ -1386,6 +1388,17 @@ void act(Action action, int arg) {
       storeFlag("driving", drivingMode = false);
       logNote("PANEL DRIVING off");
       break;
+    case OpenAlertLog:
+      alertLogOpen = true;
+      alertLogPage = 0;
+      editor.open = NoEditor;
+      break;
+    case AlertLogPage:
+      alertLogPage = arg ? alertLogPage + 1 : (alertLogPage > 0 ? alertLogPage - 1 : 0);
+      break;
+    case CloseAlertLog:
+      alertLogOpen = false;
+      break;
     case OpenBaro:
       draftBaro = baroSetting;
       baroReturn = page;
@@ -1395,7 +1408,7 @@ void act(Action action, int arg) {
     case BaroStep: draftBaro = constrain(draftBaro + baroSteps[arg & 3], minBaro, maxBaro); break;
     case BaroStandard: draftBaro = standardBaro; break;
     case BaroUseGps:
-      if (gpsAltitudeCheck.suggested) draftBaro = constrain(gpsAltitudeCheck.suggested, minBaro, maxBaro);
+      if (int gps = gpsCardSetting()) draftBaro = gps;
       break;
     case BaroCancel:
       baroSaveError = false;
@@ -1965,7 +1978,18 @@ void touchDown(int x, int y, uint32_t now) {
   touch.held = Target{};
   if (menu.open && int32_t(now - menu.openedAt) < int32_t(menuGuardMs)) return;
   int hit = targetAt(x, y);
-  bool sheetWasOpen = editor.open != NoEditor;
+  bool sheetWasOpen = editor.open != NoEditor || alertLogOpen;
+  // The alert log is a sheet: a touch off it shuts it, and does only that; one on it, off its keys, does nothing.
+  // Gone with the flight display, whatever took it away.
+  if (alertLogOpen && (page != Instrument || menu.open)) alertLogOpen = false;
+  if (alertLogOpen) {
+    Action a = hit >= 0 ? Action(targets[hit].action) : NoAction;
+    if (a != AlertLogPage && a != CloseAlertLog) {
+      bool on = x >= alertLogX && x < alertLogX + alertLogW && y >= alertLogY && y < alertLogY + alertLogH;
+      if (!on) alertLogOpen = false;
+      return;
+    }
+  }
   sheetClosedByTouch = NoEditor;
   if (editor.open != NoEditor && (hit < 0 || !sheetAction(Action(targets[hit].action)))) {
     sheetClosedByTouch = editor.open;
