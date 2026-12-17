@@ -50,6 +50,20 @@ inline bool imuWakeNext(bool heardFrames, bool answeredReset) {
 constexpr uint32_t imuPauseMs = 150, imuWakeMs = 220, imuStartMs = 350;
 constexpr uint32_t imuRecoveryMs = imuLostMs + imuPauseMs + imuAnswerMs + imuWakeMs + imuStartMs;
 
+// Each pass of the BNO085 task takes every frame waiting, up to imuFramesPerPass, where it took one. SNS-165.
+// The sensor library takes one frame a call, and the task passes once a tick at most (1 ms), sharing core 0
+// at its priority with the radios and the terrain worker. The sensor sends 340 to 380 frames a second, so a
+// task that got two ticks in three fell behind and the port's buffer stayed full: on a drive in December 2026
+// it filled 207,000 times, and 1.1 % of the frames were lost. The cap keeps a stream of noise from holding
+// the core. `takeOne` reads one frame and says whether there was one.
+constexpr int imuFramesPerPass = 16;
+template <class TakeOne>
+int imuTakeWaiting(TakeOne takeOne) {
+  int n = 0;
+  while (n < imuFramesPerPass && takeOne()) n++;
+  return n;
+}
+
 struct ImuProcessor {
   // When the first of each arrived since start-up (the USB 'b' report), cabin milliseconds.
   uint32_t firstAccelAt = 0, firstGyroAt = 0, firstPoseAt = 0;

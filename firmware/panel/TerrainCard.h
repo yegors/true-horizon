@@ -479,11 +479,64 @@ QueueHandle_t work = nullptr;
 void post(const terrain::Request& q) {
   xQueueOverwrite(work, &q);
 }
+// Each request's parts (terrain::part): how long each took, and once the request has run 100 ms a tick's
+// pause between them, so the idle task has its turn and the task watchdog is fed however long a request runs.
+// One that runs 2 s says where it is then, in the lines a restart keeps; one over a second says its parts
+// after.
+struct PartTime {
+  const char* name;
+  uint32_t micros;
+};
+constexpr int partsKept = 12;
+constexpr uint32_t pauseAfterMicros = 100000, tellAtMicros = 2000000, slowMicros = 1000000;
+PartTime partTimes[partsKept];
+int partCount = 0;
+const char* partNow = nullptr;
+uint32_t requestAt = 0, partAt = 0, pausedAt = 0;
+bool toldLong = false;
+void endPart(uint32_t now) {
+  if (!partNow) return;
+  int i = 0;
+  while (i < partCount && partTimes[i].name != partNow) i++;
+  if (i == partCount && partCount < partsKept) partTimes[partCount++] = {partNow, 0};
+  if (i < partCount) partTimes[i].micros += now - partAt;
+  partAt = now;
+}
+void onPart(const char* name) {
+  uint32_t now = micros();
+  endPart(now);
+  partNow = name;
+  if (!toldLong && now - requestAt >= tellAtMicros) {
+    toldLong = true;
+    logNote("PANEL TERRAIN a request has run %lu ms, now in its %s",
+            (unsigned long)((now - requestAt) / 1000), name);
+  }
+  if (now - pausedAt >= pauseAfterMicros) {
+    vTaskDelay(1);
+    pausedAt = micros();
+  }
+}
 void workRun(void*) {
   for (;;) {
     terrain::Request q;
     if (xQueueReceive(work, &q, portMAX_DELAY) != pdTRUE) continue;
+    partCount = 0;
+    partNow = "start";
+    toldLong = false;
+    requestAt = partAt = pausedAt = micros();
     terrainWork(q);
+    uint32_t now = micros();
+    endPart(now);
+    partNow = nullptr;
+    if (now - requestAt > slowMicros && !quiet) {
+      char parts[200];
+      int used = 0;
+      for (int i = 0; i < partCount && used < int(sizeof(parts)) - 24; i++)
+        used += snprintf(parts + used, sizeof(parts) - used, "%s%s %lu", i ? ", " : "", partTimes[i].name,
+                         (unsigned long)(partTimes[i].micros / 1000));
+      logNote("PANEL TERRAIN slow request %lu ms, its parts in ms: %s",
+              (unsigned long)((now - requestAt) / 1000), parts);
+    }
     vTaskDelay(1);
   }
 }
@@ -501,10 +554,14 @@ void begin() {
   if (requests) xTaskCreatePinnedToCoreWithCaps(run, "terrain", 6144, nullptr, 2, nullptr, 0, MALLOC_CAP_SPIRAM);
   work = xQueueCreate(1, sizeof(terrain::Request));
   // Just above the idle task: it takes whatever the second core has spare, sleeping a tick after
-  // each request so the idle task has its turn.
-  if (work && xTaskCreatePinnedToCoreWithCaps(workRun, "terrain_work", 8192, nullptr, 1, nullptr, 0, MALLOC_CAP_SPIRAM) ==
-                  pdPASS)
+  // each request, and between its parts once one has run 100 ms (onPart), so the idle task has its turn. Not
+  // at the idle task's own level: that task waits for an interrupt each turn, and would take half of the
+  // worker's.
+  if (work && xTaskCreatePinnedToCoreWithCaps(workRun, "terrain_work", 8192, nullptr, 1, nullptr, 0,
+                                              MALLOC_CAP_SPIRAM) == pdPASS) {
+    terrain::partHook = onPart;
     terrain::post = post;
+  }
   helperDone = xSemaphoreCreateBinary();
   // Its stack in PSRAM: internal memory is short, and the fill keeps its work in registers.
   if (helperDone &&

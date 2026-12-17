@@ -99,6 +99,15 @@ Chunk cache[cachedChunks];
 uint32_t cacheClock = 0, chunkRequests = 0;
 Chunk* lastChunk[levels] = {};  // Each level's last, so a sample that falls through to the levels above finds them at once.
 bool missing = false;  // A sample since this was cleared came from a chunk not yet read.
+// A request's parts as the worker reaches them (terrainWork), for the panel's worker (TerrainCard.h): the
+// time each took, and a pause for the idle task between them once a request has run 100 ms. In December 2026
+// one request held core 0 for over 6 s as a car moved off; the idle task never ran, the task watchdog
+// restarted the panel, and the dump showed only that the worker was among the obstacles at the end. Null on
+// the desktop.
+void (*partHook)(const char* part) = nullptr;
+inline void part(const char* name) {
+  if (partHook) partHook(name);
+}
 inline Chunk* chunkAt(int level, long row, long col) {
   Chunk* c = lastChunk[level];
   if (c && c->level == level && c->row == row && c->col == col && stateOf(c) != Empty) return c;
@@ -760,6 +769,7 @@ Mesh* start(const Request& q) {
   eyeCos = cosf(q.heading * degree);
   double eyeRow0 = (90 - latitude) * 3600 / base, eyeCol0 = (longitude + 180) * 3600 / base;
   for (int k = fineLevel; k <= coarseLevel; k++) {
+    part("windows");
     double scale = exp2(-k), er = eyeRow0 * scale, ec = eyeCol0 * scale;
     windowRow[k] = 2 * long(floor((er - cells / 2) / 2));
     windowCol[k] = 2 * long(floor((ec - cells / 2) / 2));
@@ -981,6 +991,7 @@ void addObstacles() {
     near[at] = {i, distance};
   }
   for (int k = 0; k < n; k++) {
+    part("obstacles");
     const Obstacle& o = data[near[k].index];
     float topFt = float(o.top & 0x7fff), top = topFt * .3048f;
     if (!seen(o.latitude, o.longitude, top)) continue;  // Behind the ground.
@@ -1189,6 +1200,7 @@ void addAirspace(const Request& q) {
   };
   int count = 0;  // Pieces that could stand: z.piece, each with how near it is in z.key.
   for (int c = 0; c < chosenCount && count < airCandidates; c++) {
+    part("airspace");  // Each airspace: a pause between them on a long request.
     const Record& r = s->records[chosen[c]];
     bool subject = chosenFlags[c] & AirWallAt::Subject, surface = fromSurface(r);
     float reachM = (subject ? airSubjectReach : airReach) * 1852;
@@ -1406,6 +1418,7 @@ void addAirspace(const Request& q) {
 // is not whole: the horizon must not be missing, so nothing is drawn until it is.
 HOT bool buildView(const Request& q) {
   if (!ground->window[coarseLevel].complete) return false;
+  part("vertices");
   uint32_t started = micros();
   red = q.warning;
   middleY = -fmaxf(-90, fminf(90, q.pitch)) * PPD;
@@ -1467,9 +1480,12 @@ HOT bool buildView(const Request& q) {
       holeCol = int(windowCol[k - 1] / 2 - windowCol[k]) + 1;
       holeSize = cells / 2 - 2;
     }
+    part("triangles");
     listCells(k, float(eyeRow0 * scale - windowRow[k]), float(eyeCol0 * scale - windowCol[k]), holeRow, holeCol, holeSize);
   }
+  part("runways");
   addRunways();
+  part("obstacles");
   addObstacles();
   listMicros += micros() - listed;
   triangleCount = building->triangleCount;
@@ -3063,6 +3079,7 @@ inline void terrainWork(const terrain::Request& q) {
   uint32_t started = micros();
   terrain::Mesh* m = terrain::start(q);
   bool viewed = m && q.view && terrain::buildView(q);
+  terrain::part("signs");
   if (viewed) {
     // The one being flown to, out to 40 NM, then the nearest within 12 NM. The nearest are
     // looked up again each second, or after a jump of half a mile.
@@ -3094,6 +3111,7 @@ inline void terrainWork(const terrain::Request& q) {
     }
   }
   if (q.valid) terrain::phasing.watch(q);
+  terrain::part("ground points");
   if (m) {
     const terrain::GroundAsk& g = q.groundAsk;
     // As the mesh places its points (spaceOf).
@@ -3104,6 +3122,7 @@ inline void terrainWork(const terrain::Request& q) {
           terrain::heightAt(g.latitude + g.north[i] * perNorth, g.longitude + g.east[i] * perEast);
     m->groundSerial = g.serial;
   }
+  terrain::part("look ahead");
   if (m && q.look) {
     // The three nearest aerodromes within 5 NM are kept out: a landing meets their ground on
     // purpose. Every 2 s, and at once after a jump of a mile (a fix regained somewhere else).
@@ -3184,8 +3203,11 @@ inline void terrainWork(const terrain::Request& q) {
     m->looked = true;
   }
   // The airspace's walls, after the path ahead: an alert is not kept waiting for them.
+  terrain::part("airspace");
   if (viewed) terrain::addAirspace(q);
+  terrain::part("map");
   if (q.map.want) terrain::mapWork(q);
+  terrain::part("glide");
   if (q.glide.want) terrain::glideWork(q);
   uint32_t took = micros() - started;
   terrain::buildMicros += took;

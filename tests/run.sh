@@ -123,6 +123,9 @@ echo "Flown alone, $(ls "$out"/ci-timeline-alone/*.tsv | wc -l) flights went as 
 python3 tools/blackbox.py check "$out/blackbox-sim.BIN" --expect ATT,AIR,GPS,IMU,MAG,ENV,POD,NAV,ALRT,MSG,EV,PERF,HLTH,PANL,BOOT
 # And that recording names its firmware: the version in FirmwareVersion.h, in the BOOT record and the start-up report.
 python3 tools/version.py --check "$out/blackbox-sim.BIN"
+# The drive report runs on a log, with the pod and without it.
+python3 tools/blackbox.py drive "$out/blackbox-sim.BIN" --trim 0 > /dev/null
+python3 tools/blackbox.py drive "$out/blackbox-sim.BIN" --trim 0 --no-pod > /dev/null
 # And flown again through the panel from its records (tools/replay.sh, tests/flights/Replay.h), every monitor
 # watching. Only that it flies here: this log is RenderScreens' scenes, jumps between them and all. That a
 # replay gives a flight's alerts back is checked on a whole flight's log over the full store:

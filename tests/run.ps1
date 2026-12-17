@@ -93,6 +93,11 @@ if ($LASTEXITCODE) { throw 'The blackbox log did not decode' }
 # And that recording names its firmware: the version in FirmwareVersion.h, in the BOOT record and the start-up report.
 & python (Join-Path $root 'tools/version.py') --check (Join-Path $out 'blackbox-sim.BIN')
 if ($LASTEXITCODE) { throw 'The blackbox log does not carry the firmware version' }
+# The drive report runs on a log, with the pod and without it.
+& python (Join-Path $root 'tools/blackbox.py') drive (Join-Path $out 'blackbox-sim.BIN') --trim 0 | Out-Null
+if ($LASTEXITCODE) { throw 'The drive report did not run' }
+& python (Join-Path $root 'tools/blackbox.py') drive (Join-Path $out 'blackbox-sim.BIN') --trim 0 --no-pod | Out-Null
+if ($LASTEXITCODE) { throw 'The drive report did not run without the pod' }
 # The phone link's messages, as the panel and the app have them, are what tools/phonelink.py writes.
 & python (Join-Path $root 'tools/phonelink.py') --check
 if ($LASTEXITCODE) { throw 'PhoneWire.h or Wire.kt is not what tools/phonelink.py writes: run it' }

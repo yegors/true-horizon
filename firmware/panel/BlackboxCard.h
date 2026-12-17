@@ -51,9 +51,10 @@ struct Trail {
   uint32_t restarts;  // Since power-on, not asked for (BootInfo).
   uint32_t next;
   char lines[6][64];
+  Unrecorded unrecorded;  // Restarts since power-on that no session has recorded (Blackbox.h).
   uint32_t crc;
 };
-constexpr uint32_t trailMagic = 0x324C5254;  // "TRL2"
+constexpr uint32_t trailMagic = 0x334C5254;  // "TRL3"
 RTC_NOINIT_ATTR Trail trailMemory;
 portMUX_TYPE trailLock = portMUX_INITIALIZER_UNLOCKED;
 uint32_t trailCrc(const Trail& t) {
@@ -232,7 +233,9 @@ void begin() {
   Trail& t = trailMemory;
   static char lastLines[6][64];  // Oldest first: what the last session said before it ended badly.
   int lastCount = 0;
+  static Unrecorded carried{};  // Ends before the last one that no session recorded.
   if (t.magic == trailMagic && t.crc == trailCrc(t)) {
+    if (b.previousEnd != PowerOff && t.unrecorded.count <= Unrecorded::kept) carried = t.unrecorded;
     b.previousSession = t.session;
     if (b.previousEnd != PowerOff) b.restarts = t.restarts + abnormal(b.previousEnd);
     b.previousSeconds = t.seconds;
@@ -301,6 +304,26 @@ void begin() {
   logNote("PANEL BBOX start reason=%s boots=%lu", reasonName(b.reason), (unsigned long)b.boots);
   if (heldLost && b.previousEnd != PowerOff) logNote("PANEL BBOX the last seconds did not survive the restart: %s", heldLost);
   if (b.restarts) logNote("PANEL BBOX restarts not asked for since power on: %lu", (unsigned long)b.restarts);
+  for (int i = 0; i < carried.count; i++) {
+    const Unrecorded::End& e = carried.end[i];
+    if (*e.task)
+      logNote("PANEL BBOX an earlier restart no session recorded: %s after %lu s, in task %s at pc=0x%08lx",
+              endName(e.end), (unsigned long)e.seconds, e.task, (unsigned long)e.pc);
+    else
+      logNote("PANEL BBOX an earlier restart no session recorded: %s after %lu s", endName(e.end),
+              (unsigned long)e.seconds);
+  }
+  // This start's account of the last end is waiting too, until this session is on the card (recording).
+  {
+    Unrecorded now = carried;
+    Unrecorded::End e{b.previousEnd, b.previousSeconds, {}, b.crashed ? b.crashPc : 0};
+    if (b.crashed) strncpy(e.task, b.crashTask, sizeof(e.task) - 1);
+    now.add(e);
+    portENTER_CRITICAL(&trailLock);
+    trailMemory.unrecorded = now;
+    trailMemory.crc = trailCrc(trailMemory);
+    portEXIT_CRITICAL(&trailLock);
+  }
   if (b.previousSession)
     logNote("PANEL BBOX previous session %lu ran %lu s, ended: %s", (unsigned long)b.previousSession,
             (unsigned long)b.previousSeconds, endName(b.previousEnd));
@@ -558,6 +581,11 @@ bool openSession() {
   event(CardReady, int32_t(n));
   logNote("PANEL BBOX recording session %lu to %s, %lu MB free", (unsigned long)n, filePath + 8,
           (unsigned long)cardFreeMb);
+  // What the start said of the restarts before it is in this session now (cardStart): none is waiting.
+  portENTER_CRITICAL(&trailLock);
+  trailMemory.unrecorded = Unrecorded{};
+  trailMemory.crc = trailCrc(trailMemory);
+  portEXIT_CRITICAL(&trailLock);
   if (corePending) keepCoreDump(previous);
   loadRecent();
   return true;

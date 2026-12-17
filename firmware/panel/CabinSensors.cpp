@@ -113,6 +113,7 @@ int readPacket(sh2_Hal_t*, uint8_t* out, unsigned capacity, uint32_t* timestamp)
   return 0;
 }
 void byteOut(uint8_t c) {
+  if (imuPortCheck) imuPortCheck();
   Serial1.write(c);
   delayMicroseconds(200);
 }
@@ -318,7 +319,12 @@ void imuTask(void*) {
       uint32_t causeAskedAt = 0;
       bool reportsSent = false, announced = false;
       for (;;) {
-        sh2_service();
+        // Every frame waiting, not one a pass (ImuProcessing.h, SNS-165).
+        imuTakeWaiting([] {
+          uint32_t before = start.frames;
+          sh2_service();
+          return start.frames != before;
+        });
         uint32_t now = millis();
         if (resetSeen) {
           resetSeen = false;
@@ -387,6 +393,15 @@ void imuTask(void*) {
   }
 }
 }  // namespace
+void imuWriteFlag(bool looked) {
+  if (!imuPortOpen) return;
+  if (looked) {
+    byteOut(0x7e);
+    return;
+  }
+  Serial1.write(uint8_t(0x7e));
+  delayMicroseconds(200);
+}
 void beginCabinSensors() {
   // On core 0, with everything else that is not drawing. The task opens the sensor's UART, and a
   // UART's interrupt stays on the core that opened it: left to start on either core, one start in

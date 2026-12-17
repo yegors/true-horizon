@@ -1124,6 +1124,20 @@ void startupScenes() {
     assert(!startedByFault());
     blackbox::boot = was;
   }
+  // Restarts no session recorded are kept for the next start that records one: the last three, oldest first,
+  // and only those nobody asked for.
+  {
+    blackbox::Unrecorded u{};
+    u.add({blackbox::PowerOff, 1, "", 0});
+    u.add({blackbox::Crash, 8, "BNO085", 0x40100000});
+    u.add({blackbox::Restart, 9, "", 0});
+    u.add({blackbox::Watchdog, 48, "terrain_work", 0});
+    assert(u.count == 2 && u.end[0].seconds == 8 && !strcmp(u.end[0].task, "BNO085") &&
+           u.end[1].end == blackbox::Watchdog);
+    u.add({blackbox::Brownout, 2, "", 0});
+    u.add({blackbox::Crash, 3, "", 0});
+    assert(u.count == 3 && u.end[0].seconds == 48 && u.end[2].seconds == 3);
+  }
   // The nine checks never held an instrument back: attitude was up within a frame of its sensor.
   hostMillis = start + 20000;
   liveBench();
@@ -7576,6 +7590,28 @@ void airspaceRuleChecks() {
     blackbox::noteChanges(millis(), shown, framePod);
     if (!notedWith("Airspace put away: ") || !notedWith("Airspace no longer told: told "))
       wrong("the log does not say the airspace was put away, and for how long it was told");
+    // And when the altimeter's setting is judged again after the check stopped judging it. On a drive in
+    // December 2026 the log said "no longer judged" as the GPS's geometry dipped for a moment, never that it
+    // was judged again, and a CHECK ALTIMETER came 8 minutes later.
+    {
+      // On the feed's own clock, and the feed put back after: the panel's stays where the airspace checks
+      // have it.
+      const GpsAltitudeCheck checkWas = gpsAltitudeCheck;
+      const blackbox::Feed feedWas = blackbox::feed;
+      uint32_t now = millis();
+      gpsAltitudeCheck = GpsAltitudeCheck{};
+      gpsAltitudeCheck.settingOff = true, gpsAltitudeCheck.steadyFt = -87, gpsAltitudeCheck.limitFt = 86;
+      for (int i = 0; i < 7; i++, now += 1000) blackbox::noteChanges(now, shown, framePod);
+      gpsAltitudeCheck.settingOff = false, gpsAltitudeCheck.why = GpsAltitudeCheck::Geometry;
+      blackbox::noteChanges(now += 1000, shown, framePod);
+      gpsAltitudeCheck.why = GpsAltitudeCheck::Judging;  // Back within the 5 s a reason must hold to be told.
+      noted.clear();
+      for (int i = 0; i < 7; i++, now += 1000) blackbox::noteChanges(now, shown, framePod);
+      if (!notedWith("Altimeter setting judged against GPS altitude"))
+        wrong("the log does not say the altimeter's setting is judged again");
+      gpsAltitudeCheck = checkWas;
+      blackbox::feed = feedWas;
+    }
     blackbox::trail = trailWas;
     airMap->watch = kept;  // As it was, for what follows.
     runFor(600);
