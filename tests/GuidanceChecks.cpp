@@ -520,6 +520,38 @@ void terrainNoticeChecks() {
     for (s = 0; s <= 40000; s += 100) small.update(1000, 15, 1000, 0, 2992, nullptr, s);
     for (; s <= 100000; s += 100) small.update(1400, 15, 1000, 0, 2992, nullptr, s);
     CHECK(small.moved && small.failing());
+    // Proves SNS-167.
+    // A swing shaped like one on a drive (simulated): GPS steady 34 ft under the altimeter, then 280 ft up
+    // and back over 30 s, its stated accuracy 25 ft throughout, ending 12 ft over it. Doubted on the way, and
+    // trusted again on agreeing; the setting is not judged on a window that still holds the swing, so nothing
+    // is told. Judged at once, as before, the swing's mean said the altimeter read about 100 ft low.
+    auto swing = [](float baseFt, float t) {
+      float rise = baseFt + (250 - baseFt) * (t - 60) / 15, fall = 250 + (12 - 250) * (t - 75) / 15;
+      return t < 60 ? baseFt : t < 75 ? rise : t < 90 ? fall : 12.f;
+    };
+    GpsAltitudeCheck swung;
+    bool told = false, doubted = false;
+    for (s = 0; s <= 200000; s += 100) {
+      swung.update(300 + swing(-34, s / 1000.f), 25, 300, 300, 3014, nullptr, s);
+      told |= swung.settingOff || swung.advising();
+      doubted |= swung.failing();
+    }
+    CHECK(doubted && !told && !swung.failing() && swung.why == GpsAltitudeCheck::Judging);
+    // A setting truly off by 150 ft, told before a swing of 300 ft further off and back, is told again only
+    // after 30 s of GPS trusted.
+    GpsAltitudeCheck off;
+    uint32_t trustedAt = 0, toldAt = 0;
+    for (s = 0; s <= 200000; s += 100) {
+      float d = s < 60000   ? -150
+                : s < 75000 ? -150 - 300 * (s - 60000) / 15000.f
+                : s < 90000 ? -450 + 300 * (s - 75000) / 15000.f
+                            : -150;
+      off.update(300 + d, 25, 300, 300, 3014, nullptr, s);
+      if (s == 55000) CHECK(off.settingOff);
+      if (s > 75000 && !trustedAt && !off.failing()) trustedAt = s;
+      if (s > 75000 && off.settingOff && !toldAt) toldAt = s;
+    }
+    CHECK(trustedAt && toldAt && toldAt - trustedAt >= 30000 && toldAt - trustedAt <= 36000);
     // A setting changed while the gap was steady and trusted is a new start: a real setting error left
     // by the old one is advised after 30 s of the new.
     GpsAltitudeCheck set;
@@ -3768,6 +3800,61 @@ void skyChecks() {
   p.epoch += 1000, p.flags = 1;
   feed(frameOf(p));
   CHECK(gps.hasFix() && !gps.corrected && !gps.authenticated && gps.epoch == p.epoch);
+
+  // Proves part of SNS-169.
+  // The panel's request for the receiver's account of its ports is a frame the parser itself takes as
+  // checked.
+  {
+    CabinGps g;
+    UbxReceiver r;
+    for (uint8_t b : ubxPollComms) r.receive(b, g);
+    CHECK(g.frames == 1 && g.badSums == 0);
+  }
+  // Its answer, UBX-MON-COMMS: the panel's port is UART1 (0x0100), here the second of two. Its output buffer
+  // at its fullest and the bytes sent are read from it; a report that says output was dropped is counted.
+  auto comms = [](uint32_t txBytes, uint8_t peak, bool dropped) {
+    std::vector<uint8_t> c(8 + 40 * 2, 0);
+    c[1] = 2, c[2] = dropped ? 2 : 0;
+    c[8] = 0x00, c[9] = 0x00, c[8 + 9] = 99;  // I2C, its buffer full: not the panel's.
+    c[48] = 0x00, c[49] = 0x01;
+    memcpy(c.data() + 48 + 4, &txBytes, 4);
+    c[48 + 9] = peak;
+    return ubxFrame(0x0a, 0x36, c);
+  };
+  hostMillis = 100000;
+  feed(comms(500000, 40, false));
+  CHECK(gps.txBytes == 500000 && gps.txPeak == 40 && gps.txDropped == 0 && gps.commsAt == 100000);
+  // A frame spoiled on the way is counted, not taken.
+  {
+    auto spoiled = comms(1, 1, true);
+    spoiled[20] ^= 0x10;
+    feed(spoiled);
+    CHECK(gps.badSums == 1 && gps.txBytes == 500000 && gps.txDropped == 0);
+  }
+  // The minute's line: quiet over a clean minute, and said for one with output dropped, with the bytes a
+  // second the receiver sent and its buffer at its fullest.
+  {
+    GpsLinkWatch w;
+    char line[256] = "";
+    gps.badSums = 0;
+    uint32_t sent = 500000;
+    w.step(gps, hostMillis, line, sizeof(line));
+    for (int s = 1; s <= 60; s++) {
+      hostMillis += 1000;
+      feed(comms(sent += 3000, 50, false));
+      CHECK(!w.step(gps, hostMillis, line, sizeof(line)) || s == 60);
+    }
+    CHECK(!line[0]);
+    for (int s = 1; s <= 60; s++) {
+      hostMillis += 1000;
+      feed(comms(sent += 11520, s > 30 ? 100 : 90, s > 30));
+      bool said = w.step(gps, hostMillis, line, sizeof(line));
+      CHECK(said == (s == 60));
+    }
+    printf("%s\n", line);
+    CHECK(strstr(line, "sent 11520 bytes a second") && strstr(line, "at most 100 % full") &&
+          strstr(line, "dropped in 30 of 60 reports") && strstr(line, "0 frames failed"));
+  }
 }
 
 // The position keeper: parked, lost on the ground, lost in the air, and what comes back.

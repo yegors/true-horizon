@@ -101,7 +101,8 @@ inline bool parkedForAttitude(bool driving, AirGround::State state, float gsKt) 
 //             StaticPair), or the altimeter at or above 18,000 ft, where the setting is 29.92 by rule.
 //             Climbing or descending faster than 1,000 ft a minute holds what was decided: the
 //             altimeter's lag and the GPS's part at that rate.
-//   Doubted:  GPS altitude is not used (TERRAIN N/A, no height alerts) while either holds:
+//   Doubted:  GPS altitude is not used (TERRAIN N/A, no height alerts), and the setting's 30 s start
+//             again once it is trusted, while either holds:
 //     Implausible: the setting that would put the altimeter on GPS altitude, after the receiver's
 //                  accuracy twice over and 15 % of the height for the temperature (37 degrees off
 //                  standard), is outside 28.00 to 31.00 inHg, which no ordinary weather sets.
@@ -343,8 +344,17 @@ struct GpsAltitudeCheck {
     // Back where it was, or in agreement with the altimeter to the setting's floor: a GPS that agrees that
     // closely is not in doubt, whatever it jumped from (a fix that was wrong before the jump, say).
     bool agrees = fabsf(differenceFt) < fmaxf(settingFloorFt, 2 * accuracyFt);
-    if (moved && !growing && (fabsf(differenceFt - movedFromFt) < doubtLimitFt || agrees))
+    if (moved && !growing && (fabsf(differenceFt - movedFromFt) < doubtLimitFt || agrees)) {
+      // Trusted again: the 30 s start afresh from here, for the growth as for the setting. Measured against
+      // the jump's own samples still in the window, the way back was taken for a jump of its own, and GPS was
+      // doubted for good (the desktop checks: 300 ft out and back over 30 s).
       moved = false, movedFromFt = NAN;
+      pastDifference[0] = differenceFt, pastAltitude[0] = altimeterFt, pastCorrected[0] = correctedFt;
+      pastGate[0] = gate;
+      count = 1;
+      silence(Judging);
+      return;
+    }
     bool was = advising();
     float sum = 0;
     bool anyBlind = false, anyQuiet = false;
@@ -355,6 +365,11 @@ struct GpsAltitudeCheck {
     }
     steadyFt = sum / samples;
     if (failing()) {
+      // Each sample in the window is spoiled for the setting: the jump's own, and those on its way up before
+      // it was large enough to be a growth. The 30 s start again once it is trusted, as after any silence. On
+      // a drive, judged at once on a window that still held a 280 ft swing, it said the altimeter read 80 ft
+      // low 15 s after the doubt ended, with GPS and the altimeter 13 ft apart.
+      memset(pastGate, Blind, sizeof(pastGate));
       silence(Doubted);
     } else if (anyBlind) {
       silence(blind);  // Judging, if it is only the 30 s since that are being waited out.

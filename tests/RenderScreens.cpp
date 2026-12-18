@@ -657,6 +657,28 @@ void gpsScenes() {
   runFor(1000);
   show();
   assert(shown.placeSource == PositionSource::Gps && navNow.valid && !navNow.stale && !alerts.text);
+  // Proves SNS-168.
+  // Back for 2 s is not back: gone again, it is not told again, and the alert list's DR row has it.
+  runFor(1000);
+  gps.valid = false;
+  gps.satellites = 2;
+  runFor(1000);
+  show();
+  assert(shown.placeSource == PositionSource::DeadReckoning && !alerts.text && alertLog.openOne("DR", false));
+  // Back for over 30 s, it is: the next loss is told.
+  gps.valid = true;
+  gps.satellites = 11;
+  runFor(31000);
+  gps.valid = false;
+  gps.satellites = 2;
+  runFor(1000);
+  show();
+  assert(alerts.text && !strcmp(alerts.text, "GPS LOST"));
+  gps.valid = true;
+  gps.satellites = 11;
+  runFor(9000);
+  show();
+  assert(shown.placeSource == PositionSource::Gps && !alerts.text);
   // Proves ALR-087.
   // Proves part of SNS-050.
   // Jamming reported while the fix holds: after 3 s, one caution, and the GPS page says so.

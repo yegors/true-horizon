@@ -485,10 +485,15 @@ int heldAltitude = INT32_MIN;  // The selected altitude, once the aircraft has r
 // GPS trouble in the air is told once, as it starts: a caution, and its phrase, for 8 s. After
 // that it stays where the position is shown, in amber, without talking. Interference must hold
 // 3 s first: the receiver's detectors flicker. On the ground neither is spoken.
+// A fix that comes back for less than 30 s is not back: losing it again is not told again, and the GPS chip
+// and the alert list keep showing it. On a drive a fix that came and went every few seconds said GPS LOST 3
+// times in 50 s (SNS-168).
 struct GpsNotice {
-  static constexpr uint32_t sayMs = 8000, holdMs = 3000;
+  static constexpr uint32_t sayMs = 8000, holdMs = 3000, backMs = 30000;
   PositionSource was = PositionSource::None;
   uint32_t lostAt = 0, troubleSince = 0, troubleAt = 0;
+  uint32_t gpsSince = 0;  // When the position was last from GPS, held since; 0 while it is not.
+  bool toldLost = false;  // GPS LOST has been told, and the fix has not been back for `backMs` since.
   bool troubled = false;
   OwedAlert lostTold, troubleTold;  // Each owed from its start until seen, or until the GPS is back.
 };
@@ -497,8 +502,16 @@ void noticeGps(uint32_t now, AlertInputs& a) {
   GpsNotice& g = gpsNotice;
   uint32_t stamp = now ? now : 1;
   PositionSource source = shown.placeSource;
-  if (source == PositionSource::DeadReckoning && g.was != PositionSource::DeadReckoning)
-    g.lostAt = stamp, g.lostTold.begin();
+  if (source == PositionSource::Gps) {
+    if (!g.gpsSince) g.gpsSince = stamp;
+    if (now - g.gpsSince >= GpsNotice::backMs) g.toldLost = false;
+  } else {
+    g.gpsSince = 0;
+  }
+  if (source == PositionSource::DeadReckoning && g.was != PositionSource::DeadReckoning) {
+    g.lostAt = stamp;
+    if (!g.toldLost) g.lostTold.begin();
+  }
   if (source != PositionSource::DeadReckoning) g.lostAt = 0, g.lostTold.owed = false;
   g.was = source;
   bool trouble = gps.jammed() || gps.spoofed();
@@ -517,6 +530,7 @@ void noticeGps(uint32_t now, AlertInputs& a) {
   g.troubleTold.step("GPS INTERFERENCE", alerts.text, GpsNotice::sayMs, now);
   bool flying = positionKeeper.flying;
   a.gpsLost = flying && g.lostTold.owed;
+  if (a.gpsLost) g.toldLost = true;
   a.gpsInterference = flying && g.troubleTold.owed;
 }
 void noticeStatic(uint32_t now, AlertInputs& a) {

@@ -364,7 +364,8 @@ BANDS = (("stopped", 0, 2), ("10 to 25 kt", 10, 25), ("25 to 40 kt", 25, 40), ("
 VERDICTS = {0: "agree", 1: "disagree", 2: "compass left out", 3: "GPS left out"}
 # What a drive must show (docs/certification/drives.md says why each).
 LIMITS = {"fix_s": 60, "heading_median": 3, "heading_p95": 8, "turn_rate": 1, "roll_p95": 5, "attitude_out": 0.1,
-          "static_ft": 30, "pod_linked": 99, "pod_gap_s": 2, "ias_floor_kt": 15, "fps_p5": 14}
+          "static_ft": 30, "pod_linked": 99, "pod_gap_s": 2, "ias_floor_kt": 15, "fps_p5": 14,
+          "gps_heard": 99}
 # The airspeed as the panel's tape reads it: the pod's, eased over this long (ShownSpeed, FlightScreen.h).
 SHOWN_SPEED_S = 0.5
 
@@ -501,6 +502,7 @@ def drive_report(path, trim, banners, span=None, carried=True):
     att, env, air, hdg, pod_r = _Latest(), _Latest(), _Latest(), _Latest(), _Latest()
     pitot = {}  # Ten seconds each: the pitot's pressure, the speed, and each static source's altitude less GPS's.
     gps_seen, fix_at, fix_sats, sats = None, None, None, []
+    gps_last, gps_gap_s, gps_gaps = None, 0.0, 0  # Each epoch's time; the time and the number of gaps over a second.
     heard_at = None  # When the receiver first had a satellite in view (SKY): under a roof it has none.
     heading_err, heading_kind, turn_err, roll_turns, ias_gs = [], None, [], [], []
     heading_pairs, variations = [], []
@@ -571,7 +573,7 @@ def drive_report(path, trim, banners, span=None, carried=True):
             if "the loop was at" in m or re.search(r"BBOX (crash|older crash dump) in task", m):
                 messages.append(re.sub(r"^.*BBOX ", "", m).strip())
             if re.search(r"TICK stopped|TICK counters|IMU port changed|IMU the sensor started again|CLOCK .* (jumped|stopped)|"
-                         r"TERRAIN (slow request|a request has run)|BBOX an earlier restart", m):
+                         r"TERRAIN (slow request|a request has run)|BBOX an earlier restart|GPS link in the last minute", m):
                 messages.append(m.strip())
             if "Pod restarted" in m:
                 restarts += 1
@@ -590,6 +592,11 @@ def drive_report(path, trim, banners, span=None, carried=True):
         elif name == "GPS":
             if gps_seen is None:
                 gps_seen = t
+            # The receiver reports 5 times a second, fix or none: a gap is its reports not reaching the panel.
+            if gps_last is not None and t - gps_last > 1:
+                gps_gap_s += t - gps_last
+                gps_gaps += 1
+            gps_last = t
             fixed = r["Status"] >= 3 and r["HAcc"] < 50
             if fixed and fix_at is None:
                 fix_at, fix_sats = t - gps_seen, r["NSats"]
@@ -681,6 +688,10 @@ def drive_report(path, trim, banners, span=None, carried=True):
             row("GPS: first 3D fix", f"{fix_at:.0f} s after the receiver's first report, {fix_sats} satellites",
                 f"within {L['fix_s']} s", fix_at <= L["fix_s"])
         row("GPS: satellites used", f"median {_median(sats):.0f}, fewest {min(sats)}")
+    if gps_seen is not None and gps_last > gps_seen:
+        heard = 100 * (1 - gps_gap_s / (gps_last - gps_seen))
+        row("GPS: its reports reaching the panel", f"{heard:.1f} % of the time; {gps_gaps} gaps over a second, "
+            f"{gps_gap_s:.0f} s in all", f"{L['gps_heard']} %", heard >= L["gps_heard"])
     if measured:
         if heading_err:
             med, p95 = _median(heading_err), _pct(heading_err, 95)

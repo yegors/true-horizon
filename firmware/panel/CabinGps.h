@@ -31,6 +31,12 @@ struct GpsEpoch {
 struct CabinGps {
   uint32_t bytes = 0, packets = 0, lastByte = 0, updated = 0, epoch = 0;
   uint32_t baud = 0, frames = 0, sentences = 0, acks = 0, naks = 0;  // Link: checked UBX frames, NMEA lines.
+  // The link from both ends. Here: UBX frames that failed their checksum, bytes lost on the way. The
+  // receiver's, in UBX-MON-COMMS asked for once a second: its output buffer for this port at its fullest
+  // since its last report
+  // (%), the bytes it has sent on it, and the reports that said output was dropped for want of room.
+  uint32_t badSums = 0, txBytes = 0, txDropped = 0, commsAt = 0;
+  uint8_t txPeak = 0;
   uint8_t fixType = 0, satellites = 0;
   uint8_t fixFlags = 0;  // NAV-PVT's flags byte: gnssFixOK, diffSoln, ...
   bool valid = false;
@@ -121,6 +127,47 @@ struct CabinGps {
     if (hasFix()) return fixType == 2 ? "2D FIX" : "3D FIX";
     if (fresh()) return "NO FIX";
     return bytes && millis() - lastByte < 2500 ? "NO PVT" : "NO FEED";
+  }
+};
+
+// The link over a minute, for the blackbox (BlackboxFeed.h): a line when anything was lost on it, from either
+// end, or the receiver's output buffer came near full. Quiet when all is well.
+struct GpsLinkWatch {
+  static constexpr uint32_t minuteMs = 60000;
+  static constexpr uint8_t nearFullPct = 80;
+  uint32_t since = 0, packets = 0, badSums = 0, txBytes = 0, txDropped = 0, commsAt = 0, reports = 0;
+  uint8_t peak = 0;
+  void restart(const CabinGps& gps, uint32_t now) {
+    since = now ? now : 1;
+    packets = gps.packets, badSums = gps.badSums, txBytes = gps.txBytes, txDropped = gps.txDropped;
+    commsAt = gps.commsAt, peak = 0, reports = 0;
+  }
+  // Once a frame. True, with the line written to `line`, at the end of a minute that has one.
+  bool step(const CabinGps& gps, uint32_t now, char* line, size_t size) {
+    if (!since) {
+      restart(gps, now);
+      return false;
+    }
+    if (gps.commsAt != commsAt) {
+      if (!commsAt) txBytes = gps.txBytes;  // The receiver's first report: its count starts here.
+      commsAt = gps.commsAt;
+      reports++;
+      if (gps.txPeak > peak) peak = gps.txPeak;
+    }
+    if (now - since < minuteMs) return false;
+    uint32_t epochs = gps.packets - packets, bad = gps.badSums - badSums, dropped = gps.txDropped - txDropped;
+    bool due = bad || dropped || peak >= nearFullPct;
+    if (due)
+      snprintf(line, size,
+               "GPS link in the last minute: %lu position epochs, %lu frames failed their checksum here; the "
+               "receiver "
+               "sent %lu bytes a second, its output buffer at most %u %% full, output dropped in %lu of %lu "
+               "reports",
+               (unsigned long)epochs, (unsigned long)bad,
+               (unsigned long)((gps.txBytes - txBytes) * 1000ull / (now - since)), unsigned(peak),
+               (unsigned long)dropped, (unsigned long)reports);
+    restart(gps, now);
+    return due;
   }
 };
 

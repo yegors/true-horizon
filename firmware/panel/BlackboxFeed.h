@@ -31,6 +31,7 @@ struct Feed {
   bool started = false, podFresh = false, gpsFix = false, attitude = false, airspeed = false, wasLive = true;
   uint8_t altSource = 0;
   Dropout gpsPosition;  // The position from GPS, rather than last known or dead reckoning.
+  GpsLinkWatch gpsLink;
   bool drExpired = false, waasIntegrity = true;
   const char* alertText = nullptr;
   uint8_t alertLevel = 0;
@@ -287,6 +288,10 @@ inline void noteChanges(uint32_t now, const Shown& s, const PodStatus& pod) {
       f.podBootKnown = true;
       f.podUpMs = radio.reply.podTxMs;
     }
+  }
+  {
+    char line[256];
+    if (f.gpsLink.step(gps, now, line, sizeof(line))) logNote("%s", line);
   }
   bool fix = gps.hasFix();
   if (fix != f.gpsFix) {
