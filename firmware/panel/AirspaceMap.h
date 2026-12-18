@@ -1211,7 +1211,7 @@ void airspaceView() {
     a.gateFt = f.atFt;
   }
 }
-// On the flight display the strip stands in the lower shelf, between the wind and the height, over
+// On the flight display the strip stands in the lower shelf, between the outside air and the GPS chip, over
 // the outside view (above the data line when that is shown). An alert or the glide's word has the
 // pilot first; the director's card and the menu, which cover that place, hide it.
 bool airspaceOnFlight() {
@@ -1225,13 +1225,20 @@ bool airspaceOnFlight() {
 bool airspaceSeen() {
   return airMap && airMap->store && airMap->watch.fade > 0 && (page == MapPage || (page == Instrument && airspaceOnFlight()));
 }
-inline int airFlightY() {
-  return showTelemetry ? telemetrySheet.y - airStripH - 8 : telemetrySheet.y;
+// Its place: centred under the aircraft, slid left clear of the GPS chip, which shares the row. A row up, as over
+// the data line, when it is too long to clear the chip there: drawn over the chip it hid half of it.
+void airFlightPlace(int w, int& x, int& y) {
+  int chip = gpsChipLeft(shown) - 8;
+  x = CX - w / 2;
+  if (x + w > chip) x = chip - w;
+  y = telemetrySheet.y;
+  if (showTelemetry || x < telemetrySheet.x) x = CX - w / 2, y = telemetrySheet.y - airStripH - 8;
 }
 void drawAirspaceLine() {
   if (!airspaceOnFlight()) return;
   AirStrip z = airStripSize();
-  int x = CX - z.w / 2, y = airFlightY();
+  int x, y;
+  airFlightPlace(z.w, x, y);
   drawAirStrip(x, y, z, airMap->watch.fade);
   // A tap on it: the map, with this airspace's sheet. Two put it away (TapNotice, PanelActions.h).
   if (airMap->watch.fade > .5f) target(x, y - 4, z.w, airStripH + 8, TapNotice, OpenAirspace);

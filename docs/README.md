@@ -38,6 +38,7 @@ True Horizon is an experimental, uncertified prototype that has not been flown. 
 
 ## Design
 
+- [Look and feel](design/look-and-feel.md): avionics reimagined for this century, the direction every screen on the panel and in the apps is drawn to
 - [Decision log](design/decisions.md): the decisions that span systems. Each system's own are on its page.
 - [Speed and memory on the ESP32-P4](design/performance.md): what the panel's hardware rewards and punishes, and the speed-ups not tried yet
 - [Graphics hardware beyond the ESP32-P4](design/graphics-hardware.md): add-on graphics chips, an RK3576 as a second computer for 3D and image recognition, and the screen chosen for the panel's own hardware

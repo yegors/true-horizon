@@ -18,8 +18,8 @@
 // nobody planned. It is drawn again for a new target, after a jump, on a heading after half a mile off
 // it for six seconds, or after six seconds well above or below it. Square,
 // 220 ft from the middle to each wall, with rails along its corners and the middle of its floor, and a
-// frame every 0.2 NM out to 2.2 NM. The frames nearest turn green while the aircraft is inside it; it steps
-// back once the aircraft has settled in it. Nothing in it flashes: the only motion is the aircraft's own.
+// frame every 0.2 NM out to 2.2 NM. All of it turns green while the aircraft is inside it, in every shape alike:
+// magenta is the way to go while it is not being followed; it steps back once the aircraft has settled in it. Nothing in it flashes: the only motion is the aircraft's own.
 //
 // Its shape says what is set. Both axes: the tunnel. Only the way to go (a heading or a leg): the curtain,
 // the same path with no height, as two walls of light standing on the ground 220 ft either side of it,
@@ -613,12 +613,14 @@ void sectionAt(const TunnelView& v, const TunnelPoint& p, float here, Section& o
   out.d = p.s - here;
   out.used = true;
 }
-// Faint far away, gone at the end of the reach; green near the aircraft while it is inside.
+// Faint far away, gone at the end of the reach; green all along while the aircraft is inside. Once only the
+// nearest 0.7 NM turned green, and the curtain's nearest 0.6 NM: inside the curtain the rest stayed magenta, as if
+// not followed (17 December 2026). `d` is kept for the fade.
 inline float tunnelFar(float d) {
   float x = clamp01(1 - d / tunnelAheadM);
   return x * sqrtf(x);
 }
-inline uint16_t tunnelColour(float d) { return mix(navInk, good, unsigned(lroundf(tunnel.lit * clamp01(1 - d / (.7f * nmM)) * opaque))); }
+inline uint16_t tunnelColour(float) { return mix(navInk, good, unsigned(lroundf(tunnel.lit * opaque))); }
 // How far along the path the aircraft is: its nearest point's distance, moved on by how far past that point it
 // is. Measured from the point alone it would step 90 m at a time, and every fade along the path with it.
 inline float tunnelHere(const TunnelPath& P, int from, const TunnelView& v) {
@@ -800,16 +802,13 @@ void projectCurtain(const TunnelPath& P, int from, float alpha, const TunnelView
   constexpr int rails = 4;
   static const float railAt[rails] = {0, .26f, .47f, .64f};
   auto riseOf = [&](float g) { return fmaxf(1200, v.altFt - g + fmaxf(500, (v.altFt - g) * .4f)); };
-  // Even along the wall, fading only toward the end of its reach. The foot and rails turn green near the
-  // aircraft while it is inside, at one place rather than through the grey between the two; posts stay
-  // magenta.
+  // Even along the wall, fading only toward the end of its reach. Feet, rails and posts turn green all along
+  // while the aircraft is inside (tunnelColour).
   auto wallFar = [](float d) {
     float x = clamp01(1 - d / tunnelAheadM);
     return sqrtf(x * sqrtf(x));
   };
-  auto wallColour = [](float d) {
-    return d < .6f * nmM ? mix(navInk, good, unsigned(lroundf(tunnel.lit * opaque))) : navInk;
-  };
+  auto wallColour = [](float d) { return tunnelColour(d); };
   struct Feet {
     Cam c[2][rails];
     float d;
@@ -883,7 +882,7 @@ void projectCurtain(const TunnelPath& P, int from, float alpha, const TunnelView
     float t = track * 0.0174532925f, re = cosf(t) * tunnelHalfM, rn = -sinf(t) * tunnelHalfM;
     float d = at - here, a = alpha * wallFar(d);
     if (a <= .01f) continue;
-    uint16_t colour = navInk;
+    uint16_t colour = wallColour(d);
     for (int k = 0; k < 2; k++) {
       float side = k ? 1 : -1;
       Cam F = v.of(e + side * re, n + side * rn, g);
@@ -920,11 +919,12 @@ void projectLevel(const TunnelPath& P, int from, float alpha, const TunnelView& 
   float here = tunnelHere(P, from, v);
   bool lane = isfinite(levelFt);
   auto isLevel = [&](const TunnelPoint& p) { return lane && fabsf(p.altFt - levelFt) < 1; };
-  // Ice, the altitude asked for; green near the aircraft once it is in the lane, not on the way to it.
+  // Ice, the altitude asked for; green all along once the aircraft is in the lane, not on the way to it.
   float halfFt = tunnelHalfM / .3048f,
         held = lane ? tunnel.lit * clamp01((1.15f * halfFt - fabsf(v.altFt - levelFt)) / (.15f * halfFt)) : 0;
   auto iceAt = [&](float d) {
-    return mix(ice, good, unsigned(lroundf(held * clamp01(1 - d / (.7f * nmM)) * opaque)));
+    (void)d;
+    return mix(ice, good, unsigned(lroundf(held * opaque)));
   };
   float ux, uy;
   screenUp(v, ux, uy);

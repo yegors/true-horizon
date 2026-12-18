@@ -7,7 +7,7 @@ package org.truehorizon.app.link
 import java.nio.ByteBuffer
 
 object Wire {
-    const val VERSION = 6
+    const val VERSION = 7
     const val PORT = 42086
     const val MAGIC = 0x4854
     const val HEADER = 8
@@ -97,6 +97,8 @@ object AirTemp {
     const val Corrected = 1 shl 3  // The stand-in is corrected by what it read beside the SHT41
     const val StandIn = 1 shl 4  // Say the stand-in at the foot of the airspeed tape: OAT POD BOX, OAT CABIN or OAT ISA
     const val StandardDay = 1 shl 5  // True airspeed is the standard day's, not from a temperature measured
+    const val Measured = 1 shl 6  // The OAT cell under the speed column writes `outsideAirC10`: from the SHT41, or from a stand-in once it was compared beside the SHT41, and not the standard day's. Clear: dashes
+    const val Amber = 1 shl 7  // The OAT cell's figure is in amber: a stand-in's, as the foot of the airspeed tape says
 }
 
 object Chip {
@@ -113,6 +115,7 @@ object Chip {
     const val HdgCompass = 1 shl 10  // HDG COMPASS: the GPS is left out of the heading
     const val TerrainInhibit = 1 shl 11  // TERRAIN INHIBIT, in ice: the pilot's inhibit, a mode chosen
     const val LandingHere = 1 shl 12  // LANDING HERE, in ice: the pilot's forced landing, a mode chosen
+    const val Driving = 1 shl 13  // DRIVING, in ice, at the top right with SIM: the panel is in a car (drivingMode), and shows no wind. Since version 7
 }
 
 object State {
@@ -357,14 +360,14 @@ object BarLeft {
 
 object BarRight {
     const val Nothing = 0  // Nothing right of the left part
-    const val Position = 1  // `barLine` over `barDetail`, against the right edge: where the position comes from
+    const val Position = 1  // Retired in version 7 (17 December 2026): was where the position comes from, against the right edge, now the GPS chip (`gpsWords`). Never sent; not to be used again
     const val Lines = 2  // After a divider, `barLine` in semibold over `barDetail`
     const val Glide = 3  // After a divider, `barFigure` large with `barUnit` after it, or `barLine` when there is no figure; under it `barDetail`, small
     const val Progress = 4  // After a divider: `barHead` above; a line from the aircraft's chevron, `barProgress` of the way along, to the waypoint's dot; over the dot `barSideHead`, under it `barSide`; `barThen` under the line's start
     const val Minimums = 5  // After a divider, `barHead` over `barLine` in ice, as the MINIMUMS banner is: at the minimums
     const val Missed = 6  // After a divider, `barHead` over `barLine`
     const val OnPath = 7  // After a divider, `barHead` over `barLine`; against the right edge `barSideHead` over `barSide`
-    const val Fix = 8  // A GPS fix, against the right edge: `barLine` (the track) over a lamp in `barDetailTone` with `barDetail` after it (3D · 12)
+    const val Fix = 8  // Retired in version 7 (17 December 2026): was a GPS fix against the right edge, now the GPS chip and the TRK head. Never sent; not to be used again
     const val Approach = 9  // After a divider, `barHead` over `barLine`; against the right edge, level with the head, `barSide`
 }
 
@@ -385,6 +388,12 @@ object WordsFlag {
     const val Recorder = 1 shl 5  // The recorder has something to say: an amber dot on the Menu key
     const val Gliding = 1 shl 6  // The engine is out: a tap on the altitude head opens the emergency page
     const val ViewAligning = 1 shl 7  // The attitude is there and still being found, after a restart in a turn: no horizon, `viewLine` in its tone with the working mark, `viewDetail` under it in Dim. Not a failure: no caution
+}
+
+object GpsFlag {
+    const val Shown = 1 shl 0  // The GPS chip is drawn, over the bar and left of the height's cell. Not while the panel starts
+    const val Count = 1 shl 1  // `gpsCount` is written after the words, in Ink
+    const val Sbas = 1 shl 2  // SBAS after the count, in Dim: the fix is corrected
 }
 
 object ProcedureFlag {
@@ -1841,7 +1850,7 @@ class Procedure {
 /** 2 a second, and at once when anything in it changes (at most 5 a second). Signed. What the panel writes on its flight display beyond the figures, composed by the panel as it draws them itself: the app writes the words in the tones given and composes none. A text is empty when the panel writes nothing there. The special characters are UTF-8: ° · ± and the en dash. */
 class Words {
     @JvmField var sequence: Int = 0
-    companion object { const val SIZE = 864; const val TYPE = Type.Words }
+    companion object { const val SIZE = 988; const val TYPE = Type.Words }
     @JvmField var panelMs: Long = 0L  // ms
     @JvmField var flags: Int = 0  // WordsFlag
     @JvmField var serial: Int = 0  // Goes up by one each time anything after it changes
@@ -1861,6 +1870,7 @@ class Words {
     @JvmField val speedHead = Array(1) { Head() }  // The speed column's head: the selected speed. A tap opens the speed sheet
     @JvmField val headingHead = Array(1) { Head() }  // The heading strip's left end: the selected heading, or the course of the leg flown. A tap opens the heading sheet
     @JvmField val altitudeHead = Array(1) { Head() }  // The altitude column's head: the selected altitude. A tap opens the altitude sheet
+    @JvmField val trackHead = Array(1) { Head() }  // The heading strip's right end, the heading head's twin: TRK and the GPS track, with a satellite before TRK. No tap. Empty while the panel starts, and while the heading box is itself the GPS track (its GPS tag)
     @JvmField var barLabel: String = ""  // NEAREST, NEAREST · DR, NEAREST TO LAST POSITION
     private val barLabelRaw = ByteArray(28)
     @JvmField var barTitle: String = ""  // The waypoint flown to, the nearest aerodrome, or the approach's step
@@ -1875,9 +1885,9 @@ class Words {
     private val barTextRaw = ByteArray(120)
     @JvmField var barHead: String = ""  // FROM LAST POSITION, MINIMUMS, MISSED APPROACH, PATH, PATH · ADVISORY, APPROACH
     private val barHeadRaw = ByteArray(20)
-    @JvmField var barLine: String = ""  // GPS 3D · 9 SAT, NO POSITION, DR · ±0.4 NM, GLIDING, On path, 120 ft high, Climb to 3,000, the minimums, the approach's name
+    @JvmField var barLine: String = ""  // NO POSITION, PAST KBFI, GLIDING, On path, 120 ft high, Climb to 3,000, the minimums, the approach's name
     private val barLineRaw = ByteArray(56)
-    @JvmField var barDetail: String = ""  // TRK 152°, Figures from the last position, GPS lost 2 min ago, BEST GLIDE 65 KT · 3:20
+    @JvmField var barDetail: String = ""  // Figures from the last position, On along its course, 152°, BEST GLIDE 65 KT · 3:20
     private val barDetailRaw = ByteArray(40)
     @JvmField var barFigure: String = ""  // Glide: the feet to spare or short
     private val barFigureRaw = ByteArray(8)
@@ -1900,6 +1910,16 @@ class Words {
     private val viewDetailRaw = ByteArray(56)
     @JvmField var barNearCount: Int = 0  // How many of `barNear` are set. 0 unless `barLeft` is Nearest
     @JvmField val barNear = Array(4) { Nearby() }  // The nearest aerodromes with a runway long enough, nearest first
+    @JvmField var gpsTone: Int = 0  // Tone · The GPS chip's satellite and `gpsWords`: Ink for a fix, Amber when something is wrong, Dim while a receiver on the ground is still searching. Its edge is a faint white hairline for Ink, else this tone's
+    @JvmField var gpsFlags: Int = 0  // GpsFlag
+    @JvmField var gpsCount: Int = 0  // Satellites used, as the chip writes them
+    @JvmField var baroGpsTone: Int = 0  // Tone · `baroGpsWord`'s
+    @JvmField var baroGps: Int = 0  // 0.01 inHg · The altimeter card's GPS setting (SNS-166): the setting check's offer while it makes one (State.BaroAdvised, and then the figure is in ice), else the card's own, steadied. 0 with no GPS altitude
+    @JvmField var gpsWords: String = ""  // After the satellite: 2D, DR ±0.4 NM, SEARCHING, NO POSITION, NO RECEIVER, NO DATA, SPOOFING, JAMMING. Empty for a 3D fix: the satellite and the count say it
+    private val gpsWordsRaw = ByteArray(16)
+    @JvmField var baroGpsWord: String = ""  // What qualifies `baroGps`, at its key's top right: DOUBTED or INTERFERENCE, SETTLING, ABOVE 18,000, or how far it may be out (±0.03). Empty while the check offers it
+    private val baroGpsWordRaw = ByteArray(16)
+    @JvmField val chipSince = LongArray(16)  // ms · For each bit of the Flight message's `chips`, by its number: the panel's clock when that row of the alert list came up, which the list counts its time from. 0 when it is not up, and for SIM, SIM PAUSED and DRIVING, which are not timed
     @JvmField val mac = ByteArray(8)  // Signature, under the session's key: the message is dropped without it
     fun read(buf: ByteBuffer, at: Int) {
         sequence = buf.getShort(at + 4).toInt() and 0xffff
@@ -1922,28 +1942,37 @@ class Words {
         for (i in 0 until 1) speedHead[i].read(buf, at + 28 + i * 20)
         for (i in 0 until 1) headingHead[i].read(buf, at + 48 + i * 20)
         for (i in 0 until 1) altitudeHead[i].read(buf, at + 68 + i * 20)
-        barLabel = text(buf, at + 92, barLabelRaw, barLabel)
-        barTitle = text(buf, at + 120, barTitleRaw, barTitle)
-        barWhere = text(buf, at + 144, barWhereRaw, barWhere)
-        barWhen = text(buf, at + 200, barWhenRaw, barWhen)
-        barMark = text(buf, at + 216, barMarkRaw, barMark)
-        barText = text(buf, at + 224, barTextRaw, barText)
-        barHead = text(buf, at + 344, barHeadRaw, barHead)
-        barLine = text(buf, at + 364, barLineRaw, barLine)
-        barDetail = text(buf, at + 420, barDetailRaw, barDetail)
-        barFigure = text(buf, at + 460, barFigureRaw, barFigure)
-        barUnit = text(buf, at + 468, barUnitRaw, barUnit)
-        barSideHead = text(buf, at + 480, barSideHeadRaw, barSideHead)
-        barSide = text(buf, at + 492, barSideRaw, barSide)
-        barThen = text(buf, at + 520, barThenRaw, barThen)
-        bootHeadline = text(buf, at + 536, bootHeadlineRaw, bootHeadline)
-        bootHint = text(buf, at + 560, bootHintRaw, bootHint)
-        for (i in 0 until 9) bootChecks[i] = buf.get(at + 624 + i)
-        viewLine = text(buf, at + 633, viewLineRaw, viewLine)
-        viewDetail = text(buf, at + 653, viewDetailRaw, viewDetail)
-        barNearCount = (buf.get(at + 709).toInt() and 0xff)
-        for (i in 0 until 4) barNear[i].read(buf, at + 712 + i * 36)
-        for (i in 0 until 8) mac[i] = buf.get(at + 856 + i)
+        for (i in 0 until 1) trackHead[i].read(buf, at + 88 + i * 20)
+        barLabel = text(buf, at + 112, barLabelRaw, barLabel)
+        barTitle = text(buf, at + 140, barTitleRaw, barTitle)
+        barWhere = text(buf, at + 164, barWhereRaw, barWhere)
+        barWhen = text(buf, at + 220, barWhenRaw, barWhen)
+        barMark = text(buf, at + 236, barMarkRaw, barMark)
+        barText = text(buf, at + 244, barTextRaw, barText)
+        barHead = text(buf, at + 364, barHeadRaw, barHead)
+        barLine = text(buf, at + 384, barLineRaw, barLine)
+        barDetail = text(buf, at + 440, barDetailRaw, barDetail)
+        barFigure = text(buf, at + 480, barFigureRaw, barFigure)
+        barUnit = text(buf, at + 488, barUnitRaw, barUnit)
+        barSideHead = text(buf, at + 500, barSideHeadRaw, barSideHead)
+        barSide = text(buf, at + 512, barSideRaw, barSide)
+        barThen = text(buf, at + 540, barThenRaw, barThen)
+        bootHeadline = text(buf, at + 556, bootHeadlineRaw, bootHeadline)
+        bootHint = text(buf, at + 580, bootHintRaw, bootHint)
+        for (i in 0 until 9) bootChecks[i] = buf.get(at + 644 + i)
+        viewLine = text(buf, at + 653, viewLineRaw, viewLine)
+        viewDetail = text(buf, at + 673, viewDetailRaw, viewDetail)
+        barNearCount = (buf.get(at + 729).toInt() and 0xff)
+        for (i in 0 until 4) barNear[i].read(buf, at + 732 + i * 36)
+        gpsTone = (buf.get(at + 876).toInt() and 0xff)
+        gpsFlags = (buf.get(at + 877).toInt() and 0xff)
+        gpsCount = (buf.get(at + 878).toInt() and 0xff)
+        baroGpsTone = (buf.get(at + 879).toInt() and 0xff)
+        baroGps = (buf.getShort(at + 880).toInt() and 0xffff)
+        gpsWords = text(buf, at + 884, gpsWordsRaw, gpsWords)
+        baroGpsWord = text(buf, at + 900, baroGpsWordRaw, baroGpsWord)
+        for (i in 0 until 16) chipSince[i] = (buf.getInt(at + 916 + i * 4).toLong() and 0xffffffffL)
+        for (i in 0 until 8) mac[i] = buf.get(at + 980 + i)
     }
     fun write(buf: ByteBuffer, at: Int) {
         buf.putShort(at, Wire.MAGIC.toShort()); buf.put(at + 2, Wire.VERSION.toByte()); buf.put(at + 3, Type.Words.toByte())
@@ -1967,28 +1996,37 @@ class Words {
         for (i in 0 until 1) speedHead[i].write(buf, at + 28 + i * 20)
         for (i in 0 until 1) headingHead[i].write(buf, at + 48 + i * 20)
         for (i in 0 until 1) altitudeHead[i].write(buf, at + 68 + i * 20)
-        putText(buf, at + 92, 28, barLabel)
-        putText(buf, at + 120, 24, barTitle)
-        putText(buf, at + 144, 56, barWhere)
-        putText(buf, at + 200, 16, barWhen)
-        putText(buf, at + 216, 8, barMark)
-        putText(buf, at + 224, 120, barText)
-        putText(buf, at + 344, 20, barHead)
-        putText(buf, at + 364, 56, barLine)
-        putText(buf, at + 420, 40, barDetail)
-        putText(buf, at + 460, 8, barFigure)
-        putText(buf, at + 468, 12, barUnit)
-        putText(buf, at + 480, 12, barSideHead)
-        putText(buf, at + 492, 28, barSide)
-        putText(buf, at + 520, 16, barThen)
-        putText(buf, at + 536, 24, bootHeadline)
-        putText(buf, at + 560, 64, bootHint)
-        for (i in 0 until 9) buf.put(at + 624 + i, bootChecks[i])
-        putText(buf, at + 633, 20, viewLine)
-        putText(buf, at + 653, 56, viewDetail)
-        buf.put(at + 709, barNearCount.toByte())
-        for (i in 0 until 4) barNear[i].write(buf, at + 712 + i * 36)
-        for (i in 0 until 8) buf.put(at + 856 + i, mac[i])
+        for (i in 0 until 1) trackHead[i].write(buf, at + 88 + i * 20)
+        putText(buf, at + 112, 28, barLabel)
+        putText(buf, at + 140, 24, barTitle)
+        putText(buf, at + 164, 56, barWhere)
+        putText(buf, at + 220, 16, barWhen)
+        putText(buf, at + 236, 8, barMark)
+        putText(buf, at + 244, 120, barText)
+        putText(buf, at + 364, 20, barHead)
+        putText(buf, at + 384, 56, barLine)
+        putText(buf, at + 440, 40, barDetail)
+        putText(buf, at + 480, 8, barFigure)
+        putText(buf, at + 488, 12, barUnit)
+        putText(buf, at + 500, 12, barSideHead)
+        putText(buf, at + 512, 28, barSide)
+        putText(buf, at + 540, 16, barThen)
+        putText(buf, at + 556, 24, bootHeadline)
+        putText(buf, at + 580, 64, bootHint)
+        for (i in 0 until 9) buf.put(at + 644 + i, bootChecks[i])
+        putText(buf, at + 653, 20, viewLine)
+        putText(buf, at + 673, 56, viewDetail)
+        buf.put(at + 729, barNearCount.toByte())
+        for (i in 0 until 4) barNear[i].write(buf, at + 732 + i * 36)
+        buf.put(at + 876, gpsTone.toByte())
+        buf.put(at + 877, gpsFlags.toByte())
+        buf.put(at + 878, gpsCount.toByte())
+        buf.put(at + 879, baroGpsTone.toByte())
+        buf.putShort(at + 880, baroGps.toShort())
+        putText(buf, at + 884, 16, gpsWords)
+        putText(buf, at + 900, 16, baroGpsWord)
+        for (i in 0 until 16) buf.putInt(at + 916 + i * 4, chipSince[i].toInt())
+        for (i in 0 until 8) buf.put(at + 980 + i, mac[i])
     }
     fun dump(sb: StringBuilder, prefix: String = "") {
         sb.append("header.magic=").append(Wire.MAGIC).append('\n')
@@ -2015,6 +2053,7 @@ class Words {
         for (i in 0 until 1) speedHead[i].dump(sb, prefix + "speedHead[" + i + "].")
         for (i in 0 until 1) headingHead[i].dump(sb, prefix + "headingHead[" + i + "].")
         for (i in 0 until 1) altitudeHead[i].dump(sb, prefix + "altitudeHead[" + i + "].")
+        for (i in 0 until 1) trackHead[i].dump(sb, prefix + "trackHead[" + i + "].")
         sb.append(prefix).append("barLabel=\"").append(barLabel).append("\"\n")
         sb.append(prefix).append("barTitle=\"").append(barTitle).append("\"\n")
         sb.append(prefix).append("barWhere=\"").append(barWhere).append("\"\n")
@@ -2036,6 +2075,14 @@ class Words {
         sb.append(prefix).append("viewDetail=\"").append(viewDetail).append("\"\n")
         sb.append(prefix).append("barNearCount=").append(barNearCount).append('\n')
         for (i in 0 until 4) barNear[i].dump(sb, prefix + "barNear[" + i + "].")
+        sb.append(prefix).append("gpsTone=").append(gpsTone).append('\n')
+        sb.append(prefix).append("gpsFlags=").append(gpsFlags).append('\n')
+        sb.append(prefix).append("gpsCount=").append(gpsCount).append('\n')
+        sb.append(prefix).append("baroGpsTone=").append(baroGpsTone).append('\n')
+        sb.append(prefix).append("baroGps=").append(baroGps).append('\n')
+        sb.append(prefix).append("gpsWords=\"").append(gpsWords).append("\"\n")
+        sb.append(prefix).append("baroGpsWord=\"").append(baroGpsWord).append("\"\n")
+        for (i in 0 until 16) sb.append(prefix).append("chipSince[").append(i).append("]=").append(chipSince[i]).append('\n')
         for (i in 0 until 8) sb.append(prefix).append("mac[").append(i).append("]=").append(mac[i].toInt() and 0xff).append('\n')
     }
 }

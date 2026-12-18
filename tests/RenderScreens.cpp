@@ -643,6 +643,13 @@ void gpsScenes() {
   show();
   assert(shown.placeSource == PositionSource::DeadReckoning && !alerts.text && director.lateral == FlightDirector::Nav);
   assert(positionKeeper.uncertaintyNm > .2f && positionKeeper.uncertaintyNm < 1);
+  // The time since the fix went is the alert list's DR row, from when it went; the GPS chip says only how far out
+  // the position may be.
+  {
+    const AlertEvent* dr = alertLog.openOne("DR", false);
+    assert(dr && frameNow - dr->onAt >= 180000 && frameNow - dr->onAt < 183000);
+    assert(!strncmp(gpsChip(shown).words, "DR " PLUSMINUS, 4));
+  }
   save("live-dead-reckoning");
   // The fix comes back: GPS at once, and nothing said.
   gps.valid = true;
@@ -663,6 +670,14 @@ void gpsScenes() {
   gps.spoofing = 2;
   assert(gps.spoofed() && !strcmp(alertDetail(), "Spoofing indicated"));
   gps.spoofing = 1;
+  // The alert list leaves out its own row while the banner says it, and has it back, its time from the start,
+  // once the banner has gone.
+  {
+    ListRow rows[6];
+    const FlightChips c = flightChips(shown);
+    assert(c.position && !strcmp(c.position, "GPS INTERFERENCE") && !alertListRows(c, rows, alerts.text));
+    assert(alertListRows(c, rows, nullptr) == 1 && alertLog.openOne("GPS INTERFERENCE", false));
+  }
   save("live-gps-interference");
   page = Settings;
   tab = SystemsTab;
@@ -4153,23 +4168,23 @@ void loadScenes() {
   flight.load = 1.02f;
   show();
 }
-// The bar's GPS block opens the receiver's own detail: Settings, Systems, at the GPS row.
-// The bar's nearest aerodromes on their columns, whatever is in them: three, four and five letters, a wide ident,
-// a tenth of a mile to three figures, one to four of them, and GLIDE over those in reach. Each ident and each
-// figure stays inside its column, clear of its lines, and the GPS block keeps its cell and its touch.
+// The bar's nearest aerodromes on their four columns, the whole bar, whatever is in them: three, four and five
+// letters, a wide ident, a tenth of a mile to three figures, one to four of them, and GLIDE over those in reach.
+// Each ident and each figure stays inside its column, clear of its lines. The GPS is not the bar's (17 December
+// 2026: it had a block at the bar's right): its chip opens the receiver's detail (gpsTapScenes).
 void nearestBarScenes() {
   liveCruise();
   resetNavigation();
   page = Instrument;
   show();
-  assert(nearListCount == 4 && targetFor(OpenGpsDetail) >= 0);
+  assert(nearListCount == 4);
   // Each column is its aerodrome's key: direct-to opens with that one chosen, on the page of the list that
-  // holds it, and Fly direct flies there. The GPS block's whole cell is the receiver's.
+  // holds it, and Fly direct flies there.
   for (int i = 0; i < nearListCount; i++) {
     page = Instrument;
     show();
     Waypoint want = nearList[i].airport;
-    tap(navLeft + i * navColumn + navColumn / 2, barY);
+    tap(navLeft + i * nearColumn + nearColumn / 2, barY);
     assert(page == Direct && directTab == NearestList && hasChosen && sameWaypoint(chosen, want));
     show();
     bool listed = false;
@@ -4182,14 +4197,12 @@ void nearestBarScenes() {
   resetNavigation();
   page = Instrument;
   show();
-  for (int x : {navLeft + 4 * navColumn + 2, navLeft + 4 * navColumn + navColumn / 2, navLeft + navWidth - 2}) {
-    page = Instrument;
-    show();
-    tap(x, barY);
-    assert(page == Settings && tab == SystemsTab && systemRow == gpsRow);
-  }
+  // The last column is the fourth aerodrome's to the bar's right end.
   page = Instrument;
-  systemRow = 0;
+  show();
+  tap(navLeft + navWidth - 2, barY);
+  assert(page == Direct);
+  page = Instrument;
   show();
   struct Fake {
     const char* ident;
@@ -4205,9 +4218,9 @@ void nearestBarScenes() {
     nearest = nearList[0];
     nearestAt = hostMillis ? hostMillis : 1;
     show();
-    // Every word of a column inside it, navPad off its lines; the GPS block's in its own.
-    for (int c = 0; c < navColumns; c++) {
-      int left = navLeft + c * navColumn;
+    // Every word of a column inside it, navPad off its lines.
+    for (int c = 0; c < nearColumns; c++) {
+      int left = navLeft + c * nearColumn;
       for (int y = barLabelBase + 2; y < H; y++)
         for (int x = left - 5; x <= left + 5; x++) {
           if (x == left || x < navLeft + 1 || x >= navLeft + navWidth) continue;
@@ -4243,12 +4256,49 @@ void nearestBarScenes() {
   save("bar-nearest-glide");
   nearestAt = 0;
 }
+// Proves SNS-041.
+// The GPS chip at the foot of the outside view, beside the height, in every state it has (17 December 2026: the
+// bar's GPS block, which a leg flown took away). A good fix is the satellite in ink and the count, with SBAS
+// while it is applied; everything else is said, in amber but a search on the ground with satellites in view.
 void gpsTapScenes() {
   simulatorFlight();
   resetNavigation();
   show();
   assert(targetFor(OpenGpsDetail) >= 0);
-  // The rest of the bar still opens direct-to.
+  {
+    GpsChip g = gpsChip(shown);
+    assert(g.tint.tone == phonewire::Tone::Ink && !*g.words && g.count && g.sbas == gps.corrected);
+    save("flight-gps-chip");
+    // Flying a leg, the chip stays.
+    leg.active = true;
+    show();
+    assert(targetFor(OpenGpsDetail) >= 0);
+    leg.active = false;
+    show();
+    const CabinGps keptGps = gps;
+    gps.fixType = 2;
+    g = gpsChip(shown);
+    assert(g.tint.tone == phonewire::Tone::Amber && !strcmp(g.words, "2D") && g.count);
+    gps.fixType = 3;
+    gps.jamming = 2, gps.securityAt = hostMillis ? hostMillis : 1;
+    g = gpsChip(shown);
+    assert(!positionKeeper.flying || (g.tint.tone == phonewire::Tone::Amber && !strcmp(g.words, "JAMMING")));
+    gps = keptGps;
+    shown.placeSource = PositionSource::DeadReckoning, shown.placeUncertaintyNm = .42f;
+    g = gpsChip(shown);
+    assert(g.tint.tone == phonewire::Tone::Amber && !strcmp(g.words, "DR " PLUSMINUS "0.4 NM") && !g.count);
+    // No position in the air: said in amber, with the satellites the receiver has.
+    shown.placeSource = PositionSource::None;
+    g = gpsChip(shown);
+    assert(!positionKeeper.flying || (g.tint.tone == phonewire::Tone::Amber && !strcmp(g.words, "NO POSITION") && g.count));
+    show();
+  }
+  // A tap on the chip opens the receiver's detail; the bar opens direct-to.
+  tap(gpsChipLeft(shown) + 10, gpsChipMid);
+  assert(page == Settings && tab == SystemsTab && systemRow == gpsRow);
+  page = Instrument;
+  systemRow = 0;
+  show();
   tap(navLeft + 30, barY);
   assert(page != Settings);
   page = Instrument;
@@ -4259,6 +4309,102 @@ void gpsTapScenes() {
   save("flight-gps-detail");
   page = Instrument;
   systemRow = 0;
+}
+// The alert list and its log (17 December 2026: the faults' chips stood at the top right with the simulator's).
+// Nothing up, a faint key at the top left opens the log. The log keeps what was on the banner and in the list,
+// each with when it came and went, newest first, a page at a time; its keys page it and shut it, and a touch off
+// it shuts it and does nothing else.
+void alertLogScenes() {
+  simulatorFlight();
+  resetNavigation();
+  page = Instrument;
+  show();
+  assert(!flightChips(shown).position && targetFor(OpenAlertLog) >= 0);
+  const AlertLog keptLog = alertLog;
+  alertLog = AlertLog{};
+  FlightChips none{}, lost{};
+  lost.position = "DR";
+  uint32_t t0 = hostMillis;
+  alertLog.step(shown, t0, "GPS LOST", tint::Amber, lost);
+  alertLog.step(shown, t0 + 8000, nullptr, tint::Ice, lost);
+  alertLog.step(shown, t0 + 9000, "BANK ANGLE", tint::Amber, lost);
+  alertLog.step(shown, t0 + 9500, "BANK ANGLE", tint::Amber, lost);  // Still up: no second entry.
+  alertLog.step(shown, t0 + 12000, nullptr, tint::Ice, none);
+  assert(alertLog.count == 3);
+  const AlertEvent &bank = alertLog.newest(0), &dr = alertLog.newest(1), &gpsLost = alertLog.newest(2);
+  assert(!strcmp(bank.text, "BANK ANGLE") && bank.banner && !bank.open && bank.offAt - bank.onAt == 3000);
+  assert(!strcmp(dr.text, "DR") && !dr.banner && !dr.open && dr.offAt - dr.onAt == 12000);
+  assert(!strcmp(gpsLost.text, "GPS LOST") && gpsLost.offAt - gpsLost.onAt == 8000);
+  assert(!strcmp(durationText(754000), "12:34") && !strcmp(durationText(3723000), "1:02:03"));
+  // A lost fix takes the clock with it: the log carries the UTC clock on from its last reading, and has none before
+  // the clock has read once.
+  {
+    AlertLog log;
+    Shown without = shown;
+    without.clock = false;
+    assert(shown.clock && log.clockOf(without, 1000) == -1);
+    int32_t read = log.clockOf(shown, 5000);
+    assert(read >= 0 && log.clockOf(without, 65500) == (read + 60) % 86400);
+  }
+  // A flight's worth, a page and more, on the UTC clock and ending now: the newest on the first page, the rest on
+  // the next, and the pilot's inhibit, still up, reading NOW.
+  alertLog.count = alertLog.head = 0;
+  const uint32_t end = hostMillis;
+  const int32_t endClock = alertLog.clockOf(shown, end);
+  assert(endClock >= 3600);
+  auto ago = [&](int seconds, const char* banner, Tint tone, const FlightChips& c) {
+    Shown then = shown;
+    int32_t clock = endClock - seconds;
+    then.hour = clock / 3600, then.minute = clock / 60 % 60, then.second = clock % 60;
+    alertLog.step(then, end - uint32_t(seconds) * 1000, banner, tone, c);
+  };
+  FlightChips heading{}, inhibit{};
+  heading.heading = "HDG GPS";
+  inhibit.inhibit = "TERRAIN INHIBIT";
+  ago(2290, "TERRAIN AVAILABLE", tint::Ice, none);
+  ago(2285, nullptr, tint::Ice, none);
+  ago(2010, "BANK ANGLE", tint::Amber, none);
+  ago(2006, nullptr, tint::Ice, none);
+  ago(1420, "GPS LOST", tint::Amber, lost);
+  ago(1412, nullptr, tint::Ice, lost);
+  ago(1228, nullptr, tint::Ice, none);
+  ago(1100, "CHECK ALTIMETER", tint::Ice, none);
+  ago(1094, nullptr, tint::Ice, none);
+  ago(905, "SINK RATE", tint::Amber, none);
+  ago(902, "PULL UP", tint::Red, none);
+  ago(898, nullptr, tint::Ice, none);
+  ago(610, nullptr, tint::Ice, heading);
+  ago(130, nullptr, tint::Ice, none);
+  ago(75, nullptr, tint::Ice, inhibit);
+  assert(alertLog.count == alertLogRows + 1);
+  const bool keptInhibit = terrainInhibit;
+  terrainInhibit = true;  // Up now, so the panel's own step keeps it open.
+  // With only a mode up, whose row ends the mode, the key at the list's head still opens the log.
+  show();
+  press(OpenAlertLog);
+  assert(alertLogOpen && alertLogPage == 0);
+  show();
+  assert(alertLog.newest(0).open && !strcmp(alertLog.newest(0).text, "TERRAIN INHIBIT"));
+  save("flight-alert-log");
+  // A touch on the sheet, off its keys, leaves it open.
+  tap(alertLogX + 60, alertLogY + 120);
+  assert(alertLogOpen);
+  assert(targetFor(AlertLogPage, 1) >= 0 && targetFor(CloseAlertLog) >= 0);
+  tap(targets[targetFor(AlertLogPage, 1)].x + 10, targets[targetFor(AlertLogPage, 1)].y + 10);
+  assert(alertLogOpen && alertLogPage == 1);
+  show();
+  save("flight-alert-log-older");
+  // A touch off it shuts it, and only that: the bar under it does not open direct-to.
+  tap(navLeft + 30, barY);
+  assert(!alertLogOpen && page == Instrument);
+  show();
+  press(OpenAlertLog);
+  show();
+  press(CloseAlertLog);
+  assert(!alertLogOpen);
+  terrainInhibit = keptInhibit;
+  alertLog = keptLog;
+  show();
 }
 // The path's three shapes (FdTunnel.h), by what is set: both, the tunnel; only the way to go, the curtain,
 // over the grid and over the ground; only the altitude, the level, on the way to it and on it; and the change
@@ -4703,7 +4849,7 @@ void glideScenes() {
   frames(60);
   assert(panel.spareFt > 0);
   // Proves part of SNS-037.
-  // By now the panel has learnt the wind: the marker at the top left of the outside view.
+  // By now the panel has learnt the wind: its two parts under the wings.
   assert(positionKeeper.windKnown() && windLit >= 1);
   save("glide-wind");
   // Proves SNS-039.
@@ -4853,7 +4999,7 @@ void flightTouch() {
   paint();
   press(BaroStep, 0);
   paint();
-  tap(400, baroCardY + 172);
+  tap(baroCardX + baroCardW / 2, baroCardY + 115);  // On the setting's figure, which is not a key.
   assert(page == Altimeter && draftBaro == baroSetting - 10);
   paint();
   tap(100, 300);
@@ -5815,6 +5961,28 @@ void simulatorSensorChecks() {
     return windShownAngle;
   };
   float headingLevel = flight.heading, arrowLevel = windAcrossNose("level");
+  // And whole on the heading strip: its speed on the scale at the bearing it comes from, moving with the scale,
+  // held at the nearer end past the strip's reach (here, from behind on the left).
+  auto windOnStrip = [&](const char* when) {
+    bool pegged;
+    float x = stripWindX(shown, pegged);
+    float from = remainderf(windShownAngle + 180, 360);
+    float want = CX + fmaxf(-stripReach, fminf(stripReach, from)) * HPD;
+    SIM_CHECK(isfinite(x) && fabsf(x - want) < .5f && pegged == (fabsf(from) > stripReach),
+              "%s: the wind's speed on the strip at %.0f, from %.0f off the nose", when, x, from);
+  };
+  windOnStrip("level");
+  // And written as its two parts, under the wings: the headwind and the crosswind of the wind the panel has
+  // learned, off the aircraft's true heading, each to a knot. A headwind is positive, a crosswind blowing to the
+  // right positive. (The wind learned is still short of the 10 kt here: its direction is what the arrow checks.)
+  {
+    const PositionKeeper& k = positionKeeper;
+    float off = (atan2f(k.windEastKt, k.windNorthKt) / 0.0174532925f - flight.heading) * 0.0174532925f;
+    float head = -k.windKt() * cosf(off), cross = k.windKt() * sinf(off);
+    SIM_CHECK(labs(windHeadKt() - lroundf(head)) <= 1 && labs(windCrossKt() - lroundf(cross)) <= 1,
+              "level: headwind %ld and crosswind %ld written, the wind learned gives %.1f and %.1f", windHeadKt(),
+              windCrossKt(), head, cross);
+  }
 
   // Proves part of SNS-001.
   // A 30 degree banked turn: the attitude filter keeps the bank against the turn's pull, and the
@@ -5833,6 +6001,7 @@ void simulatorSensorChecks() {
   {
     float turned = remainderf(flight.heading - headingLevel, 360),
         swung = remainderf(arrowLevel - windAcrossNose("rolled out"), 360);
+    windOnStrip("rolled out");
     SIM_CHECK(fabsf(turned) > 60 && angleOff(swung, turned) < 10, "rolled out: turned %.0f, the wind arrow swung %.0f",
               turned,
               swung);
@@ -6085,6 +6254,25 @@ void simulatorSensorChecks() {
   SIM_CHECK(!flight.crashed && !flight.wheels && fabsf(flight.height / flight.foot - 650) < 60,
             "into the ground: RESTART AT 650 FT left it crashed %d, %.0f ft over the ground", flight.crashed,
             flight.height / flight.foot);
+  // Proves part of SNS-038.
+  // Into the wind, from 16 degrees left of the nose: its speed stands on the strip's scale there, not held at an
+  // end, and the headwind is under the left wing, its arrow down.
+  startSim(43.62, -79.40, 1500, 266);
+  for (int i = 0; i < 150 && !gps.hasFix(); i++) flySim(20);
+  flySim(20000);
+  // A second of frames, as the panel draws them, for the wind to fade in: it steps only with a frame.
+  for (int i = 0; i < 5; i++) {
+    flySim(200);
+    show();
+  }
+  windOnStrip("into the wind");
+  {
+    bool pegged;
+    float x = stripWindX(shown, pegged);
+    SIM_CHECK(!pegged && x < CX - 60 && windHeadKt() > 0, "into the wind: on the strip at %.0f, pegged %d, headwind %ld",
+              x, pegged, windHeadKt());
+  }
+  save("flight-wind-ahead");
   mount = kept;
   fixtureReadings = true;
   if (failures == before) puts("Simulator: its sensors, through the panel's processing, read as the aircraft flies.");
@@ -6507,7 +6695,8 @@ void terrainNoticeChecks() {
   flySim(8000);
   drawPage();
   save("altimeter-check");
-  // The pilot taps the altimeter: the card offers no GPS setting, and the pilot sets the day's.
+  // The pilot taps the altimeter: nothing is offered (SNS-158), the card's GPS setting is not lit, and the
+  // pilot sets the day's.
   act(OpenBaro, 0);
   flySim(500);
   drawPage();
@@ -6515,15 +6704,27 @@ void terrainNoticeChecks() {
   SIM_CHECK(!gpsAltitudeCheck.advising() && gpsAltitudeCheck.settingOff,
             "the card open: the advisory is not seen");
   int draft = draftBaro, bound = gpsAltitudeCheck.suggestBound;
+  // Proves SNS-166.
+  // Not offered, GPS's setting is still on the card to take, with how far it may be out: here more than the
+  // 0.10 inHg an offer asks. Until 17 December 2026 the card had no GPS key unless one was offered, and the
+  // pilot could not see what GPS gave. Taken, it is only the draft until Set.
+  int gpsSetting = gpsCardSetting();
+  Tint qualifierTone;
+  char qualifier[24];
+  snprintf(qualifier, sizeof(qualifier), "%s", gpsCardQualifier(qualifierTone));
   act(BaroUseGps, 0);
-  SIM_CHECK(draftBaro == draft, "GPS's setting taken where none is offered: draft %d for %d", draftBaro, draft);
+  SIM_CHECK(gpsSetting && draftBaro == gpsSetting && baroSetting == draft && *qualifier &&
+                gpsAltitudeCheck.cardBound > GpsAltitudeCheck::suggestHundredths &&
+                abs(gpsSetting - setBefore) <= gpsAltitudeCheck.cardBound,
+            "the card's GPS setting: %d, draft %d, set %d, day's %d, %s (bound %d)", gpsSetting, draftBaro, baroSetting,
+            setBefore, qualifier, gpsAltitudeCheck.cardBound);
   draftBaro = setBefore;
   act(BaroSet, 0);
   flySim(40000);
   SIM_CHECK(baroSetting == setBefore && !gpsAltitudeCheck.settingOff && said("CHECK ALTIMETER") == 1,
             "set by hand: %d for %d, setting off %d", baroSetting, setBefore, gpsAltitudeCheck.settingOff);
   printf("simulator: altimeter set 0.40 high, the panel said \"Check altimeter\" once, offered no setting "
-         "(good to %d hundredths)\n", bound);
+         "(good to %d hundredths); the card gave GPS's %d.%02d %s\n", bound, gpsSetting / 100, gpsSetting % 100, qualifier);
   setBaro(setBefore);
   flySim(35000);
 
@@ -6690,7 +6891,13 @@ void terrainNoticeChecks() {
     SIM_CHECK(!whileDriving && notDriving, "the logbook: a flight counted driving %d, not driving %d", whileDriving, notDriving);
   }
   page = Instrument;
-  drawPage();
+  // No wind under the wings or on the strip: a car's airspeed against the GPS is no wind aloft (17 December 2026:
+  // it showed one).
+  for (int i = 0; i < 5; i++) {
+    flySim(200);
+    drawPage();
+  }
+  SIM_CHECK(!windOn && windLit <= 0, "driving: the wind is shown, on %d, lit %.2f", windOn, windLit);
   save("driving");
   ended = false;
   for (unsigned i = 0; i < targetCount && !ended; i++)
@@ -7136,7 +7343,13 @@ void airspaceFlightScenes() {
   {
     static uint16_t with[W * H];
     memcpy(with, frame, sizeof(with));
-    int w = airStripSize().w, y = airFlightY();
+    int w = airStripSize().w, x, y;
+    airFlightPlace(w, x, y);
+    // Clear of the GPS chip, which shares its row.
+    if (y + airStripH > gpsChipMid - gpsChipH / 2 && x + w > gpsChipLeft(shown) - 8) {
+      printf("FAIL flight-airspace: the strip covers the GPS chip\n");
+      failures++;
+    }
     airspace::publish(nullptr);
     paint();
     assert(!airMap->watch.on && !airspaceOnFlight());
@@ -7146,7 +7359,7 @@ void airspaceFlightScenes() {
         left = std::min(left, i % W), right = std::max(right, i % W);
         top = std::min(top, i / W), bottom = std::max(bottom, i / W);
       }
-    if (right < 0 || left < CX - w / 2 || right > CX - w / 2 + w || top < y || bottom >= y + airStripH) {
+    if (right < 0 || left < x || right > x + w || top < y || bottom >= y + airStripH) {
       printf("FAIL flight-airspace: the strip changed %d,%d to %d,%d, outside its box\n", left, top, right, bottom);
       failures++;
     }
@@ -7383,6 +7596,12 @@ void airspaceFlightScenes() {
   assert(!airMap->watch.on);
 }
 // The rules of what is drawn and told that a picture alone does not hold.
+// A tap on the middle of the airspace strip, wherever it stands (airFlightPlace).
+void tapAirStrip() {
+  int x, y;
+  airFlightPlace(airStripSize().w, x, y);
+  tap(x + airStripSize().w / 2, y + airStripH / 2);
+}
 void airspaceRuleChecks() {
   using namespace airspace;
   const Store* store = testAirspace();
@@ -7548,7 +7767,7 @@ void airspaceRuleChecks() {
     // One tap opens the map once no second has followed it (doubleTapMs): until 15 December 2026 it opened at
     // the touch, and two taps could not have been told from one.
     uint32_t record = airMap->watch.entry.record;
-    tap(CX, airFlightY() + airStripH / 2);
+    tapAirStrip();
     paint();
     if (page != Instrument) wrong("one tap on the strip opens the map before a second could follow");
     hostMillis += doubleTapMs;
@@ -7579,10 +7798,10 @@ void airspaceRuleChecks() {
     blackbox::noteChanges(millis(), shown, framePod);
     if (!notedWith((std::string("Airspace told: ") + airMap->saying).c_str())) wrong("the log does not say what the strip told");
     airspace::Watch kept = airMap->watch;
-    tap(CX, airFlightY() + airStripH / 2);
+    tapAirStrip();
     paint();
     hostMillis += 150;
-    tap(CX, airFlightY() + airStripH / 2);
+    tapAirStrip();
     if (airMap->watch.on) wrong("two taps on the strip do not put the airspace away");
     runFor(5000);
     show();
@@ -8159,6 +8378,7 @@ int main(int argc, char** argv) {
   escapeAlertScenes();
   loadScenes();
   gpsTapScenes();
+  alertLogScenes();
   nearestBarScenes();
   tunnelShapeScenes();
   speedReferenceScenes();

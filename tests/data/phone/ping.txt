@@ -1,5 +1,5 @@
 header.magic=18516
-header.version=6
+header.version=7
 header.type=129
 header.sequence=0
 header.size=16
