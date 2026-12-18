@@ -139,7 +139,7 @@ The look-ahead trusts GPS altitude and the pilot flies the altimeter, so the pan
 **CHECK ALTIMETER**, an advisory, says the setting is off: GPS altitude, corrected for the outside air's temperature, and the altimeter apart by more than their error budget over 30 s, with the fix, both static sources and the rate of climb fit to judge it. Its rule, its budget, the setting it suggests and when it is silent are in [The altimeter setting check](sensors.md#the-altimeter-setting-check). <!-- not numbered: numbered there, SNS-149 to SNS-160 -->
 
 - **The terrain alerts carry on.** A steady difference is the setting's, and GPS altitude, which the terrain alerts use, is not affected by it.
-- **A doubted GPS silences it.** The setting is not judged while GPS altitude is doubted, as below.
+- **A doubted GPS silences it.** The setting is not judged while GPS altitude is doubted, as below, nor for 30 s after it is trusted again ([Sensors](sensors.md#the-altimeter-setting-check)).
 
 GPS altitude is doubted, and terrain alerting is not available (**TERRAIN N/A**, no height alerts), while any of these holds:
 

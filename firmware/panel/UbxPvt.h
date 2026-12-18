@@ -130,6 +130,21 @@ struct UbxReceiver {
     }
     if (monitor >= 0 && antenna >= 0) gps.monitorSet = monitor == 1 && antenna == 2 ? 1 : -1;
   }
+  // UBX-MON-COMMS: each port's output buffer at its fullest since the last report (%) and the bytes it has
+  // sent, and whether any output was dropped for want of room in it. The panel's port is the receiver's
+  // UART1.
+  void acceptComms(CabinGps& gps) {
+    unsigned ports = payload[1];
+    if (length < 8 + 40 * ports) return;
+    for (unsigned i = 0; i < ports; i++) {
+      unsigned at = 8 + 40 * i;
+      if (field<uint16_t>(at) != 0x0100) continue;
+      gps.txBytes = field<uint32_t>(at + 4);
+      gps.txPeak = payload[at + 9];
+    }
+    if (payload[2] & 2) ++gps.txDropped;
+    gps.commsAt = millis();
+  }
   void acceptSecurity(CabinGps& gps) {
     gps.jamming = payload[4] & 1 ? (payload[4] >> 1) & 3 : 0;
     gps.spoofing = payload[8] & 1 ? (payload[8] >> 1) & 7 : 0;
@@ -169,8 +184,12 @@ struct UbxReceiver {
         payload[used] = b;
         if (++used == length) parser = CheckA;
         break;
-      case CheckA: parser = b == ckA ? CheckB : b == 0xb5 ? Sync2 : Sync1; break;
+      case CheckA:
+        if (b != ckA) ++gps.badSums;
+        parser = b == ckA ? CheckB : b == 0xb5 ? Sync2 : Sync1;
+        break;
       case CheckB:
+        if (b != ckB) ++gps.badSums;
         if (b == ckB) {
           ++gps.frames;
           if (msgClass == 5 && length == 2) ++(msgId == 1 ? gps.acks : gps.naks);
@@ -179,6 +198,7 @@ struct UbxReceiver {
         if (b == ckB && msgClass == 1 && msgId == 0x35 && length >= 8) acceptSky(gps);
         if (b == ckB && msgClass == 1 && msgId == 0x43 && length >= 8) acceptSignals(gps);
         if (b == ckB && msgClass == 0x27 && msgId == 9 && length == 12) acceptSecurity(gps);
+        if (b == ckB && msgClass == 0x0a && msgId == 0x36 && length >= 8) acceptComms(gps);
         if (b == ckB && msgClass == 0x06 && msgId == 0x8b && length >= 8) acceptSettings(gps);
         if (b == ckB && msgClass == 0x0a && msgId == 4 && length >= 40) {
           memcpy(gps.software, payload, 30);
@@ -221,6 +241,9 @@ struct NmeaSniffer {
     }
   }
 };
+
+// UBX-MON-COMMS asked for: answered with each port's buffers (UbxReceiver::acceptComms).
+constexpr uint8_t ubxPollComms[] = {0xb5, 0x62, 0x0a, 0x36, 0, 0, 0x40, 0xca};
 
 // A UBX-CFG-VALSET frame. Each key carries its value size in bits 28-30.
 struct UbxSetting {
@@ -286,6 +309,10 @@ inline size_t ubxInitialPosition(uint8_t* out, size_t capacity, double latitude,
 // Keys from the u-blox F10 SPG 6.00 interface description (UBX-23002975).
 namespace ubxKey {
 constexpr uint32_t uart1Baud = 0x40520001, measureMs = 0x30210001, pvtOnUart1 = 0x20910007;
+// NMEA out of UART1, on from the factory: at 5 epochs a second, 85 sentences and 5.4 kB a second with no
+// satellite in view, nearly half the link at 115200, and more with each satellite listed. On a drive the
+// receiver's reports then reached the panel 57 % of the time. The panel reads UBX only.
+constexpr uint32_t nmeaOnUart1 = 0x10740002;
 constexpr uint32_t dynamicModel = 0x20110021;  // 4 automotive, 7 airborne under 2 g.
 constexpr uint32_t interferenceMonitor = 0x1041000d, antenna = 0x20410010;  // Antenna 2: active.
 constexpr uint32_t satOnUart1 = 0x20910016, sigOnUart1 = 0x20910346, securityOnUart1 = 0x20910635;
