@@ -10,7 +10,7 @@ constexpr uint32_t quietMs = 2500;   // Silence this long at a found speed start
 UbxReceiver receiver;
 NmeaSniffer nmea;
 uint8_t baudIndex;
-uint32_t lastPoll, lastVersionPoll, baudSince, lastHeard;
+uint32_t lastPoll, lastVersionPoll, lastCommsPoll, baudSince, lastHeard;
 bool configured, moved, stayPut;
 // What the receiver was last told, valid once configured; and whether its first epoch since has been
 // looked at for a position to aid it with.
@@ -90,6 +90,10 @@ void pollCabinGps(CabinGps& gps) {
     // refuses the rate still reports.
     const UbxSetting output[] = {{ubxKey::pvtOnUart1, 1}};
     const UbxSetting rate[] = {{ubxKey::measureMs, 200}};
+    // NMEA off first, in RAM only: its battery-backed memory keeps the factory's, and a receiver found at its
+    // factory speed is still found by its NMEA. One that has it off answers the panel's polls for NAV-PVT.
+    const UbxSetting quiet[] = {{ubxKey::nmeaOnUart1, 0}};
+    send(quiet, 1, ubxKey::ram);
     send(output, 1);
     if (!baudIndex) send(rate, 1);
     // Then what an aircraft wants, each on its own so one the receiver lacks spoils nothing:
@@ -169,6 +173,12 @@ void pollCabinGps(CabinGps& gps) {
   if ((!gps.packets || now - gps.updated >= 400) && now - lastPoll >= 400) {
     Serial2.write(pollPvt, sizeof(pollPvt));
     lastPoll = now;
+  }
+  // The receiver's own account of the link, once a second: how full its output got, and whether it dropped
+  // any.
+  if (configured && now - lastCommsPoll >= 1000) {
+    Serial2.write(ubxPollComms, sizeof(ubxPollComms));
+    lastCommsPoll = now;
   }
   if (!gps.software[0] && now - lastVersionPoll >= 2000) {
     Serial2.write(pollVersion, sizeof(pollVersion));

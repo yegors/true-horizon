@@ -856,8 +856,12 @@ void serviceUsb(uint32_t now) {
           "PANEL GPS baud=%lu rx_bytes=%lu pvt_epochs=%lu status=%s sv=%u GS_kt=%.2f course_T=%.1f\n",
           (unsigned long)gps.baud, (unsigned long)gps.bytes, (unsigned long)gps.packets, gps.status(),
           gps.satellites, gps.hasFix() ? gps.knots : NAN, gps.hasTrack() ? gps.track : NAN);
-      Serial.printf("PANEL GPS ubx_frames=%lu nmea=%lu acks=%lu naks=%lu\n", (unsigned long)gps.frames,
-                    (unsigned long)gps.sentences, (unsigned long)gps.acks, (unsigned long)gps.naks);
+      Serial.printf("PANEL GPS ubx_frames=%lu nmea=%lu acks=%lu naks=%lu bad_sums=%lu\n", (unsigned long)gps.frames,
+                    (unsigned long)gps.sentences, (unsigned long)gps.acks, (unsigned long)gps.naks,
+                    (unsigned long)gps.badSums);
+      Serial.printf("PANEL GPS receiver_tx_bytes=%lu tx_peak_pct=%u tx_dropped=%lu comms_age_ms=%ld\n",
+                    (unsigned long)gps.txBytes, gps.txPeak, (unsigned long)gps.txDropped,
+                    gps.commsAt ? long(millis() - gps.commsAt) : -1L);
       Serial.printf("PANEL GPS receiver_sw=%s\n", gps.software[0] ? gps.software : "awaiting reply");
       Serial.printf("PANEL GPS hacc_m=%.1f pdop=%.2f sbas=%d waas_integrity=%d osnma=%d in_view=%u dual_used=%u sky_age_ms=%ld\n",
                     gps.horizontalAccuracyM, gps.pdop, gps.corrected, gps.wantIntegrity, gps.authenticated, gps.inView(), gps.dualUsed(),
