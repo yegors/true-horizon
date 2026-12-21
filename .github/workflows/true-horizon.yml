@@ -103,9 +103,9 @@ jobs:
           echo "321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250  arduino.tgz" | sha256sum --check
           tar -xzf arduino.tgz arduino-cli
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Compile both firmware profiles
+      - name: Compile the firmware profiles
         run: |
-          for board in panel pod; do
+          for board in panel pod pod-mk1b; do
             python3 tools/version.py --stamp
             arduino-cli compile --profile "$board" --build-path ".build/$board" "firmware/$board"
           done

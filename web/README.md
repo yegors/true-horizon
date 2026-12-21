@@ -58,6 +58,22 @@ The link preview, the card X, iMessage, Slack and the like show for the page, is
 
 `.build/web` is the build's output; nothing in it is edited by hand.
 
+## Window pod gallery
+
+The hardware gallery opens with [MK1-B](../hardware/pod-mk1b/README.md). The ten views include a silent [exploded animation](site/img/pod-mk1b-exploded.mp4), its cover, seven other renders, the labelled layout and wiring diagram. The cover and animation share one slot. The gallery loads the video when opened.
+
+The media in `site/img` are ready for a normal build. To regenerate them from the project root, use the [pod's CAD dependencies](../hardware/pod-mk1b/README.md#rebuild-and-check), Blender 5.x, Pillow and FFmpeg with libass and libx264. The labels use Arial. The 20° dock in the pictures is an example until the window is measured.
+
+```sh
+python -B hardware/pod-mk1b/generate.py --angle 20 --render-parts --out .build/mk1b-showcase
+blender -b --factory-startup --python-exit-code 1 --python hardware/pod-mk1b/render.py -- .build/mk1b-showcase --showcase
+blender -b --factory-startup --python-exit-code 1 --python hardware/pod-mk1b/render.py -- .build/mk1b-showcase --showcase --film --redo
+python -B hardware/pod-mk1b/film.py .build/mk1b-showcase
+python -B web/refresh/images.py . --pods
+```
+
+Copy `.build/mk1b-showcase/pod-mk1b-exploded.mp4` into `web/site/img/` after checking the film. Omit `--redo` to resume an interrupted sequence with unchanged geometry and staging. For a quick label check append `--draft 72 125 160 228` to the film render and `--proof` to the Python film command. Proof images stay under `.build/mk1b-showcase/proof/`.
+
 ## Refresh the showcase's data and pictures
 
 A normal build needs nothing beyond the repository. To re-cut `data/` from the full stores, or re-make the pictures after a change to what the display draws:

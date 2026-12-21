@@ -1,0 +1,11 @@
+profiles:
+  pod-mk1b:
+    # Olimex ESP32-S3-DevKit-LiPo: ESP32-S3-WROOM-1-N8R8, 8 MB flash and 8 MB octal PSRAM. The console is
+    # UART0, on the board's CH340X.
+    fqbn: esp32:esp32:esp32s3:PSRAM=opi,FlashSize=8M,FlashMode=qio,PartitionScheme=default_8MB,CDCOnBoot=default
+    platforms:
+      - platform: esp32:esp32 (3.3.13)
+        platform_index_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    libraries:
+      - dir: ../libraries/PodLink
+default_profile: pod-mk1b

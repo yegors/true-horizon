@@ -10,9 +10,24 @@ function fail(why) {
   process.exit(1);
 }
 
+// A stray closing tag in a gallery can end the shared wrapper for every section below it.
+function checkLayout(html) {
+  const main = html.match(/<main\b[^>]*>[\s\S]*?<\/main>/i);
+  if (!main) fail("index.html is missing the main content");
+  const stack = [];
+  const markup = main[0].replace(/<!--[\s\S]*?-->/g, "");
+  for (const [, close, tag] of markup.matchAll(/<(\/?)(main|section|article|div|table|details)\b[^>]*>/gi)) {
+    const name = tag.toLowerCase();
+    if (!close) stack.push(name);
+    else if (stack.pop() !== name) fail("index.html has a misplaced </" + name + "> in main");
+  }
+  if (stack.length) fail("index.html has an unclosed <" + stack.pop() + "> in main");
+}
+
 (async () => {
   for (const page of ["index.html", "bench/index.html"]) {
     const html = fs.readFileSync(path.join(site, page), "utf8");
+    if (page === "index.html") checkLayout(html);
     if (!html.includes("runtime.js")) fail(`${page} does not load runtime.js`);
   }
   const run = await TrueHorizon.start(fs.readFileSync(path.join(site, "panel.wasm")));

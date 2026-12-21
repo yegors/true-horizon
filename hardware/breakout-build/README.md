@@ -126,7 +126,7 @@ About 1.0 to 1.4 A at 5 V, peaks of 2 to 2.6 A when speech and the backlight coi
 
 ## Pod
 
-The pod half of this build is **MK1-B**: MK1's place in the sequence, with the next board's parts. What feeds what is drawn in [pod-diagram.svg](pod-diagram.svg) (`python diagram.py` redraws it). It has no case yet: MK1's box does not take the longer ESP32-S3 board.
+The pod half of this build is **MK1-B**, with the next board's parts. What feeds what is drawn in [pod-diagram.svg](pod-diagram.svg) (`python diagram.py` redraws it). The [window pod](../pod-mk1b/README.md) is a fit prototype for this rig. Its power monitor seat fits the INA228 QT envelope.
 
 | Role | Part |
 | --- | --- |
@@ -136,14 +136,17 @@ The pod half of this build is **MK1-B**: MK1's place in the sequence, with the n
 | Airspeed | Holybro MS5525DSO kit with its pitot, 0x76 |
 | Airspeed zero | EchoUAS SDP33 kit, I²C, 0x21 |
 | Static pressure | Adafruit BMP585, 0x47 |
-| Air temperature | Sensirion SHT41, 0x44 |
-| Height | ERDI LR1200E2 |
-| Power draw | Adafruit INA228, 0x40, in the cell's lead |
-| Cell | Olimex LiPo, 3000 mAh, with the board's 2 mm JST plug |
-| 5 V | Adafruit MiniBoost 5 V (4654), two: the laser, the camera |
-| Watchdog | TI TPS3431 on a DIP adapter |
+| Outside temperature and relative humidity | Sensirion SHT41, 0x44, isolated from the electronics |
+| Slant range on the window rig | ERDI LR1200E2 |
+| Power draw | Adafruit INA228 QT, 0x40, in the cell's lead |
+| Cell | Meshnology 1S, 3000 mAh, 3.7 V, 65 × 36 × 10 mm. Check connector, protection and polarity |
+| Laser | Monitored cell through U2, a TPS22918 switch. Keep 3.3–5.0 V at the module under load |
+| Holybro | U1, one Adafruit 4654 MiniBoost. Confirm 4.75–5.25 V at the airspeed board including startup |
+| Watchdog | STWD100NYWY3F on a PA0086C mounting board. Leave its RUN cap off during setup |
 
 ### The S3 board's fixed pins
+
+See the [illustrated MK1-B terminal guide](../pod-mk1b/Terminals.pdf) and [Olimex header map](../pod-mk1b/Headers.png). With USB at left and the components facing you, EXT1 runs along the top and EXT2 along the bottom. Both start at the antenna end.
 
 The board has no solder jumpers: its sense circuits are wired to the pins. GPIO5 senses USB power through 220 k and 470 k; GPIO6 senses the cell through 470 k and 150 k with 100 nF, a ratio of 4.133; GPIO38 is the green LED, lit low; GPIO0 is the button; GPIO47 and 48 carry 2.2 kΩ pull-ups and the pUEXT socket's I²C; GPIO43 and 44 go to the CH340X serial chip; GPIO19 and 20 are the native USB; GPIO35 to 37 belong to the PSRAM. GPIO3's pull-up selects USB JTAG, which leaves the JTAG pins 39 to 42 free.
 
@@ -153,7 +156,7 @@ Revision B of the [pod board](../pod-board/README.md) put I²C on GPIO5 and 6, w
 | --- | --- | --- | --- |
 | I²C SDA, SCL | 5, 6 | 48, 47 | EXT2-16, 17. 100 kHz for the SDP33 |
 | Cell voltage | 1 | 6 (board divider) | EXT1-6 |
-| Power present | 4 | 5 (board divider) | EXT1-5. Measure the ratio: the schematic and Olimex's example disagree |
+| Power present | 4 | 5 (board divider) | EXT1-5. The first board has 220 kΩ on top. With USB connected the reading reached the converter limit of 3.1 V. Use it only to detect USB presence. |
 | BMP585 interrupt | 7 | 7 | EXT1-7 |
 | RM3100 data ready | 8 | 8 | EXT1-12 |
 | IMU interrupt 1 | 9 | 9 | EXT1-15 |
@@ -161,19 +164,20 @@ Revision B of the [pod board](../pod-board/README.md) put I²C on GPIO5 and 6, w
 | RM3100 CS, SCK, MOSI, MISO | — | 42, 41, 40, 39 (second SPI) | EXT2-6 to 9 |
 | Laser receive (ESP transmit) | 15 | 15 | EXT1-8 |
 | Laser transmit, 1 kΩ in series | 16 | 16 | EXT1-9 |
-| Laser 5 V enable, 100 kΩ down | 17 | 17 | EXT1-10. Also pUEXT: leave it unplugged |
-| Camera 5 V enable, 100 kΩ down | 14 | 14 | EXT1-20 |
-| Laser SW-SHOT | 47 | 21 | EXT2-18. On 47 the board's pull-up would feed the laser while it is off |
-| Watchdog kick | — | 2 | EXT2-5 |
+| USB inhibit | 17 | USB | EXT1-21 drives Q1 and Q2 gates. Drains go separately to U1 EN and U2 ON |
+| Laser power enable | — | 4 | EXT1-4 to U2 ON via 1 kΩ. Default low. Firmware cutoff required |
+| Camera enable reserved | 14 | 14 | EXT1-20. Unused on MK1-B |
+| Laser SW-SHOT | 47 | 21 | EXT2-18. Check function-enable polarity on the delivered laser |
+| Heartbeat to watchdog | — | 2 | EXT2-5 |
 | Watchdog output | — | EN | EXT1-3 |
 | LED | 38 | 38, lit low | EXT2-10 |
 
-GPIO1, 4 and 18 stay spare. Each magnetometer stays off the shared bus, on SPI: a stuck line on one bus cannot take out both the attitude and the heading.
+GPIO1, 17 and 18 stay spare. Each magnetometer has its own SPI bus so a stalled bus cannot take out both attitude and heading.
 
-- **EV_ICM-45686**, on its 2 × 10 header: 4 CS, 16 SCK, 18 MOSI, 20 MISO, 3 INT1, 11 ground. Its supply and logic jumpers ship at 1.8 V: pull them and feed 3.3 V to their centre pins. Leave pin 19 (5 V) unconnected. From the sibling board's guide (AN-000483); AN-000484 would not download, so confirm on the board.
-- **RM3100**, eight castellated pads at 2 mm: 1 CS, 2 SCK, 3 MISO, 4 MOSI, 5 ground, 6 3.3 V, 7 to ground for SPI, 8 data ready. Meter the two unbranded boards' straps before wiring.
-- **Laser**: ground, 5 V from the first MiniBoost, its transmit through 1 kΩ to GPIO16, its receive from GPIO15, SW-SHOT from GPIO21. ERDI gives 3.3 to 5 V, about 1 W, 350 mA at switch-on, SW-SHOT high for on, and −20 °C as its floor ([manual](https://erdicn.com/documents/products/lr1200e2-laser-distance-sensor-with-2-10hz-adaptive-frequency/20260906/LR1200E2_User_Manual_EN.pdf)). Meter its transmit line on 5 V: above 3.6 V it needs a 10 k and 20 k divider.
-- **TPS3431**: 3.3 V, its kick from GPIO2, its open-drain output on EN, timeout 1.6 s. SET1 through a jumper that is pulled for flashing.
+- **EV_ICM-45686** uses CN1 pins 4 CS, 16 SCK, 18 MOSI, 20 MISO, 3 INT1 and 11 ground. Pin 13 is another ground. Leave 19 (5 V) open for external power. [TDK AN-000484, tables 2 and 3](https://invensense.tdk.com/wp-content/uploads/2024/11/AN-000484-TDK-InvenSense-EV_ICM-45686-EVB-User-Guide-v1.1.pdf#page=7) identifies JP1-2 as VDD and JP2-2 as VDDIO. Remove the factory 1.8 V shunts before using external feeds. Verify the board and proposed 3.3 V rail before energizing.
+- **RM3100** uses eight underside solder pads on the mRo M10073. See the [solder-side diagram](../pod-mk1b/RM3100.png). Pin 1 selects the chip, 2 is SCK, 3 MISO, 4 MOSI, 5 ground, 6 3.3 V, 7 linked to 5 for SPI and 8 data ready. The mapping applies to the [3DR Rev C.0 module](https://docs.3dr.com/accessories/compasses/mag-rm3100-sob/). Check the actual module before soldering.
+- **Laser** uses ground on EXT1-22, U2 switched cell voltage on laser pin 2, transmit through 1 kΩ to GPIO16, receive from GPIO15 and SW-SHOT from GPIO21. [ERDI](https://erdicn.com/products/lr1200e2-laser-distance-sensor-with-2-10hz-adaptive-frequency) gives 3.3 to 5 V and about 350 mA at switch-on. Check the transmit level before connecting it. A series resistor alone cannot translate 5 V logic.
+- **[STWD100 watchdog](../pod-mk1b/Watchdog.png)** restarts the ESP32 if it stops checking in. Send the check-in signal on GPIO2. Connect the watchdog output to the ESP32 reset pin. Use [the five-leg wiring diagram and test procedure](../pod-mk1b/README.md#automatic-restart). Remove the RUN cap with power disconnected before loading software.
 
 | Address | Part |
 | --- | --- |
@@ -183,19 +187,23 @@ GPIO1, 4 and 18 stay spare. Each magnetometer stays off the shared bus, on SPI: 
 | 0x47 | BMP585 |
 | 0x76 | MS5525DSO |
 
-The SDP33 and the RM3100 clash only if the RM3100 is strapped to 0x21; on SPI it is off the bus. Holybro publishes nothing on the MS5525DSO board's regulator or pull-ups: power it alone and meter SDA and SCL before it joins the bus. With the board's 2.2 kΩ and two 10 kΩ boards the bus is already at 1.3 kΩ; if the airspeed boards bring it under about 1.1 kΩ, lift theirs.
+The RM3100 runs on SPI. [Holybro](https://holybro.com/products/digital-air-speed-sensor-standard) lists 4.75–5.25 V for the airspeed family. Verify the supplied module and cable before powering it separately. Meter SDA and SCL before joining the 3.3 V bus. Keep power separate and use level translation if required. Check the SDP33 cable and pull-ups independently. Reassess the combined pull-up resistance with every board attached.
 
 ### Power
 
-The cell's lead runs through the INA228 to the board's battery plug and both MiniBoosts. The board's 3.3 V regulator, rated 600 mA at the header, feeds the ESP32 and every sensor. The first MiniBoost feeds only the laser; the second, or the camera's own battery, feeds the camera. Never put a boost's 5 V on the board's +5V pin: that pin is the USB side, and 5 V there feeds back into the charger.
+[Battery installation and schematic](../pod-mk1b/Battery-power.png) · [Rear switch](../pod-mk1b/Rear-toggle.png) · [U1 and U2 terminals](../pod-mk1b/Power-pins.png) · [Checks and charging procedure](../pod-mk1b/README.md#rear-toggle-and-power)
 
-About 1.9 W without the camera: about 4.5 h on 3000 mAh. With the camera on the same cell, about 1.5 h; it gets its own supply.
+The positive cell lead passes through a fuse, rear toggle and INA228. Branch at VIN− to the Olimex BAT socket, the [4654](https://www.adafruit.com/product/4654) input and the [TPS22918](https://www.ti.com/lit/ds/symlink/tps22918.pdf) input. Use common ground. The INA228 reads total battery current and reverse charge current. U1 serves the Holybro alone. Scope its output at light load. Adafruit lists 5.2 V, just 50 mV below the listed upper limit. U2 switches cell voltage to the laser without conversion.
 
-The board's charger is a BL4054B at 100 mA, with no temperature input: nothing stops it charging a cold cell. Charge indoors, off the board or with R4 changed to about 3.3 kΩ (300 mA), since 3000 mAh at 100 mA takes about 30 h. The cold box runs the board from USB with the cell out. The laser's −20 °C is the rig's floor: mark its height invalid below that on the SHT41.
+On [Olimex Rev B](https://github.com/OLIMEX/ESP32-S3-DevKit-LiPo/blob/main/HARDWARE/ESP32-S3-DevKit-LiPo_Rev_B/ESP32-S3-DevKit-LiPo_Rev_B.pdf), EXT1-21 drives both gates through a shared detection net with a 100 kΩ pull-down. Ground both sources. Q1 sinks U1 EN. Q2 sinks U2 ON. Check both USB connectors separately. Only join the Holybro data wires after confirming 3.3 V compatibility and no backfeed when one side is off. Add isolation if required.
+
+Test under load with the radio active, and verify shutdown, current, voltage and thermal limits before fitting a pack. Measure runtime from the assembled load. Keep the optical and airspeed buses isolated until backfeed and logic-level checks pass.
+
+Connect bench USB with the rear toggle off. After verifying charger compatibility and shutdown of both outputs, turn the toggle on to charge. Turn it off before unplugging USB. At 100 mA a full charge from empty takes over 30 h. The board cannot monitor cell temperature. Keep the pack out of cold tests and leave the laser off outside its operating range.
 
 ### Plumbing
 
-The pitot's total line runs through a water trap to a tee feeding the MS5525DSO's high port and a few centimetres of 1.6 to 1.8 mm tube to the SDP33's +. The static line's tee feeds the MS5525DSO's low port, the SDP33's − and the BMP585's cap. The SDP33 sits nearest the tees: air flows through it, which is why it is calibrated through the real probe. A fourth tee, reducers to the SDP33's 2 mm ports and a water trap are to buy.
+Use [three equal tees and two reducers](../pod-mk1b/Hoses.png). T1 divides the pitot total line after a water trap. T2 branches to the sealed BMP585 cap. T3 divides the remaining static line between the two low ports. Put a straight reducer in each SDP33 leg only. Check the [trial hose sizes and adapter](../pod-mk1b/README.md#air-lines-and-fittings) against the kit hoses before ordering. Use the final probe and hoses for calibration.
 
 ### To fly it in the MK2-C
 
@@ -245,11 +253,11 @@ Two limits to know. A cockpit cold-soaked on a winter ramp is below the screen's
 | Console | On the USB-C; the card upload's UART0 code no longer applies; the monitor's link with a CRC |
 | Board | The CrowPanel's battery reading and names go |
 | Monitor | New: the SCH16T, the P4's frames and their counter, DISP's order, the reset, a self-test at power-up |
-| Pod | The S3 with octal PSRAM; the pin map above; the boosts held off at start; SW-SHOT low while the laser is off; the watchdog kicked only once every task has reported |
+| Pod | The [bench firmware](../../firmware/pod-mk1b/README.md) reads power and checks sensor identities. It holds GPIO4 low and leaves the laser signal pins as inputs. Drivers and the panel link are pending. Before enabling U2, check voltage under load. Keep it off on USB, invalid readings or low battery. Feed the watchdog only once every task has reported. |
 
 ## Order of work
 
-1. Read both boards' revisions; the P4's chip revision before anything is flashed.
+1. Read both boards' revisions. The first S3 reported revision 0.2 with 8 MB of octal PSRAM and 8 MB of flash. Read the P4's chip revision before flashing it.
 2. Each part alone on its development board: a driver, its readings logged, its address and bus confirmed.
 3. The screen on the Olimex P4, with the panel's firmware drawing to it, its frame rate measured against the CrowPanel's. DE mode is the first thing it proves.
 4. The P4 sends the NUCLEO what it draws: bank, pitch and the frame counter, with a CRC. The NUCLEO darkens the screen when the counter stops, then holds the P4's reset.
@@ -261,7 +269,7 @@ Two limits to know. A cockpit cold-soaked on a winter ramp is below the screen's
 
 What is on hand and ordered is in [Parts](../parts.md#calibration-and-test-equipment). Still wanted:
 
-- **To start:** a current-limited bench supply (Korad KA3005P), a multimeter with fine probes, a microscope or loupe for the 0.5 mm flex, an INA219 or INA260 while the INA228 is backordered, the water U-tube manometer, perma-proto boards and sockets (a 24-pin 0.6 in socket for the LPS22DF), STEMMA QT and JST-GH leads, 30 and 26 AWG silicone wire, nylon standoffs, solder, flux and Kapton.
+- **To start:** a current-limited bench supply (Korad KA3005P), a multimeter with fine probes, a microscope or loupe for the 0.5 mm flex, the water U-tube manometer, perma-proto boards and sockets (a 24-pin 0.6 in socket for the LPS22DF), STEMMA QT and JST-GH leads, 30 and 26 AWG silicone wire, nylon standoffs, solder, flux and Kapton.
 - **Cold soak:** two more MCP9600 boards and probes (two channels are too few); a foam box with dry ice in its own compartment, a 12 V fan switched by an Inkbird ITC-308, which holds about −40 °C; a heat mat on the same controller for +60 °C; a CO₂ monitor, cryo gloves and glasses. A household freezer only reaches −18 to −25 °C. Dry ice pools CO₂ low: never sealed, never in a closed room or a car.
 - **Barometer sweep:** a vacuum chamber and pump (a 3-gallon degassing kit) with two needle valves, one for the climb and one for the descent: 1000 ft/min is about 0.6 hPa/s. An acrylic lid takes a cable gland; tempered glass cannot be drilled. The HT-1890s read only to −13.8 kPa, about 875 hPa: leak checks only. The reference for now is the three makers' barometers in one jar, tied to the local METAR.
 - **Later:** a faster logic analyser for the screen's bus (the SparkFun one is 24 MHz), an RTL-SDR for the backlight and processor near the VHF band, and, for evidence, a certified barometer (Vaisala PTB110 class) and differential manometer (Dwyer 477B-1).

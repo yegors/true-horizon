@@ -9,7 +9,7 @@ $out = Join-Path $root '.build'
 New-Item -ItemType Directory -Force $out | Out-Null
 $compiler = @('g++', 'clang++') | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
 $include = @('-I', (Join-Path $root 'tests/host'), '-I', (Join-Path $root 'firmware/libraries/PodLink/src'))
-foreach ($name in 'InstrumentChecks', 'AhrsChecks', 'MagChecks', 'CompassChecks', 'HeadingChecks', 'NavDataChecks', 'GuidanceChecks', 'TawsConformance', 'SimValidation', 'ApproachChecks', 'AirspaceChecks', 'RenderScreens', 'PhoneLinkChecks', 'QrChecks', 'GroundChecks') {
+foreach ($name in 'InstrumentChecks', 'AhrsChecks', 'MagChecks', 'CompassChecks', 'HeadingChecks', 'NavDataChecks', 'GuidanceChecks', 'TawsConformance', 'SimValidation', 'ApproachChecks', 'AirspaceChecks', 'RenderScreens', 'PhoneLinkChecks', 'QrChecks', 'GroundChecks', 'PodChecks') {
     $source = Join-Path $root "tests/$name.cpp"
     $exe = Join-Path $out "$name.exe"
     # -UNDEBUG keeps assert() active in optimized builds.

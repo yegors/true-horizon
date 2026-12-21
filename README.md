@@ -109,7 +109,7 @@ A pilot directs the work and uses artificial intelligence to write software. [Ho
 | --- | --- |
 | Panel firmware (ESP32-P4, 5-inch CrowPanel) | Runs on the bench and on the road with live cabin and pod sensors. |
 | Sensor pod MK0 (breadboard) and MK1 (printed box) | Built. Static pressure, airspeed and laser height over Wi-Fi. |
-| Sensor pod MK1-B and the cabin's chosen parts ([breakout build](hardware/breakout-build/README.md)) | Selected, unwired. Its pod firmware is not written. |
+| [MK1-B window pod](hardware/pod-mk1b/README.md) and [breakout build](hardware/breakout-build/README.md) | Revised full-length slide fits. [Bench firmware](firmware/pod-mk1b/README.md) tested on the bare controller. Sensors still unwired. |
 | Sensor pods MK2-C (camera mount) and MK2 (belly pod), pod board revision B | Designed for review. Unbuilt. |
 | Cabin case v1 (open tray) | Printed and in use. |
 | Cabin case v2 (closed) | Fit checked in a computer-aided design model. Not printed. |

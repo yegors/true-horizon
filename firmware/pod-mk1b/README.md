@@ -1,0 +1,53 @@
+# MK1-B pod: bring-up firmware
+
+True Horizon is an experimental, uncertified prototype that has not been flown. Never use it as a primary reference.
+
+This bench sketch runs on the Olimex ESP32-S3-DevKit-LiPo in the [MK1-B window pod](../../hardware/pod-mk1b/README.md). Use it to check one sensor at a time against the [wiring table](../../hardware/breakout-build/README.md#the-s3-boards-fixed-pins). Only the bare board has been tested. Sensor logging and the panel link are pending. [MK1's firmware](../pod) still runs the original pod.
+
+## What it does
+
+- Holds the laser power switch off on GPIO4. Pins 15, 16 and 21 stay as inputs. Leave the laser unplugged and the STWD100 watchdog's RUN cap off. There is no automatic battery cutoff or watchdog check-in yet.
+- Reads the board's USB and cell sense pins every 10 s. The USB reading is the voltage at the sense pin only.
+- Starts the I²C bus on 48 and 47 at 100 kHz, the IMU's SPI bus on 10 to 13 and the RM3100's on 39 to 42, as [PodBoard.h](PodBoard.h) maps them.
+- Prints one `POD PROBE` line per sensor. **Found** means its identification check passed. **Answers but** indicates a failed check. **No answer** means the probe got no usable response. Probing stops continuous measurement on the SDP33 and resets the MS5525DSO.
+
+The single MiniBoost powers only the Holybro. The USB circuit disables it while debugging, so the Holybro can be silent on USB. Check supply and data voltages and leakage [before connecting its data wires](../../hardware/pod-mk1b/README.md#rear-toggle-and-power).
+
+| Part | Bus | Proof |
+| --- | --- | --- |
+| ICM-45686 | First SPI | WHO_AM_I reads 0xE9 |
+| RM3100 | Second SPI | REVID; 0x22 by PNI's sample code, so any answer but all zeros or all ones is reported |
+| MS5525DSO | I²C 0x76 | Its PROM's CRC |
+| SDP33 | I²C 0x21 | Its product number, with Sensirion's CRCs |
+| BMP585 | I²C 0x47 | CHIP_ID 0x51 (or 0x50) |
+| SHT41 | I²C 0x44 | Its serial number, with Sensirion's CRCs |
+| INA228 | I²C 0x40 | Maker 0x5449, device 0x228 |
+
+The checksums and identities are checked on the desktop by `tests/PodChecks.cpp`. The MS5525DSO's CRC is TE's routine for the MS5611, which PX4 uses for this part: it is to be confirmed on the real one.
+
+## Build and flash
+
+```
+python tools/version.py --stamp
+arduino-cli compile --profile pod-mk1b --build-path .build/pod-mk1b firmware/pod-mk1b
+arduino-cli upload --profile pod-mk1b -p <port> --input-dir .build/pod-mk1b firmware/pod-mk1b
+```
+
+The port is the board's CH340X. Several boards here show up as a CH340, so read the chip first (`esptool flash-id`): this one is an ESP32-S3 with 8 MB of PSRAM and 8 MB of flash.
+
+## Console
+
+115200 baud. Opening the port must leave DTR and RTS low: either one resets the board.
+
+| Key | Does |
+| --- | --- |
+| `s` | The chip and the power readings |
+| `i` | An I²C scan |
+| `p` | Every part probed again |
+| `h` | The commands |
+
+## Measured on the first board
+
+- ESP32-S3 revision 0.2, 8 MB of PSRAM (octal) and 8 MB of flash.
+- The USB sense pin read 3.1 V with USB in: 220 k is on top, and 5 V is past the ADC's range, so it says only that USB is present.
+- With no part wired, the I²C scan finds nothing and every probe reports no answer.

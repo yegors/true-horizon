@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="270mm" height="183mm" viewBox="0 0 270 183">
+<rect width="270" height="183" fill="white"/>
+<g font-family="Arial, sans-serif" font-size="3.4" fill="#24333e">
+<text x="9" y="9" font-weight="700">MK1-B    /    SEAL PATTERNS     •     MILLIMETRES</text>
+<text x="9" y="15" font-weight="400">Print landscape at actual size. Check the 50 mm bar. Cut along both outlines and keep each ring intact.</text>
+<path d="M207 6v4m50 -4v4m-50 -2h50" fill="none" stroke="#141f2d" stroke-width=".27"/>
+<text x="227" y="15" font-weight="400">50 mm</text>
+<g transform="translate(10 23)">
+<path d="M11 0H191a23 23 0 0 1 23 23v40a23 23 0 0 1 -23 23H11a11 11 0 0 1 -11 -11V11a11 11 0 0 1 11 -11z" fill="none" stroke="#141f2d" stroke-width=".18"/>
+<path d="M11 2.4H191a20.6 20.6 0 0 1 20.6 20.6v40a20.6 20.6 0 0 1 -20.6 20.6H11a8.6 8.6 0 0 1 -8.6 -8.6V11a8.6 8.6 0 0 1 8.6 -8.6z" fill="none" stroke="#141f2d" stroke-width=".18"/>
+</g>
+<text x="21" y="63" font-weight="700">01     Lid    /    214 × 86</text>
+<text x="21" y="70" font-weight="400">2.4 mm wide. Aim for 0.5 mm after compression. Dry-fit the ring before applying adhesive.</text>
+<text x="229" y="67" font-weight="700">Nose  →</text>
+<rect x="10" y="124" width="43" height="24" rx="2" fill="none" stroke="#141f2d" stroke-width=".18"/>
+<rect x="11.8" y="125.8" width="39.4" height="20.4" rx="1" fill="none" stroke="#141f2d" stroke-width=".18"/>
+<rect x="87" y="125" width="25.6" height="15.6" rx="0" fill="none" stroke="#141f2d" stroke-width=".18"/>
+<rect x="89.2" y="126.8" width="21.1" height="12" rx="4.8" fill="none" stroke="#141f2d" stroke-width=".18"/>
+<rect x="168" y="126" width="31" height="11.6" rx="2" fill="none" stroke="#141f2d" stroke-width=".18"/>
+<rect x="170.1" y="127.95" width="26.8" height="7.7" rx="1.45" fill="none" stroke="#141f2d" stroke-width=".18"/>
+<text x="10" y="119" font-weight="700">02     Air well</text>
+<text x="10" y="155" font-weight="400">0.4 mm bond line</text>
+<text x="87" y="119" font-weight="700">03     Optical pane</text>
+<text x="87" y="155" font-weight="400">0.4 mm bond line</text>
+<text x="168" y="119" font-weight="700">04     USB cover</text>
+<text x="168" y="155" font-weight="400">Thin removable sealing film</text>
+<text x="222" y="119" font-weight="700">05     Rear toggle</text>
+<circle cx="236" cy="132" r="5.2" fill="none" stroke="#141f2d" stroke-width=".18"/>
+<circle cx="236" cy="132" r="2.45" fill="none" stroke="#141f2d" stroke-width=".18"/>
+<text x="222" y="149" font-weight="400">0.4 mm compressed</text>
+<text x="222" y="155" font-weight="400">Check nut engagement</text>
+<text x="10" y="167" font-weight="400">Check the actual material, printed edges and clearance at each aperture. Do not cover the sensor vents or static port.</text>
+<text x="10" y="174" font-weight="400">The probe needs a separate flexible bush sized to its barrel. These templates do not establish water resistance.</text>
+</g></svg>
