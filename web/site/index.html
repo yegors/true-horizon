@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>True Horizon · Standby flight display</title>
-<meta name="description" content="A complete standby flight display with its own sensors: attitude and heading, air data from a belly pod, a laser altimeter and GPS navigation, with synthetic vision, terrain alerts, airspace, a flight director and approaches. Fly the real firmware in your browser.">
+<title>True Horizon · Open-source standby flight display</title>
+<meta name="description" content="Fly this five-inch standby display for light aircraft in your browser. Explore the open-source firmware, Android app and hardware designs on GitHub.">
 <meta name="theme-color" content="#03060a">
 <link rel="canonical" href="https://true.aero/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="True Horizon">
 <meta property="og:url" content="https://true.aero/">
-<meta property="og:title" content="True Horizon: a whole second panel in five inches">
-<meta property="og:description" content="A complete standby flight display with its own sensors: attitude and heading, air data from a belly pod, a laser altimeter and GPS navigation, with synthetic vision, terrain alerts, airspace, a flight director and approaches. Fly the real firmware in your browser.">
+<meta property="og:title" content="True Horizon · Open-source standby flight display">
+<meta property="og:description" content="Fly this five-inch standby display for light aircraft in your browser. Explore the open-source firmware, Android app and hardware designs on GitHub.">
 <meta property="og:image" content="https://true.aero/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="True Horizon: a five-inch standby flight display showing attitude, air data and terrain in a mountain valley">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="True Horizon: a whole second panel in five inches">
-<meta name="twitter:description" content="A complete standby flight display with its own sensors: attitude and heading, air data from a belly pod, a laser altimeter and GPS navigation, with synthetic vision, terrain alerts, airspace, a flight director and approaches. Fly the real firmware in your browser.">
+<meta name="twitter:title" content="True Horizon · Open-source standby flight display">
+<meta name="twitter:description" content="Fly this five-inch standby display for light aircraft in your browser. Explore the open-source firmware, Android app and hardware designs on GitHub.">
 <meta name="twitter:image" content="https://true.aero/og.jpg">
 <meta name="twitter:image:alt" content="True Horizon: a five-inch standby flight display showing attitude, air data and terrain in a mountain valley">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -84,19 +84,24 @@ svg { flex: none; }
 
 /* ---- Top bar ---- */
 .top { position: sticky; top: 0; z-index: 20; background: #03060ad9; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--rule); }
-.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 52px; }
+.top .wrap { display: flex; align-items: center; gap: 10px; height: 52px; }
 .mark { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 600 14px/1 var(--label); letter-spacing: .26em; text-transform: uppercase; white-space: nowrap; }
-.top nav { display: flex; height: 100%; }
+.top nav { display: flex; height: 100%; margin-left: auto; }
 .top nav a { display: flex; align-items: center; padding: 0 14px; text-decoration: none; color: var(--dim); font: 500 13px/1 var(--label); letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; border-left: 1px solid transparent; }
 .top nav a:hover { color: var(--ink); background: var(--raise); }
 .top .fly { color: var(--ice); display: inline-flex; gap: 8px; align-items: center; }
+.repo { display: inline-flex; flex: none; align-items: center; gap: 9px; height: 36px; padding: 0 12px; border: 1px solid var(--ice-dim); background: #9be3ff0a; color: var(--ink); font: 600 15px/1 var(--label); letter-spacing: .03em; text-decoration: none; }
+.repo .ico { width: 13px; height: 13px; color: var(--ice); }
+.repo:hover, .repo:focus-visible { border-color: var(--ice); background: #9be3ff18; }
 
 /* ---- Hero ---- */
 .sim { position: relative; padding: clamp(22px, 2.8vw, 44px) 0 0; isolation: isolate; }
 .sim::before { content: ""; position: absolute; inset: 0 0 auto; height: 900px; z-index: -1; background: radial-gradient(70% 60% at 40% 20%, #0c2235aa, transparent 70%); pointer-events: none; }
 .intro { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 20px 64px; align-items: end; padding-bottom: clamp(20px, 2.4vw, 32px); }
 .intro .lbl { color: var(--ice); display: flex; gap: 14px; align-items: center; }
-.intro .lbl span + span::before { content: "/"; color: var(--faint); margin-right: 14px; }
+.source { display: inline-flex; flex: none; align-items: center; gap: 7px; padding: 5px 9px; letter-spacing: .13em; background: var(--ice); color: var(--night); text-decoration: none; }
+.source .ico { stroke-width: 1.8; }
+.source:hover, .source:focus-visible { background: var(--ink); }
 .intro h1 { margin-top: 12px; font: 600 clamp(38px, 4.4vw, 66px)/.96 var(--label); letter-spacing: -.015em; text-wrap: balance; }
 .intro h1 em { font-style: normal; color: var(--ice); }
 .intro .sub { color: var(--dim); font: 300 clamp(16.5px, 1.35vw, 19px)/1.55 var(--body); max-width: 54ch; text-wrap: pretty; }
@@ -534,6 +539,9 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
 .v-cap b { font: 600 18px/1.25 var(--label); }
 .v-cap span { color: var(--dim); max-width: 70ch; }
 
+@media (max-width: 1280px) {
+  .top nav a { padding-inline: 7px; font-size: 12px; letter-spacing: .08em; }
+}
 @media (max-width: 1180px) {
   .deck { grid-template-columns: minmax(0, 1fr); }
   .stage { border-right: 0; border-bottom: 1px solid var(--rule); }
@@ -561,13 +569,15 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
   .stage-tab { flex: 1; }
   .stage-tab:first-child { border-left: 0; }
 }
+@media (max-width: 1050px) {
+  .top nav a:not(.fly) { display: none; }
+}
 @media (max-width: 900px) {
   .intro { grid-template-columns: minmax(0, 1fr); }
   .feat { grid-template-columns: minmax(0, 1fr); }
   .sec-head { grid-template-columns: minmax(0, 1fr); }
   .stage-item { grid-template-columns: minmax(0, 1fr); }
   .stage-pics { border-right: 0; border-bottom: 1px solid var(--rule); }
-  .top nav a:not(.fly) { display: none; }
   .arch { grid-template-columns: minmax(0, 1fr); }
   .wire { min-height: 52px; }
   .wire::before { left: 50%; right: auto; top: 0; bottom: 0; border-top: 0; border-left: 1px dashed var(--ice-dim); }
@@ -630,13 +640,20 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
   .v-cap { padding-top: 66px; }
 }
 @media (max-width: 460px) {
-  .mark { letter-spacing: .2em; }
+  .top .wrap { gap: 6px; }
+  .mark { gap: 7px; font-size: 13px; letter-spacing: .15em; }
+  .top .fly { padding-inline: 4px; gap: 6px; }
+  .repo { gap: 6px; padding: 0 8px; font-size: 14px; }
   .stage-tab { flex: 1 1 auto; justify-content: center; padding: 14px 3px; gap: 5px; }
   .stage-tab b { font-size: clamp(12px, 3.6vw, 15px); }
   .stage-tab span { display: none; }
-  .intro .lbl span + span::before { margin-right: 10px; }
   .intro .lbl { gap: 10px; }
 }
+@media (max-width: 389px) {
+  .repo .ico { display: none; }
+  .intro .lbl { font-size: 10.5px; letter-spacing: .12em; }
+}
+@media (max-width: 374px) { .repo span { display: none; } }
 @media (hover: none) { .desk { display: none; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .bar i, .thumb img, .g-thumb img, .pin { transition: none; } }
 </style>
@@ -658,6 +675,11 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
       <a href="#status">Status</a>
       <a class="fly" href="#fly"><span class="dot on"></span>Fly it</a>
     </nav>
+    <a class="repo" href="https://github.com/yegors/true-horizon" aria-label="View True Horizon on GitHub">
+      <img src="img/github.svg" width="18" height="18" alt="">
+      <span>GitHub</span>
+      <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9"/></svg>
+    </a>
   </div>
 </header>
 
@@ -666,11 +688,17 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
     <div class="wrap">
       <div class="intro">
         <div>
-          <p class="lbl"><span>Standby flight display</span><span>Light aircraft</span></p>
+          <p class="lbl">
+            <a class="source" href="https://github.com/yegors/true-horizon" aria-label="Open source on GitHub">
+              <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="4" r="2.25"/><circle cx="5" cy="16" r="2.25"/><circle cx="15" cy="4" r="2.25"/><path d="M5 6.25v7.5m10-7.5C15 13 5 8 5 13.75"/></svg>
+              Open source
+            </a>
+            <span>Standby flight display</span>
+          </p>
           <h1>A whole second panel, <em>on sensors of its own.</em></h1>
         </div>
         <div>
-          <p class="sub">A complete backup instrument: attitude, air data from a belly pod, laser height and GPS. Synthetic vision, terrain alerts, airspace, a flight director and approaches, on one five-inch screen.</p>
+          <p class="sub">A five-inch display for light aircraft with synthetic vision, terrain alerts and approach guidance. The firmware, Android app and hardware designs are all on GitHub.</p>
           <p class="truth">
             <span class="live"><i class="dot on"></i>Real firmware and app, running below</span>
             <span class="warn"><i class="dot"></i>Bench prototype · not flown, not certified</span>

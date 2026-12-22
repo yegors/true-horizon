@@ -54,6 +54,12 @@ The panel reports the dates it knows. **Settings → Nav data** lists every set 
 | Arial and Arial Narrow | Monotype, shipped with Windows | Read at build time by `tools/plates/glyphs.py` to match the outlined characters on CAP plates. Not copied into the repository or onto the card. | Microsoft's Windows licence |
 | Spoken alerts | Made by `tools/make_voice.py` with [Piper](https://github.com/OHF-Voice/piper1-gpl) and its Joe voice, `en_US-joe-medium` from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) | The alert phrases in `VoiceClips.h`. | The voice is trained only on CC0 recordings ([OHF-Voice/voice-datasets](https://github.com/OHF-Voice/voice-datasets)) and finetuned from a CC0 base voice. Piper itself (GPL-3.0) and the voice model are used at build time and are not copied into the repository. |
 
+## Showcase graphics
+
+| Item | Publisher | Used for | Licence |
+| --- | --- | --- | --- |
+| [GitHub mark](https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg) | GitHub, Inc. | The link to the project on true.aero. The website build copies the white icon from `web/site/img/github.svg`. | [MIT](https://github.com/primer/octicons/blob/main/LICENSE). The icon can be committed with the notice included in the file. Use follows the [GitHub logo guidelines](https://brand.github.com/foundations/logo). |
+
 ## Software the firmware is built with
 
 These are fetched by the build and are not copied into this repository. Each is used under the licence it is distributed with.
