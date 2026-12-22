@@ -216,6 +216,7 @@ enum Action : uint8_t {
   OpenAlertLog,          // The alert list's key, or a fault's row: the log of what was told, over the view.
   AlertLogPage,          // arg: 0 the newer page of the log, 1 the older.
   CloseAlertLog,
+  TimerTap,              // The clock's timer: start, stop; two quick taps set it back to nothing.
 };
 struct Target {
   int16_t x, y, w, h;

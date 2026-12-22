@@ -67,4 +67,8 @@ Pictures from 17 December 2026, all from the simulator. The panel's come from th
 <td width="50%" valign="top"><img src="../screens/look-and-feel/app-gps-lost.png" alt="The app as the GPS is lost" width="100%"><br><sub>The app as the GPS goes: the caution in the middle, DR in the alert list with its time, and the chip's words, all composed by the panel.</sub></td>
 <td width="50%" valign="top"><img src="../screens/look-and-feel/app-alert-log.png" alt="The app's alert log" width="100%"><br><sub>The app's alert log, of what the app saw: an approach, its minimums and missed approach, and a terrain warning.</sub></td>
 </tr>
+<tr>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/panel-clock.png" alt="The clock in the bar beside the Menu key" width="100%"><br><sub>22 December: the clock, a sheet of the bar beside MENU, out of the picture. The timer, UTC, the take-off and how long ago, and the arrival at the plan's end with the time to go; the leg's own ETA stays on the navigation panel.</sub></td>
+<td width="50%" valign="top"><img src="../screens/look-and-feel/panel-sim-keys.png" alt="The simulator's keys on direct-to" width="100%"><br><sub>22 December: Near and Jump, the simulator's alone, in its ice and marked SIM beneath, as its chip is, apart from the page's own keys.</sub></td>
+</tr>
 </table>

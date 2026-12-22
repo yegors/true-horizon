@@ -381,15 +381,15 @@ constexpr unsigned sheetStrength = 22;
 // gives the outside air's temperature. Between it and the height, over the outside view with no glass of its own, one
 // line: the director's when it has something to say, else the data line, left of the GPS chip. `telemetrySheet`
 // is its place.
-// Under them all, on the same 8-pixel margins and 6 under the shelf, the bar's three: the Menu key, the nav panel and
-// the Direct-to key (drawBar).
+// Under them all, on the same 8-pixel margins and 6 under the shelf, the bar's four: the Menu key, the clock, the nav
+// panel and the Direct-to key (drawBar).
 constexpr Sheet speedSheet{8, 8, 96, 362}, outsideAirSheet{8, 376, 96, 26}, telemetrySheet{112, 352, 576, 50},
-    altitudeSheet{696, 8, 96, 338}, heightSheet{696, 352, 96, 50}, menuSheet{8, 408, 64, 64}, navSheet{80, 408, 640, 64},
-    directSheet{728, 408, 64, 64};
+    altitudeSheet{696, 8, 96, 338}, heightSheet{696, 352, 96, 50}, menuSheet{8, 408, 64, 64}, clockSheet{80, 408, 152, 64},
+    navSheet{240, 408, 480, 64}, directSheet{728, 408, 64, 64};
 // Where the instruments end and the bar begins: nothing of the view's own (the ladder, the course, the path) is
 // drawn below it.
 constexpr int barTop = menuSheet.y;
-const Sheet* activeSheets[7];
+const Sheet* activeSheets[8];
 int activeSheetCount = 0;
 bool horizonTinted = false;  // This frame's horizon already carries the tint of the active sheets.
 
@@ -2397,6 +2397,24 @@ inline FlightChips flightChips(const Shown& s) {
 // came, when it went and for how long, since power-on, newest first, for the pilot to look back on: what was
 // told while the eyes were elsewhere, and how long a fault has lasted. Kept in memory only, the last 64, in PSRAM
 // (Psram.h): internal memory is the card's and the radio's.
+// UTC seconds into the day: the receiver's while it gives the time, else carried on from the last it gave on the
+// panel's own clock, so a lost fix, which takes the time with it, does not switch the log to the time since
+// power-on mid-flight (17 December 2026: an event came at +0:02:25 and went at 15:02:23), nor stop the clock on the
+// flight display. -1 before the receiver has given the time once. Read once a loop (AlertLog::step).
+struct UtcClock {
+  int32_t last = -1;
+  uint32_t lastAt = 0;
+  bool known() const { return last >= 0; }
+  int32_t at(uint32_t now) const { return last < 0 ? -1 : int32_t((last + (now - lastAt) / 1000) % 86400); }
+  int32_t read(const Shown& s, uint32_t now) {
+    if (s.clock) {
+      lastAt = now;
+      return last = s.hour * 3600 + s.minute * 60 + s.second;
+    }
+    return at(now);
+  }
+};
+UtcClock utcClock;
 struct AlertEvent {
   char text[24];
   Tint tint;
@@ -2416,22 +2434,10 @@ struct AlertLog {
     }
     return nullptr;
   }
-  // UTC seconds into the day: the clock's while there is one, else carried on from the last it read, so a lost fix,
-  // which takes the clock with it, does not switch the log to the time since power-on mid-flight (17 December
-  // 2026: an event came at +0:02:25 and went at 15:02:23). -1 before the clock has read once.
-  int32_t lastClock = -1;
-  uint32_t lastClockAt = 0;
-  int32_t clockOf(const Shown& s, uint32_t now) {
-    if (s.clock) {
-      lastClockAt = now;
-      return lastClock = s.hour * 3600 + s.minute * 60 + s.second;
-    }
-    return lastClock < 0 ? -1 : int32_t((lastClock + (now - lastClockAt) / 1000) % 86400);
-  }
   // Once a loop, after the alerts (stepPanel): opens what has come, closes what has gone.
   void step(const Shown& s, uint32_t now, const char* bannerText, Tint bannerTint, const FlightChips& c) {
+    const int32_t clock = utcClock.read(s, now);
     if (!events && !(events = psram::makeArray<AlertEvent>(capacity))) return;  // No memory: no log.
-    const int32_t clock = clockOf(s, now);
     struct Up {
       const char* text;
       Tint tint;
@@ -2593,7 +2599,7 @@ void drawAlertLog() {
   fill(x, y, w, h, rgb(0x060B12));
   edge(x, y, w, h, white, hair);
   label(x + 14, y + 21, "ALERT LOG");
-  const char* clock = alertLog.lastClock >= 0 ? "UTC" : "+ SINCE POWER-ON";
+  const char* clock = utcClock.known() ? "UTC" : "+ SINCE POWER-ON";
   label(x + w - 14, y + 21, pages > 1 ? fmt("%s " DOT " %d / %d", clock, alertLogPage + 1, pages) : clock, faint, Right);
   fill(x + 1, headY, w - 2, 1, white, 5);
   label(x + 14, headY + 15, "ALERT", faint);
@@ -3214,23 +3220,23 @@ const char* descentWords(const Shown& s, const NavNow& n, uint16_t& colour) {
 }
 
 // ---- Bottom bar -----------------------------------------------------------------------------
-// Three glass sheets floating over the foot of the outside view: the Menu key, the nav panel, and the Direct-to key in
-// the right corner. The other pages are in the menu (MenuScreen.h). The nav panel shows where the
-// aircraft is going; a touch on it or on the key opens Direct-to, or the plan while one is flown.
-// The app's bar is the same three (app/android: Instruments.kt). Each touch reaches to the middle of the gutter
-// beside it and to the screen's edges: a finger landing between two sheets still has one.
+// Four glass sheets floating over the foot of the outside view: the Menu key, the clock beside it (drawClock), the
+// nav panel, and the Direct-to key in the right corner. The other pages are in the menu (MenuScreen.h). The nav
+// panel shows where the aircraft is going; a touch on it or on the key opens Direct-to, or the plan while one is
+// flown. The app's bar is the same less the clock (app/android: Instruments.kt). Each touch reaches to the middle of
+// the gutter beside it and to the screen's edges: a finger landing between two sheets still has one.
 constexpr int menuCellW = menuSheet.w, directCellW = directSheet.w, directCellX = directSheet.x, navLeft = navSheet.x,
               navWidth = navSheet.w;
-constexpr int menuTouchW = (menuSheet.x + menuSheet.w + navSheet.x) / 2,
+constexpr int menuTouchW = (menuSheet.x + menuSheet.w + clockSheet.x) / 2,
+              clockTouchW = (clockSheet.x + clockSheet.w + navSheet.x) / 2,
               directTouchX = (navSheet.x + navSheet.w + directSheet.x) / 2;
-// The nav panel is ruled in five equal columns while a leg is flown: two for the waypoint and three for its
-// progress. With nothing flown it is the nearest aerodromes', four equal columns, one to an aerodrome. The GPS
+// The nav panel is in two halves while a leg is flown: the waypoint, and its progress. With nothing flown it is the
+// nearest aerodromes', four equal columns, one to an aerodrome. The GPS
 // is not the bar's: its chip is at the foot of the outside view (drawGpsChip). Words keep navPad off a column's
 // lines, so the panel's wider lettering still clears them.
-constexpr int navColumns = 5, navColumn = navWidth / navColumns, navPad = 13;
+constexpr int navPad = 13;
 constexpr int nearColumns = 4, nearColumn = navWidth / nearColumns;
-static_assert(navColumn * navColumns == navWidth && nearColumn * nearColumns == navWidth,
-              "the nav panel's columns are whole pixels");
+static_assert(nearColumn * nearColumns == navWidth && navWidth % 2 == 0, "the nav panel's columns are whole pixels");
 // Its three baselines, 18 apart: a label's, the upper line's, and the lower line's, which is the Menu and Direct
 // keys' labels' line too. What stands beside a line (an arrow, the leg's line, a lamp) is centred on its capitals.
 constexpr int barLabelBase = 424, barUpperBase = 442, barLowerBase = 460, barIconY = 435;
@@ -3238,6 +3244,7 @@ constexpr int barLabelBase = 424, barUpperBase = 442, barLowerBase = 460, barIco
 inline void barRule(int x) { vline(x, barUpperBase - 12, barLowerBase + 1, 3); }
 inline void barBackground() {
   sheet(menuSheet);
+  sheet(clockSheet);
   sheet(navSheet);
   sheet(directSheet);
 }
@@ -3379,7 +3386,7 @@ inline float nearRelative(const Nearest& a) {
 }
 // The panel's two parts while a leg is flown: the waypoint with how far, which way and when, and
 // the leg's progress. It shows and is not a key: the map and direct-to have their own.
-constexpr int navSplit = 2 * navColumn;
+constexpr int navSplit = navWidth / 2;
 BarWords navBarWords(const Shown& s, const NavNow& n) {
   namespace BarLeft = phonewire::BarLeft;
   namespace BarRight = phonewire::BarRight;
@@ -3614,10 +3621,18 @@ void drawNavPanel(const Shown& s, const NavNow& n) {
     circle(to, line + .5f, 5, navInk);
     text(b13s, to, barLowerBase, b.side, b.sideTint, Centre);
     label(to, barLabelBase, b.sideHead, dim, Centre);
-    if (*b.then)
-      text(b12, from, barLowerBase, b.then, dim, Left, 1);
-    else if (*b.descent)
-      text(b12, from, barLowerBase, b.descent, b.descentTint, Left, 1);
+    // Clear of the leg's time: a line too long to be steps down to the condensed face, as a wide ident does.
+    const char* under = *b.then ? b.then : b.descent;
+    if (*under) {
+      int room = to - textWidth(b13s, b.side) / 2 - 10 - from;
+      uint16_t tone = *b.then ? dim : uint16_t(b.descentTint);
+      if (textWidth(b12, under, 1) <= room)
+        text(b12, from, barLowerBase, under, tone, Left, 1);
+      else {
+        Clip c(from, barTop, room, H - barTop);
+        text(k14, from, barLowerBase, under, tone);
+      }
+    }
   }
 }
 
@@ -3655,7 +3670,8 @@ void prepareFlight(uint32_t now) {
   const Shown& s = shown;
   stepSpeedRefs(s, now);
   activeSheetCount = 0;
-  for (const Sheet* each : {&speedSheet, &outsideAirSheet, &altitudeSheet, &heightSheet, &menuSheet, &navSheet, &directSheet})
+  for (const Sheet* each : {&speedSheet, &outsideAirSheet, &altitudeSheet, &heightSheet, &menuSheet, &clockSheet, &navSheet,
+                            &directSheet})
     activeSheets[activeSheetCount++] = each;
   gridLineCount = 0;
   if (!s.att) return;
@@ -3704,8 +3720,83 @@ inline ViewWords viewWords(const Shown& s) {
   if (alerts.text && !strcmp(alerts.text, "ATTITUDE FAIL")) return {false, false, false, "", "", tint::Amber};
   return {false, false, false, "ATTITUDE", "No data from the cabin attitude sensor", tint::Amber};
 }
-// The bottom bar: the Menu key, the nav panel and the Direct-to key, three sheets over the view. The same three on
-// the phone.
+// The clock, in the bar beside the Menu key: four rows, each label dim at the left and its figures flush right in the
+// condensed face's figures, which share one width, so a row holds still as it counts. Top to bottom, as an
+// airliner's clock stacks them:
+//   TIMER  the pilot's (StopWatch, FlightTimes.h). The whole sheet is its key: a tap starts and stops it, two quick
+//          taps clear it. Ice while it runs, as what the pilot set going; ink stopped; faint at nothing.
+//   UTC    the time of day (UtcClock), carried on from the receiver's last when the fix goes. Dashes before it has
+//          ever been given. In the simulator, the simulator's clock.
+//   T/O    when the aircraft took off (TakeoffWatch), then how long ago: in ink while flying, dim and held once
+//          landed. Dashes before a take-off. The simulator, started in the air, is given one (simulated).
+//   ETA    when the aircraft will be at the end of what is flown, the leg's waypoint and the plan's legs after it
+//          (on an approach, its fixes to the missed approach point), then the time to go, at the groundspeed, as the nav panel's leg time is. Dashes with no time (slower
+//          than 20 kt, or past the end); N/A with nothing flown.
+// A clock time beside a length of time carries its Z, as the nav panel's ETA does, so the two are not mistaken. A
+// time worked out from UTC is dashed until the receiver has given the time. A row with nothing to give has the
+// panel's two faint dashes for none at its right, where its figure would stand.
+constexpr int clockPad = 10, clockRowPitch = 14, clockFirstBase = clockSheet.y + 15;
+inline const char* clockHm(int32_t seconds) {
+  seconds = (seconds % 86400 + 86400) % 86400;
+  return fmt("%02d:%02dZ", int(seconds / 3600), int(seconds / 60 % 60));
+}
+// Minutes to the end of what is flown, at the groundspeed: the leg's own time to its waypoint, then the plan's
+// legs after it, or on an approach its fixes after it to the missed approach point (approachRestNm). NAN without
+// the leg's time, and in the missed approach.
+float approachRestNm();  // ApproachScreen.h
+inline float minutesToEnd(const Shown& s, const NavNow& n) {
+  if (!n.active || !isfinite(n.eteMin) || !(s.courseKt > 0)) return NAN;
+  float rest = 0;
+  if (approachFlown())
+    rest = approachRestNm();
+  else if (leg.planIndex >= 0)
+    for (unsigned i = unsigned(leg.planIndex) + 1; i < plan.count; i++) rest += plan.legNm(i);
+  return isfinite(rest) ? n.eteMin + rest / s.courseKt * 60 : NAN;
+}
+// Where the clock's middle column, the clock times, ends: the lengths of time take the widest of theirs at the right.
+inline int clockTimesRight() {
+  return clockSheet.x + clockSheet.w - clockPad - textWidth(k14, "00h00") - 8;
+}
+void drawClock(const Shown& s, const NavNow& n) {
+  const uint32_t now = frameNow;
+  const int left = clockSheet.x + clockPad, right = clockSheet.x + clockSheet.w - clockPad, times = clockTimesRight();
+  auto row = [&](int i, const char* name, const char* when, uint16_t whenTone, const char* span, uint16_t spanTone) {
+    int base = clockFirstBase + i * clockRowPitch;
+    label(left, base, name, dim);
+    if (*when) text(k14, times, base, when, whenTone, Right);
+    if (*span) text(k14, right, base, span, spanTone, Right);
+  };
+  // None of a figure: the panel's dashes for a value there is none of, faint, flush right as the figure would be.
+  const char* none = DASH " " DASH;
+  uint32_t timer = stopWatch.ms(now);
+  row(0, "TIMER", "", ink, durationText(timer), stopWatch.running ? ice : timer ? ink : faint);
+  int32_t utc = utcClock.at(now);
+  row(1, "UTC", "", ink, utc >= 0 ? fmt("%02d:%02d:%02d", int(utc / 3600), int(utc / 60 % 60), int(utc % 60)) : none,
+      utc >= 0 ? ink : faint);
+  const TakeoffWatch& t = takeoffWatch;
+  if (t.known()) {
+    char span[12];
+    formatDuration(span, sizeof(span), t.elapsedMs(now) / 60000.f);
+    bool timed = utc >= 0;
+    row(2, "T/O", timed ? clockHm(utc - int32_t((now - t.takeoffAt) / 1000)) : none, timed ? ink : faint, span,
+        t.flying ? ink : dim);
+  } else
+    row(2, "T/O", "", faint, none, faint);
+  if (!n.active) {
+    row(3, "ETA", "", faint, "N/A", faint);
+    return;
+  }
+  float toGo = minutesToEnd(s, n);
+  if (!isfinite(toGo)) {
+    row(3, "ETA", "", faint, none, faint);
+    return;
+  }
+  char span[12];
+  formatDuration(span, sizeof(span), toGo);
+  row(3, "ETA", utc >= 0 ? clockHm(utc + int32_t(lroundf(toGo * 60))) : none, utc >= 0 ? ink : faint, span, ink);
+}
+// The bottom bar: the Menu key, the clock, the nav panel and the Direct-to key, four sheets over the view. The same,
+// less the clock, on the phone.
 void drawBar(const Shown& s) {
   bool bar = rowsVisible(barTop, H);
   // At power-on the bar spreads from its middle, and what is written on it follows once it is whole.
@@ -3727,12 +3818,15 @@ void drawBar(const Shown& s) {
   // The recorder has something to say: the last session crashed or browned out, or the card
   // failed. Gone once Settings -> Blackbox has been opened.
   if (written && blackbox::attention) circle(menuSheet.x + menuSheet.w - 10, menuSheet.y + 10, 3.5f, amber);
+  // The clock, the timer's key the whole of it.
+  target(menuTouchW, barTop, clockTouchW - menuTouchW, H - barTop, TimerTap);
+  if (written) drawClock(s, navNow);
   if (booting) {
     if (written) drawBootStatus();
-    target(menuTouchW, barTop, directTouchX - menuTouchW, H - barTop, OpenSystems);
+    target(clockTouchW, barTop, directTouchX - clockTouchW, H - barTop, OpenSystems);
   } else {
     // Direct-to, which opens on the plan while one is flown.
-    target(menuTouchW, barTop, directTouchX - menuTouchW, H - barTop, leg.active && leg.planIndex >= 0 ? OpenPlan : OpenDirect);
+    target(clockTouchW, barTop, directTouchX - clockTouchW, H - barTop, leg.active && leg.planIndex >= 0 ? OpenPlan : OpenDirect);
     if (!approachFlown()) navPanelTargets(s, navNow);
     if (bar) {
       if (approachFlown())

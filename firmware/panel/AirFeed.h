@@ -37,6 +37,7 @@ void simJumped(uint32_t now) {
   headingFusion.restart();
   // Neither on the ground nor in the air until seen again here: a jump from the runway is not a lift-off.
   airGroundState = AirGround{};
+  takeoffWatch = TakeoffWatch{};  // Nor is it a take-off, nor the flight left a landing.
   // A new flight, as far as terrain is concerned: nothing to tell of the place left.
   terrainNotice = TerrainNotice{};
   gpsAltitudeCheck = GpsAltitudeCheck{};
@@ -61,6 +62,7 @@ void sourceChanged() {
   positionKeeper = PositionKeeper{};
   headingFusion.restart();
   airGroundState = AirGround{};
+  takeoffWatch = TakeoffWatch{};
   terrainNotice = TerrainNotice{};
   gpsAltitudeCheck = GpsAltitudeCheck{};
 }

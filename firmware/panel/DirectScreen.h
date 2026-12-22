@@ -431,11 +431,25 @@ void waypointKeys(int y) {
   flyKey(x + add, y, W - x - add, 52, "Fly direct", DirectActivate, hasChosen);
 }
 // Simulator only: put the aircraft over the chosen waypoint, top right of its column, or for an
-// airport somewhere within 5 NM of it, headed for it.
+// airport somewhere within 5 NM of it, headed for it. Drawn as the simulator's own marks are, the SIM chip's: words
+// in ice on dark glass edged in ice, with SIM under them, so they are not taken for keys of the page that act on a
+// flight.
+void simKey(int x, int y, int w, int h, const char* name, Action action) {
+  fill(x, y, w, h, night);
+  box(x, y, w, h, ice, 20, 1);
+  textMid(b13s, x + w / 2, y + h / 2, name, ice, Centre);
+  target(x, y, w, h, action);
+}
 void jumpKey() {
   if (live || !hasChosen) return;
-  key(directInk1 - 68, directTop + 12, 68, 36, "Jump", JumpTo, 0, Plain, false, b13s);
-  if (chosen.kind == AirportPoint) key(directInk1 - 135, directTop + 12, 68, 36, "Near", StartNear, 0, Plain, false, b13s);
+  constexpr int w = 68, h = 36, y = directTop + 12;
+  bool near = chosen.kind == AirportPoint;
+  int left = directInk1 - w - (near ? w - 1 : 0);
+  if (near) simKey(left, y, w, h, "Near", StartNear);
+  simKey(directInk1 - w, y, w, h, "Jump", JumpTo);
+  // SIM under the keys, centred: beside them it would meet a long head ("WAYPOINT 1 OF 3") on the card's top line,
+  // and the ident below ends well left of them.
+  label((left + directInk1) / 2, directTop + 62, "SIM", ice, Centre);
 }
 // The two figures a choice turns on: how far and which way, and how long.
 void legFigures(const LegNow& there, int y) {

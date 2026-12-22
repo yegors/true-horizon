@@ -16,6 +16,7 @@
 #include "GpsAttitude.h"
 #include "DirectTo.h"
 #include "PanelAlerts.h"
+#include "FlightTimes.h"
 #include "PanelAudio.h"
 #include "PanelSound.h"
 #include "AirInstruments.h"

@@ -2559,6 +2559,11 @@ void directScenes() {
   press(DirectRow, 2);
   Waypoint there = chosen;
   paint();
+  // The simulator's own keys, marked SIM and in its ice, so they are not taken for the page's.
+  {
+    std::vector<std::string> seen = textsDrawn();
+    assert(wasDrawn(seen, "SIM") && wasDrawn(seen, "Jump") && targetFor(JumpTo) >= 0);
+  }
   save("direct-jump");
   press(JumpTo);
   assert(page == Instrument && fabs(simLatitude - there.latitude) < 1e-9 && fabs(simLongitude - there.longitude) < 1e-9 &&
@@ -2888,6 +2893,8 @@ void approachScenes() {
   assert(flown.flyer.step == flown.flyer.procedure.finalFix);
   show();
   assert(director.lateral == FlightDirector::Nav);
+  // The clock's arrival is at the approach's end, the missed approach point, not at the final fix the leg is to.
+  assert(approachRestNm() > 3 && minutesToEnd(shown, navNow) > navNow.eteMin + 1);
   save("approach-vectors");
 
   // Five miles out on the final, on the path: the director descends on it.
@@ -4336,6 +4343,73 @@ void gpsTapScenes() {
 // Nothing up, a faint key at the top left opens the log. The log keeps what was on the banner and in the list,
 // each with when it came and went, newest first, a page at a time; its keys page it and shut it, and a touch off
 // it shuts it and does nothing else.
+// The clock in the bar (drawClock): its sheet the timer's key, which starts it, stops it and two quick taps clear;
+// the take-off's time and how long ago; the arrival at the end of the plan, the same as the nav panel's for a
+// single leg; N/A with nothing flown.
+void clockScenes() {
+  simulatorFlight();
+  resetNavigation();
+  page = Instrument;
+  show();
+  const TakeoffWatch keptWatch = takeoffWatch;
+  const FlightPlan keptPlan = plan;
+  stopWatch = StopWatch{};
+  takeoffWatch = TakeoffWatch{};
+  drawPage();
+  std::vector<std::string> seen = textsDrawn();
+  assert(wasDrawn(seen, "TIMER") && wasDrawn(seen, "UTC") && wasDrawn(seen, "T/O") && wasDrawn(seen, "N/A"));
+  assert(wasDrawn(seen, "0:00") && wasDrawn(seen, DASH " " DASH) && targetFor(TimerTap) >= 0);
+  // The simulator flying with no take-off seen is given one, two minutes ago or more.
+  show();
+  assert(takeoffWatch.known() && takeoffWatch.flying && takeoffWatch.elapsedMs(millis()) >= 120000);
+  assert(!wasDrawn(textsDrawn(), DASH " " DASH));
+  // In the bar beside the Menu key, its rows inside its sheet and its columns apart, the widest figures included.
+  const int left = clockSheet.x + clockPad, right = clockSheet.x + clockSheet.w - clockPad;
+  assert(clockSheet.x == menuSheet.x + menuSheet.w + 8 && navSheet.x == clockSheet.x + clockSheet.w + 8);
+  assert(clockFirstBase - 11 >= clockSheet.y + 3 && clockFirstBase + 3 * clockRowPitch <= clockSheet.y + clockSheet.h - 5);
+  assert(left + textWidth(b12, "TIMER", 1.3f) + 8 <= clockTimesRight() - textWidth(k14, "00:00Z"));
+  assert(left + textWidth(b12, "UTC", 1.3f) + 8 <= right - textWidth(k14, "00:00:00"));
+  assert(left + textWidth(b12, "TIMER", 1.3f) + 8 <= right - textWidth(k14, "0:00:00"));
+  press(TimerTap);
+  assert(stopWatch.running);
+  hostMillis += 83000;
+  show();
+  save("flight-clock-timer");
+  press(TimerTap);
+  assert(!stopWatch.running && stopWatch.ms(millis()) == 83000 && wasDrawn(textsDrawn(), "1:23"));
+  hostMillis += 1000;
+  press(TimerTap);
+  hostMillis += 150;
+  press(TimerTap);
+  assert(!stopWatch.running && stopWatch.ms(millis()) == 0);
+  // In flight, 42 minutes and 10 seconds after the take-off, and flying a plan of three: the arrival is at its end.
+  takeoffWatch.flying = true;
+  takeoffWatch.takeoffAt = millis() - 2530000;
+  plan = FlightPlan{};
+  for (const char* ident : {"CYTZ", "CYYZ", "CYOO"}) plan.add(airportWaypoint(airportIndex(ident)));
+  flyPlan();
+  show();
+  assert(leg.active && leg.planIndex == 0 && isfinite(navNow.eteMin));
+  int32_t utc = utcClock.at(frameNow);
+  float toEnd = navNow.eteMin + (plan.legNm(1) + plan.legNm(2)) / shown.courseKt * 60;
+  char span[12];
+  formatDuration(span, sizeof(span), toEnd);
+  seen = textsDrawn();
+  assert(wasDrawn(seen, "42:10") && wasDrawn(seen, clockHm(utc - 2530)) && wasDrawn(seen, span));
+  assert(wasDrawn(seen, clockHm(utc + int32_t(lroundf(toEnd * 60)))));
+  save("flight-clock");
+  // A single leg: the clock's arrival is the bar's.
+  plan = FlightPlan{};
+  flyDirect(airportWaypoint(airportIndex("CYYZ")), -1);
+  show();
+  seen = textsDrawn();
+  const char* arrival = clockHm(utc + int32_t(lroundf(navNow.eteMin * 60)));
+  assert(wasDrawn(seen, arrival) && wasDrawn(seen, (std::string("ETA ") + arrival).c_str()));
+  takeoffWatch = keptWatch;
+  plan = keptPlan;
+  resetNavigation();
+  show();
+}
 void alertLogScenes() {
   simulatorFlight();
   resetNavigation();
@@ -4361,18 +4435,18 @@ void alertLogScenes() {
   // A lost fix takes the clock with it: the log carries the UTC clock on from its last reading, and has none before
   // the clock has read once.
   {
-    AlertLog log;
+    UtcClock clock;
     Shown without = shown;
     without.clock = false;
-    assert(shown.clock && log.clockOf(without, 1000) == -1);
-    int32_t read = log.clockOf(shown, 5000);
-    assert(read >= 0 && log.clockOf(without, 65500) == (read + 60) % 86400);
+    assert(shown.clock && clock.read(without, 1000) == -1 && !clock.known());
+    int32_t read = clock.read(shown, 5000);
+    assert(read >= 0 && clock.read(without, 65500) == (read + 60) % 86400 && clock.at(65500) == (read + 60) % 86400);
   }
   // A flight's worth, a page and more, on the UTC clock and ending now: the newest on the first page, the rest on
   // the next, and the pilot's inhibit, still up, reading NOW.
   alertLog.count = alertLog.head = 0;
   const uint32_t end = hostMillis;
-  const int32_t endClock = alertLog.clockOf(shown, end);
+  const int32_t endClock = utcClock.read(shown, end);
   assert(endClock >= 3600);
   auto ago = [&](int seconds, const char* banner, Tint tone, const FlightChips& c) {
     Shown then = shown;
@@ -8401,6 +8475,7 @@ int main(int argc, char** argv) {
   loadScenes();
   gpsTapScenes();
   alertLogScenes();
+  clockScenes();
   nearestBarScenes();
   tunnelShapeScenes();
   speedReferenceScenes();
