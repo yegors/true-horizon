@@ -16,4 +16,6 @@ gradlew text eol=lf
 *.stl binary
 # Preserve the original bytes of generated design exports.
 *.step -text -diff
+hardware/pod-mk1b/*.3mf binary
+hardware/pod-mk1b/*.pdf binary
 hardware/cabin-case-v2/drawings/*.svg -text -diff

@@ -32,7 +32,7 @@ fi
 flags=(-std=c++17 -O1 -UNDEBUG -Wall -Wno-unused-function
        -I "$root/tests/host" -I "$root/firmware/libraries/PodLink/src" ${coverage[@]+"${coverage[@]}"})
 cd "$root"
-for name in InstrumentChecks AhrsChecks MagChecks CompassChecks HeadingChecks NavDataChecks GuidanceChecks TawsConformance SimValidation ApproachChecks AirspaceChecks RenderScreens PhoneLinkChecks QrChecks GroundChecks; do
+for name in InstrumentChecks AhrsChecks MagChecks CompassChecks HeadingChecks NavDataChecks GuidanceChecks TawsConformance SimValidation ApproachChecks AirspaceChecks RenderScreens PhoneLinkChecks QrChecks GroundChecks PodChecks; do
   "${cxx[@]}" "${flags[@]}" -o "$out/$name" "tests/$name.cpp"
   if [ "$name" = AirspaceChecks ]; then
     # Relative paths: the store reader, like the panel's, takes a path of under 128 characters.

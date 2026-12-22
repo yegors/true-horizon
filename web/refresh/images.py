@@ -84,6 +84,9 @@ PICTURES = [
     ("hardware/pod-mk1/preview/hero.png", "pod-mk1", 1200),
     ("hardware/pod-mk1/preview/open.png", "pod-mk1-open", 1200),
     ("hardware/pod-mk1/wiring/complete.png", "pod-mk1-wiring", 1400),
+    *[(f".build/mk1b-showcase/{view}.png", f"pod-mk1b-{view}", 2560)
+      for view in ("hero", "lift", "internals", "tail", "pitot", "pack", "silicon", "dock")],
+    ("hardware/pod-mk1b/Layout.png", "pod-mk1b-layout", 2900),
     ("hardware/breakout-build/pod-diagram.svg", "pod-mk1b-diagram", 0),
     ("hardware/pod-mk2c/renders/hero.jpg", "pod-mk2c", 1400),
     ("hardware/pod-mk2c/renders/wing.jpg", "pod-mk2c-wing", 1400),
@@ -111,7 +114,10 @@ def main():
     os.makedirs(out, exist_ok=True)
     kind = lambda source: ".svg" if source.endswith(".svg") else ".webp"
     total, made = 0, 0
-    for source, name, widest in PICTURES:
+    pictures = PICTURES
+    if "--pods" in sys.argv[2:]:
+        pictures = [p for p in PICTURES if p[1].startswith("pod-mk1b-")]
+    for source, name, widest in pictures:
         path = os.path.join(out, name + kind(source))
         if not os.path.exists(os.path.join(root, source)):
             print(f"{source} is missing: " + ("kept the committed " + os.path.basename(path) if os.path.exists(path) else "the page has no " + name + " picture"))
@@ -124,10 +130,10 @@ def main():
         image = Image.open(os.path.join(root, source)).convert("RGB")
         if image.width > widest:
             image = image.resize((widest, round(image.height * widest / image.width)), Image.LANCZOS)
-        image.save(path, "WEBP", quality=88, method=6)
+        image.save(path, "WEBP", quality=92 if name.startswith("pod-mk1b-") else 88, method=6)
         total += os.path.getsize(path)
         made += 1
-    print(f"{made} of {len(PICTURES)} pictures made, {total / 1e6:.2f} MB")
+    print(f"{made} of {len(pictures)} pictures made, {total / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":

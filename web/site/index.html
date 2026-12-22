@@ -487,6 +487,15 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
 .g-thumb[aria-pressed="true"] img { opacity: 1; }
 .g-thumb .tick { position: absolute; left: 5px; bottom: 5px; width: 6px; height: 6px; border: 1px solid #ffffffaa; background: #03060a99; }
 .g-thumb .tick.photo { background: var(--good); border-color: var(--good); }
+.stage-item[data-mark="MK1-B"] .g-thumbs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tag.testing .dot { --tone: var(--ice); }
+.pod-film, .pod-parts summary { font: 600 16px/1.3 var(--label); cursor: pointer; }
+.pod-film { display: inline-flex; align-items: center; gap: 12px; align-self: flex-start; padding: 12px 18px; color: var(--ice); border: 1px solid var(--ice-dim); background: var(--raise); text-decoration: none; }
+.pod-film:hover { color: var(--ink); border-color: var(--ice); }
+.pod-film span { font-size: 13px; }
+.pod-parts summary { padding: 12px 0; color: var(--ice); border-top: 1px solid var(--rule); }
+.pod-parts summary span { float: right; color: var(--dim); font-size: 14px; }
+.g-thumb.animation::after, .g-lead.animation::after { content: ""; position: absolute; inset: 0; margin: auto; width: 30%; max-width: 60px; aspect-ratio: 1; border-radius: 50%; background: #03060ae0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='white' d='M6 2l12 8-12 8z'/%3E%3C/svg%3E") 45% center / 53% no-repeat; border: 1px solid #ffffff80; }
 .stage-copy { display: flex; flex-direction: column; gap: 12px; padding: clamp(18px, 2vw, 28px); }
 .tag { display: inline-flex; align-items: center; gap: 9px; font: 600 11.5px/1.2 var(--label); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
 .tag .dot { width: 7px; height: 7px; }
@@ -510,7 +519,9 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
 .viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .v-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px max(2vw, 12px); border-bottom: 1px solid var(--rule); }
 .v-count { color: var(--faint); font: 600 12px/1 var(--label); letter-spacing: .16em; font-variant-numeric: tabular-nums; }
-.v-stage { position: relative; display: grid; place-items: center; padding: 16px max(4vw, 60px); touch-action: pan-y; }
+.v-stage { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 16px max(4vw, 60px); touch-action: pan-y; }
+.v-stage video { width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; }
+.v-original { margin-left: auto; font: 600 14px/1.3 var(--label); color: var(--ice); }
 .v-stage img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border: 1px solid var(--rule); user-select: none; -webkit-user-drag: none; }
 .v-nav, .v-close { border: 1px solid var(--rule2); background: #0a1018e6; color: var(--ink); display: grid; place-items: center; cursor: pointer; }
 .v-nav { position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 44px; }
@@ -619,6 +630,8 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
 }
 @media (max-width: 460px) {
   .mark { letter-spacing: .2em; }
+  .stage-tab { flex: 1 1 auto; justify-content: center; padding: 14px 3px; gap: 5px; }
+  .stage-tab b { font-size: clamp(12px, 3.6vw, 15px); }
   .stage-tab span { display: none; }
   .intro .lbl span + span::before { margin-right: 10px; }
   .intro .lbl { gap: 10px; }
@@ -1138,8 +1151,8 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
     <section class="sec" id="hardware" aria-labelledby="hardware-title">
       <header class="sec-head">
         <p class="lbl"><span>07</span>Hardware</p>
-        <h2 id="hardware-title">From breadboard to belly pod.</h2>
-        <p>On the bench first, then boxed for testing, then sealed for flight. Photographs are of what is built; renders and drawings, of what is designed.</p>
+        <h2 id="hardware-title">From breadboard to flight pod.</h2>
+        <p>The MK1-B window pod is on the bench. Photos show built hardware. Renders and drawings show the designs.</p>
       </header>
 
       <div class="gallery" aria-labelledby="pod-title">
@@ -1172,7 +1185,7 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
             </table>
           </div>
         </article>
-        <article class="stage-item" data-mark="MK1" data-name="Test box" data-state="built" data-default>
+        <article class="stage-item" data-mark="MK1" data-name="Test box" data-state="built">
           <div class="stage-pics">
             <figure data-kind="photo"><img src="img/pod-mk1-photo.webp" width="1400" height="815" alt="The printed MK1 pod: a grey box engraved TRUE HORIZON, the pitot-static probe clamped in its saddle on the lid, clear hoses looping into the box"><figcaption><b>MK1, printed.</b> The test box with the pitot-static probe clamped in its saddle on the lid.</figcaption></figure>
             <figure data-kind="render"><img src="img/pod-mk1.webp" width="1200" height="734" alt="Render of the MK1 pod: a small printed box with the probe clamped on its lid"><figcaption><b>MK1, as designed.</b> The box, the probe’s saddle and cap.</figcaption></figure>
@@ -1202,37 +1215,52 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
             </table>
           </div>
         </article>
-        <article class="stage-item" data-mark="MK1-B" data-name="Breakout pod" data-state="designed">
+        <article class="stage-item" data-mark="MK1-B" data-name="Window pod" data-state="testing" data-default>
           <div class="stage-pics">
-            <figure data-kind="drawing"><img src="img/pod-mk1b-diagram.svg" width="1600" height="980" alt="Block diagram of the MK1-B pod: the pitot and static lines to two airspeed sensors and the barometer, the sensors on I²C and SPI to an ESP32-S3 board, the laser, the cell and its power monitor"><figcaption><b>Air, power and data.</b> What feeds what on MK1-B: every part, bus and pin as it is to be wired.</figcaption></figure>
+            <figure data-kind="render"><img loading="lazy" src="img/pod-mk1b-hero.webp" width="2560" height="1600" alt="White lid and orange probe clamp on the MK1-B window pod"><figcaption><b>MK1-B on its window dock.</b> The forward probe sits in the orange clamp. A pin locks the pod to the sliding mount.</figcaption></figure>
+            <figure data-kind="animation"><img loading="lazy" src="img/pod-mk1b-lift.webp" width="2560" height="1600" alt="MK1-B exploded view"><figcaption><b>Exploded view.</b> Watch the cover, battery and harness lift away to reveal all eight sensors.</figcaption></figure>
+            <figure data-kind="render"><img loading="lazy" src="img/pod-mk1b-internals.webp" width="2560" height="1600" alt="MK1-B under the battery"><figcaption><b>Under the battery.</b> Wires run from the controller at the rear to the motion board in the middle and the pressure sensors up front.</figcaption></figure>
+            <figure data-kind="render"><img loading="lazy" src="img/pod-mk1b-pitot.webp" width="2560" height="1600" alt="MK1-B two airspeed sensors"><figcaption><b>Two airspeed sensors.</b> Both compare pressure at the probe tip (orange) with the same static line (blue). A blocked line could affect both readings.</figcaption></figure>
+            <figure data-kind="render"><img loading="lazy" src="img/pod-mk1b-silicon.webp" width="2560" height="1600" alt="MK1-B control and power"><figcaption><b>Control and power.</b> The green terminals on the INA228 carry battery current. The wide black plug connects to the TDK motion board.</figcaption></figure>
+            <figure data-kind="render"><img loading="lazy" src="img/pod-mk1b-pack.webp" width="2560" height="1600" alt="MK1-B battery installed"><figcaption><b>Battery installed.</b> The 65 × 36 × 10 mm pouch sits above the electronics at the rear. Its leads run to the fuse and rear switch.</figcaption></figure>
+            <figure data-kind="render"><img loading="lazy" src="img/pod-mk1b-tail.webp" width="2560" height="1600" alt="Rear laser window, battery switch and covered USB ports"><figcaption><b>Rear face.</b> The laser looks back through the dark window. The temperature and humidity vents start 36 mm behind the flush pressure port.</figcaption></figure>
+            <figure data-kind="render"><img loading="lazy" src="img/pod-mk1b-dock.webp" width="2560" height="1600" alt="MK1-B slide and lock"><figcaption><b>Slide and lock.</b> The angled plate stays on the glass. The gold pin passes through the slide to hold the pod in place.</figcaption></figure>
+            <figure data-kind="drawing"><img loading="lazy" src="img/pod-mk1b-layout.webp" width="2900" height="2051" alt="MK1-B component map"><figcaption><b>Component map.</b> Sensor names and connection points with the case and wiring removed. Check plug orientation against the actual boards.</figcaption></figure>
+            <figure data-kind="drawing"><img loading="lazy" src="img/pod-mk1b-diagram.svg" width="1600" height="980" alt="MK1-B wiring diagram"><figcaption><b>Wiring diagram.</b> Follow the battery, USB, air hoses and signal wires. The laser takes switched battery power. Only the Holybro gets a boost to 5 V.</figcaption></figure>
           </div>
           <div class="stage-copy">
-            <p class="tag designed"><i class="dot"></i>Proposed · not wired</p>
-            <h4>MK1-B <span>Breakout pod</span></h4>
-            <p>The parts chosen for the next pod board, each on its own breakout, on an ESP32-S3 board: every part, bus, address and pin proven before it is drawn in copper. It adds what MK1 lacks: a gyro and a magnetometer, a second airspeed sensor from another maker, a watchdog, and a cell.</p>
+            <p class="tag testing"><i class="dot"></i>Fit tests · bare controller tested</p>
+            <h4>MK1-B <span>Window pod</span></h4>
+            <p>Two airspeed sensors share a probe so we can compare them in the same airflow. The side port samples static pressure ahead of the vents. The laser points back along the road for distance tests.</p>
+            <a class="pod-film" href="img/pod-mk1b-exploded.mp4"><span aria-hidden="true">▶</span> Play exploded view · 22 s</a>
             <dl class="specs">
-              <div><dt>Power</dt><dd>3,000 mAh cell, about 4.5 h, calculated</dd></div>
-              <div><dt>Wiring</dt><dd>Soldered, on an adapter board: no breadboard</dd></div>
-              <div><dt>Firmware</dt><dd>The pod firmware, moved to the S3: to write</dd></div>
-              <div><dt>Case</dt><dd>None drawn yet</dd></div>
+              <div><dt>Case</dt><dd>214 × 86 × 48 mm before probe and dock</dd></div>
+              <div><dt>Mount</dt><dd>Driver’s window · removable slide with a 4 mm locking pin</dd></div>
+              <div><dt>Power</dt><dd>3000 mAh battery in use. USB for charging and debugging on the bench</dd></div>
             </dl>
-            <table class="bom">
-              <caption class="lbl">Parts<span>12</span></caption>
-              <tbody>
-                <tr><th scope="row">Olimex ESP32-S3-DevKit-LiPo</th><td>Controller, with a charger for the cell.</td></tr>
-                <tr><th scope="row">TDK ICM-45686</th><td>Gyro and accelerometer, on SPI.</td></tr>
-                <tr><th scope="row">PNI RM3100</th><td>Magnetometer for the heading, on its own SPI.</td></tr>
-                <tr><th scope="row">Holybro MS5525DSO</th><td>Pitot airspeed, to −40 °C.</td></tr>
-                <tr><th scope="row">EchoUAS SDP33</th><td>A second airspeed sensor: the zero in flight, under about 96 kt.</td></tr>
-                <tr><th scope="row">Adafruit BMP585</th><td>Static pressure. In use on MK1</td></tr>
-                <tr><th scope="row">Sensirion SHT41</th><td>Outside air temperature. In use on MK1</td></tr>
-                <tr><th scope="row">ERDI LR1200E2</th><td>Laser height above ground. In use on MK1</td></tr>
-                <tr><th scope="row">Adafruit INA228</th><td>The pod’s real power draw. Proposed</td></tr>
-                <tr><th scope="row">LiPo cell, 3,000 mAh</th><td>To buy</td></tr>
-                <tr><th scope="row">Two 5 V boosts</th><td>For the laser and a camera, each switched off by a pin. To buy</td></tr>
-                <tr><th scope="row">TI TPS3431</th><td>Watchdog: resets the controller if it stops. To buy</td></tr>
-              </tbody>
-            </table>
+            <p>The revised full-length slide fits with 0.14 mm clearance per side. The window attachment, wiring and road performance still need testing.</p>
+            <details class="pod-parts">
+              <summary>Parts and connections <span>15 groups</span></summary>
+              <table class="bom" aria-label="MK1-B planned parts">
+                <tbody>
+                  <tr><th scope="row">Olimex ESP32-S3-DevKit-LiPo</th><td>Controller with USB charging</td></tr>
+                  <tr><th scope="row">TDK EV_ICM-45686</th><td>Rotation and acceleration</td></tr>
+                  <tr><th scope="row">mRo RM3100</th><td>Magnetic field for heading</td></tr>
+                  <tr><th scope="row">Holybro MS5525DSO</th><td>Main airspeed sensor and probe</td></tr>
+                  <tr><th scope="row">EchoUAS SDP33</th><td>Second airspeed sensor for comparison near zero</td></tr>
+                  <tr><th scope="row">Adafruit BMP585</th><td>Static air pressure</td></tr>
+                  <tr><th scope="row">Sensirion SHT41</th><td>Outside temperature and relative humidity in a separate vented pocket</td></tr>
+                  <tr><th scope="row">ERDI LR1200E2</th><td>Rearward distance along the beam. Disabled in bench firmware</td></tr>
+                  <tr><th scope="row">Adafruit INA228 QT</th><td>Battery voltage and current during use and charging</td></tr>
+                  <tr><th scope="row">Meshnology 3000 mAh</th><td>Single 3.7 V lithium polymer cell</td></tr>
+                  <tr><th scope="row">Adafruit 4654 MiniBoost</th><td>One 5 V supply for the Holybro</td></tr>
+                  <tr><th scope="row">TPS22918</th><td>Switches battery power to the laser</td></tr>
+                  <tr><th scope="row">Two ZVNL110A switches</th><td>Keep the laser and boost supply off on USB</td></tr>
+                  <tr><th scope="row">STWD100NYWY3F</th><td>Restarts the controller if it stops responding. Left disconnected for setup</td></tr>
+                  <tr><th scope="row">Rear toggle and fuse</th><td>Battery disconnect and protection</td></tr>
+                </tbody>
+              </table>
+            </details>
           </div>
         </article>
         <article class="stage-item" data-mark="MK2-C" data-name="Camera pod" data-state="designed">
@@ -1398,7 +1426,7 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
         <li class="done"><i></i><span class="lbl">01 · Done</span><b>Firmware on the bench</b><span>Every screen and alert, on the v1 unit</span></li>
         <li class="done"><i></i><span class="lbl">02 · Done</span><b>Bench pod</b><span>MK0: air data and laser height over Wi-Fi</span></li>
         <li class="done"><i></i><span class="lbl">03 · Done</span><b>Test box, driven</b><span>MK1 and the panel by road, three times</span></li>
-        <li class="now"><i></i><span class="lbl">04 · Now</span><b>Breakout build</b><span>MK1-B and the cabin’s chosen parts, each proven on its breakout</span></li>
+        <li class="now"><i></i><span class="lbl">04 · Now</span><b>Breakout build</b><span>The MK1-B slide fits. Sensor wiring and bench checks come next.</span></li>
         <li><i></i><span class="lbl">05 · Designed</span><b>Flight package</b><span>MK2 pod, boards of our own, v2 case</span></li>
         <li><i></i><span class="lbl">06 · Ahead</span><b>Ground checks, first flight</b><span>After an engineer’s approval</span></li>
       </ol>
@@ -1412,8 +1440,8 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
         <tbody>
           <tr class="group"><th colspan="3" scope="rowgroup">Flight display<span>9</span></th></tr>
           <tr><th scope="row">Attitude and heading</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>BNO085 on the v1 unit</td></tr>
-          <tr><th scope="row">Altimeter and airspeed</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>From the pod; cabin static stands in</td></tr>
-          <tr><th scope="row">Laser height above ground</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>The pod’s laser; GPS height over the terrain above its reach</td></tr>
+          <tr><th scope="row">Altimeter and airspeed</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>MK0 and MK1 air data, with cabin pressure as a fallback</td></tr>
+          <tr><th scope="row">Laser height above ground</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>MK1’s downward laser, with GPS and terrain above its range. MK1-B’s rearward beam measures a different distance.</td></tr>
           <tr><th scope="row">Synthetic vision</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>90 m terrain from the card, 17 fps</td></tr>
           <tr><th scope="row"><b>TERRAIN</b>, <b>OBSTACLE</b>, <b>PULL UP</b></th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>With recorded voice calls, and the way out on the box</td></tr>
           <tr><th scope="row">Direct-to, flight plan, map, director</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>Speed, heading and altitude bugs, a 12-waypoint plan, the moving map and its terrain profile</td></tr>
@@ -1430,8 +1458,8 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
         <tbody>
           <tr class="group"><th colspan="3" scope="rowgroup">Not there yet<span>8</span></th></tr>
           <tr><th scope="row">Traffic</th><td><span class="pill proposed"><i class="dot"></i>Proposed</span></td><td>Two receivers proposed. No traffic display yet.</td></tr>
-          <tr><th scope="row">Pod firmware for the ESP32-S3</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>Today’s firmware runs MK0 and MK1. MK1-B moves it to the S3, then MK2’s board</td></tr>
-          <tr><th scope="row">Pod heading and second gyro</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>MK1-B carries the magnetometer and gyro; the panel has no use for them yet</td></tr>
+          <tr><th scope="row">Pod firmware for the ESP32-S3</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>MK1-B has bench firmware for checking sensor identities. Logging and the panel link are pending</td></tr>
+          <tr><th scope="row">Pod heading and second gyro</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>MK1-B’s planned compass and motion board still need panel support</td></tr>
           <tr><th scope="row">Monitor processor</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>Board and gyro selected. Firmware pending.</td></tr>
           <tr><th scope="row">Angle of attack</th><td><span class="pill open"><i class="dot"></i>No sensor</span></td><td>So no stall warning from the air</td></tr>
           <tr><th scope="row">Ice</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>The probe and the turbine’s scoop are unheated</td></tr>
@@ -1469,12 +1497,14 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
 <dialog class="viewer" id="viewer" aria-labelledby="v-title">
   <div class="v-top">
     <span class="v-count" id="v-count"></span>
+    <a class="v-original" id="v-original" target="_blank" rel="noopener" hidden>Open full size ↗</a>
     <button type="button" class="v-close" id="v-close" aria-label="Close">
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
     </button>
   </div>
   <div class="v-stage" id="v-stage">
     <img id="v-img" alt="">
+    <video hidden id="v-film" muted controls playsinline preload="none" aria-label="MK1-B exploded view with sensor labels"></video>
     <button type="button" class="v-nav v-prev" id="v-prev" aria-label="Previous picture">
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
@@ -2260,12 +2290,31 @@ function showLink() {
 }
 // Full size: one picture of a set over the page, stepping through the set.
 const viewer = { set: [], at: 0, opener: null };
+function stopFilm() {
+  const film = $("v-film");
+  if (film.hidden) return;
+  film.pause();
+  film.hidden = true;
+  film.removeAttribute("src");
+  film.load();
+}
 function showPicture(i) {
   const n = viewer.set.length;
   viewer.at = (i + n) % n;
   const p = viewer.set[viewer.at];
+  stopFilm();
+  $("v-img").hidden = !!p.film;
   $("v-img").src = p.src;
   $("v-img").alt = p.title + ": " + p.text;
+  $("v-original").hidden = p.kind !== "drawing" && !p.film;
+  $("v-original").href = p.film || p.src;
+  if (p.film) {
+    const film = $("v-film");
+    film.hidden = false;
+    film.poster = p.src;
+    film.src = p.film;
+    film.play().catch(() => {}); // Native controls remain if playback requires a gesture.
+  }
   $("v-title").textContent = p.title;
   $("v-text").textContent = p.text;
   $("v-count").textContent = n > 1 ? `${viewer.at + 1} / ${n}` : "";
@@ -2297,8 +2346,12 @@ function openViewer(set, i, opener) {
 $("v-prev").addEventListener("click", () => showPicture(viewer.at - 1));
 $("v-next").addEventListener("click", () => showPicture(viewer.at + 1));
 $("v-close").addEventListener("click", () => $("viewer").close());
-$("viewer").addEventListener("close", () => { if (viewer.opener) viewer.opener.focus(); });
+$("viewer").addEventListener("close", () => {
+  stopFilm();
+  if (viewer.opener) viewer.opener.focus();
+});
 $("viewer").addEventListener("keydown", e => {
+  if (e.target === $("v-film")) return;
   if (e.key === "ArrowLeft") { e.preventDefault(); showPicture(viewer.at - 1); }
   if (e.key === "ArrowRight") { e.preventDefault(); showPicture(viewer.at + 1); }
 });
@@ -2405,25 +2458,38 @@ const ZOOM = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M
       const b = el("button", "stage-tab");
       b.type = "button";
       b.setAttribute("role", "tab");
-      const tone = item.dataset.state === "built" ? "dot st-works" : "dot st-later";
+      b.setAttribute("aria-label", item.dataset.mark + " " + item.dataset.name);
+      const tone = item.dataset.state === "built" ? "dot st-works" : item.dataset.state === "testing" ? "dot st-trial" : "dot st-later";
       b.append(el("i", tone), el("b", "", item.dataset.mark), el("span", "", item.dataset.name));
       bar.append(b);
 
       const pics = item.querySelector(".stage-pics"), figures = [...pics.querySelectorAll("figure")], set = figures.map(entry);
+      const play = item.querySelector(".pod-film"), movie = set.findIndex(p => p.kind === "animation");
+      if (play && movie >= 0) {
+        set[movie].film = play.href;
+        play.addEventListener("click", e => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          openViewer(set, movie, play);
+        });
+      }
       const lead = el("button", "g-lead"), big = el("img"), tag = el("span", "kind"), words = el("p", "g-cap"), thumbs = el("div", "g-thumbs");
       lead.type = "button";
       lead.append(big, tag);
       lead.insertAdjacentHTML("beforeend", `<span class="zoom-hint">${ZOOM}</span>`);
       let at = 0;
       const keys = figures.map((f, k) => {
-        const t = el("button", "g-thumb" + (set[k].kind === "drawing" ? " drawing" : "")), img = f.querySelector("img");
+        const t = el("button", "g-thumb " + set[k].kind), img = f.querySelector("img");
         t.type = "button";
         t.setAttribute("aria-label", `${set[k].title} (${set[k].kind})`);
         t.title = set[k].title;
         img.loading = "lazy";
         img.alt = "";
         t.append(img, el("i", "tick " + set[k].kind));
-        t.addEventListener("click", () => show(k));
+        t.addEventListener("click", () => {
+          show(k);
+          if (set[k].film) openViewer(set, k, t);
+        });
         return t;
       });
       function show(k) {
@@ -2431,6 +2497,7 @@ const ZOOM = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M
         big.src = set[k].src;
         big.alt = set[k].title + ": " + set[k].text;
         lead.classList.toggle("drawing", set[k].kind === "drawing");
+        lead.classList.toggle("animation", !!set[k].film);
         tag.className = "kind " + set[k].kind;
         tag.textContent = set[k].kind;
         words.replaceChildren(el("b", "", set[k].title + ". "), set[k].text);

@@ -81,7 +81,7 @@ Summarize the differences in your pull request. Explain changes to `expect`, `al
 
 A newer run of the same event on the same branch or pull request cancels the older run. Branch checks use the account that pushed. A pull request from an owner branch already has its push checks. Tags and branch deletions do not start jobs.
 
-Standard checks scan committed files for private data. Then four jobs run in parallel. They test the desktop simulation, compile both firmware profiles, test and build the Android debug app, and build and smoke-test the website and simulator. The workflow has read-only repository access. It never flashes hardware or publishes a build.
+Standard checks scan committed files for private data. Then four jobs run in parallel. They test the desktop simulation, compile the panel, pod and MK1-B pod firmware, test and build the Android debug app, and build and smoke-test the website and simulator. The workflow has read-only repository access. It never flashes hardware or publishes a build.
 
 The desktop job compares Seattle flights with the first parent of the tested commit when one exists. On a fork pull request, GitHub tests a temporary merge, so its first parent is the target branch. To use the same compiler locally, install the pinned `ziglang` from `requirements.txt` and set `export CXX="$PWD/tools/zig-cxx"` from the project root before running the Linux commands above.
 
