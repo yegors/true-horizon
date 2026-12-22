@@ -1,0 +1,437 @@
+// Every simulator fault (AirFeed.h, simFaultNames) but the link's holes, one flight each: what the panel says and shows of it,
+// how soon, and that it is right again after. Each is flown the same way, by the truth and not by what is
+// shown, so a wrong display cannot fly the aircraft somewhere the next fault's flight does not go: level,
+// a 90 degree turn, a climb of 1,000 ft, then the fault taken away. The laser's are flown low over Lake
+// Washington, inside its reach. The pod is an MK1-B (hardware/breakout-build): level is at 100 kt, past the
+// range of its second airspeed sensor, and the climb at 84 kt is inside it.
+//
+// The truth monitors (Truth.h) run throughout. Where a fault shows something wrong and nothing can flag it,
+// the flight says which figures and why (`wrong`), and they are judged again `rearm` seconds after the fault
+// is gone: the recovery is the monitors' to prove.
+namespace faults {
+float targetHdg = 0, targetAltFt = 4000, trimPitch = 0, targetKt = 0;
+void truthPilot(float) {
+  float off = remainderf(targetHdg - flight.heading, 360);
+  flight.commandBank = constrain(off * 1.5f, -25.f, 25.f);
+  float altFt = flight.altitude / flight.foot, err = targetAltFt - altFt;
+  flight.commandPitch = trimPitch + constrain(err * .03f - truthVs() * .004f, -6.f, 8.f);
+  flight.throttle = err > 150 ? 1 : flight.cruiseThrottle;
+  if (targetKt > 0) flight.throttle = constrain(flight.cruiseThrottle + (targetKt - flight.ias) * .05f, 0.f, 1.f);
+}
+void status(const char* tag) {
+  const Shown& s = shown;
+  FlightChips c = flightChips(s);
+  char line[400];
+  snprintf(line, sizeof(line),
+           "%s att %d%s bank %.1f/%.1f pitch %.1f/%.1f | ias %s %.0f/%.0f | alt %.0f/%.0f standin %d | hdg %.0f/%.0f '%s' | "
+           "agl %s %.0f/%.0f src %d | pos %d err %.2f NM | oat %.1f src %d | chips %s %s %s %s | ag %d",
+           tag, s.att, s.attAligning ? "(aligning)" : "", s.bank, flight.bank, s.pitch, flight.pitch, iasState,
+           s.ias ? s.iasKt : NAN, flight.ias, s.alt ? s.altFt : NAN, flight.altitude / flight.foot,
+           int(altitudeStandIn), s.hdg ? s.heading : NAN, fmodf(flight.heading - truth::variationDeg() + 720, 360),
+           s.hdgTag, aglState, s.heightFt, truthAgl(), int(s.heightSource), int(s.placeSource),
+           truth::distanceNm(s.placeLatitude, s.placeLongitude, simLatitudeNow(), simLongitudeNow()),
+           airTemp.celsius, int(airTemp.source), c.attitude ? c.attitude : "-", c.heading ? c.heading : "-",
+           c.position ? c.position : "-", c.terrain ? c.terrain : "-", int(airGroundState.state));
+  note("STATUS", line);
+}
+
+using Check = std::function<bool()>;
+struct Spec {
+  const char* name;
+  bool SimFaults::*which;
+  bool low = false;                  // Flown at 800 ft over the lake.
+  const char* alert = nullptr;       // The alert it must raise, and within how many seconds of the fault.
+  float alertWithin = 0;
+  Check shows = nullptr;             // What the display must come to show while it is on, and how soon.
+  float showsWithin = 0;
+  Check back = nullptr;              // What it must show again once the fault is gone, and how soon.
+  float backWithin = 0;
+  std::vector<const char*> wrong{};  // Truth monitors that cannot hold while it is on (the reason beside each).
+  float rearm = 15;                  // Seconds after the fault until they must hold again.
+  std::vector<const char*> never{};  // Alerts it must not raise.
+  bool quiet = false;                // No alert at all.
+  bool clearsItself = false;         // A restart: the switch goes off by itself.
+  float worstPitch = 0;              // The most the shown pitch may be from the truth while shown, 0 unjudged.
+  bool cover = false;                // The second airspeed sensor must take over in the climb, inside its range.
+  float slowKt = 0;                  // Slowed to this after the climb, the fault still on: 50 s more.
+  int alertTimes = 0;                // How many times the alert must come in all, 0 unjudged.
+};
+
+float seenAt, backAt, goneAt, worstPitchSeen;
+bool grounded, covered;
+const Spec* flown;
+bool faultOn;
+bool watch() {
+  if (faultOn && flown->shows && !isfinite(seenAt) && flown->shows()) seenAt = now_s();
+  // A fault that clears itself is gone when its switch goes off, not when the flight would take it away.
+  if (faultOn && flown->clearsItself && !isfinite(goneAt) && !(simSensors.faults.*flown->which)) goneAt = now_s();
+  if (isfinite(goneAt) && flown->back && !isfinite(backAt) && flown->back()) backAt = now_s();
+  if (shown.att && !shown.attAligning) worstPitchSeen = fmaxf(worstPitchSeen, fabsf(shown.pitch - flight.pitch));
+  grounded |= airGroundState.state == AirGround::Ground;
+  // The second sensor's airspeed in the first's place: shown, and the pod's pair says it is the second's.
+  covered |= faultOn && shown.ias && simSensors.airspeedFrom() == AirspeedPair::SecondAlone &&
+             fabsf(shown.iasKt - flight.ias) < 4;
+  return false;
+}
+void flyWatching(float seconds, const char* tag) {
+  for (float t = 0; t < seconds; t += 10) {
+    fly(fminf(10, seconds - t), watch);
+    status(tag);
+  }
+}
+float alertAfter(const char* what, float from) {
+  for (auto& e : events)
+    if (e.kind == "ALERT" && e.s >= from && e.what.rfind(what, 0) == 0) return e.s;
+  return NAN;
+}
+
+void run(const Spec& f) {
+  if (f.low)
+    abnormal::startAt(f.name, 47.600, -122.255, 800, 0);
+  else
+    abnormal::startAt(f.name, 47.700, -122.300, 4000, 0);
+  pilot.task = Pilot::Stunt;
+  pilot.stunt = truthPilot;
+  targetHdg = flight.heading, targetAltFt = f.low ? 800 : 4000, trimPitch = flight.pitch;
+  flown = &f;
+  seenAt = backAt = goneAt = NAN;
+  targetKt = 0;
+  worstPitchSeen = 0;
+  grounded = covered = faultOn = false;
+  fly(20);
+  status("before");
+  expect(alertsShown() == "none", "an alert before the fault: %s", alertsShown().c_str());
+  for (const char* key : f.wrong) allow(key);
+  note("FAULT", "on");
+  simSensors.faults.*f.which = true;
+  faultOn = true;
+  float onAt = now_s();
+  flyWatching(40, "level");
+  if (!f.low) {
+    targetHdg = fmodf(flight.heading + 90, 360);
+    flyWatching(40, "turn");
+  }
+  targetAltFt += f.low ? 300 : 1000;
+  flyWatching(50, "climb");
+  if (f.slowKt > 0) {
+    targetKt = f.slowKt;
+    flyWatching(50, "slow");
+  }
+  snap("fault-on");
+  if (f.clearsItself) expect(!(simSensors.faults.*f.which), "the restart never finished");
+  note("FAULT", "off");
+  simSensors.faults.*f.which = false;
+  faultOn = false;
+  if (!isfinite(goneAt)) goneAt = now_s();
+  flyWatching(f.rearm, "after");
+  for (const char* key : f.wrong) allowed.erase(key);
+  flyWatching(30, "again");
+  snap("fault-gone");
+  printf("%-18s alerts: %s\n", name.c_str(), alertsShown().c_str());
+
+  if (f.alert) {
+    float at = alertAfter(f.alert, onAt);
+    expect(at - onAt <= f.alertWithin, "%s %.1f s after the fault, to be within %.0f s", f.alert, at - onAt,
+           f.alertWithin);
+  }
+  if (f.shows)
+    expect(seenAt - onAt <= f.showsWithin, "shown %.1f s after the fault, to be within %.0f s", seenAt - onAt,
+           f.showsWithin);
+  if (f.back)
+    expect(backAt - goneAt <= f.backWithin, "back %.1f s after the fault went, to be within %.0f s", backAt - goneAt,
+           f.backWithin);
+  if (f.alertTimes)
+    expect(abnormal::onsets(f.alert) == f.alertTimes, "%s came %d times, not %d", f.alert, abnormal::onsets(f.alert),
+           f.alertTimes);
+  for (const char* a : f.never) expect(!everAlert(a), "%s was raised", a);
+  if (f.quiet) expect(alertsShown() == "none", "alerts: %s", alertsShown().c_str());
+  if (f.worstPitch > 0)
+    expect(worstPitchSeen <= f.worstPitch, "the pitch shown was %.1f degrees from the truth, to be within %.0f",
+           worstPitchSeen, f.worstPitch);
+  if (f.cover) expect(covered, "the second airspeed sensor never took over");
+  // In the air throughout, whatever a sensor said (H-AGL-3).
+  expect(!grounded, "the air-ground state went to the ground in flight");
+  expect(!flight.crashed, "crashed");
+  flown = nullptr;
+}
+
+bool noAttitude() { return !shown.att; }
+bool attitude() { return shown.att && !shown.attAligning; }
+bool noPosition() { return shown.placeSource != PositionSource::Gps; }
+bool position() { return shown.placeSource == PositionSource::Gps; }
+bool noAirspeed() { return !shown.ias; }
+bool airspeed() { return shown.ias && !strcmp(iasState, "LIVE"); }
+bool cabinStandsIn() { return altitudeStandIn && shown.alt; }
+bool podStatic() { return !altitudeStandIn && shown.alt; }
+bool gpsHeight() { return shown.heightSource == HeightSource::Gps && shown.laserExpected; }
+bool laserHeight() { return shown.heightSource == HeightSource::Laser; }
+bool standInAir() { return airTemp.source == AirTempSource::PodChip || airTemp.source == AirTempSource::Cabin; }
+bool probeAir() { return airTemp.source == AirTempSource::Probe; }
+bool headingDoubted() { return flightChips(shown).heading != nullptr; }
+bool noGpsAltitude() { return !shown.gpsAlt; }
+bool gpsAltitude() { return shown.gpsAlt; }
+
+// The faults and what each must do, a flight each. `wrong` names what is shown wrong with nothing to flag it:
+// the limits of a panel with one of each sensor, kept in docs/certification/safety/failures.md.
+
+// ---- Attitude -------------------------------------------------------------------------------------
+void attSilent() {
+  run({.name = "flt-att-silent", .which = &SimFaults::attitude, .alert = "ATTITUDE FAIL", .alertWithin = 3,
+   .shows = noAttitude, .showsWithin = 1, .back = attitude, .backWithin = 4});
+}
+// Proves SNS-170.
+// The sensor repeats itself: found within a second and treated as silent.
+void attFrozen() {
+  run({.name = "flt-att-frozen", .which = &SimFaults::attitudeFrozen, .alert = "ATTITUDE FAIL", .alertWithin = 4,
+   .shows = noAttitude, .showsWithin = 2, .back = attitude, .backWithin = 4});
+}
+// A gyro that reads nothing, or one axis held: the accelerometer alone levels the horizon, right when
+// level and wrong in a turn, where GPS disagrees after its 5 s (the turn starts 40 s after the fault). The
+// pitch lags a climb by the filter's 8 s with nothing to compare it to. The attitude is never taken away,
+// so there is no coming back to ask for: the monitors hold again 15 s after.
+void gyroZero() {
+  run({.name = "flt-gyro-zero", .which = &SimFaults::gyroZero, .alert = "ATT DISAGREE", .alertWithin = 55,
+   .wrong = {"truth bank", "truth pitch"}});
+}
+void gyroAxis() {
+  run({.name = "flt-gyro-axis", .which = &SimFaults::gyroAxis, .alert = "ATT DISAGREE", .alertWithin = 55,
+   .wrong = {"truth bank", "truth pitch"}});
+}
+// Proves SNS-171.
+// A gyro running away, 4 degrees a second in 20 s: the horizon is taken away before it
+// tumbles, and no alert that reads the pitch is raised of an aircraft flying level. The pitch is wrong
+// while the error grows, up to 13 degrees: the rates must be refused for 4 s, on a 2 s average too, which
+// is what keeps a rough day's gusts from being taken for this (AttitudeFilter::beyond). It was 12 with 3 s.
+void gyroDrift() {
+  run({.name = "flt-gyro-drift", .which = &SimFaults::gyroDrift, .alert = "ATTITUDE FAIL", .alertWithin = 15,
+   .shows = noAttitude, .showsWithin = 14, .back = attitude, .backWithin = 12, .wrong = {"truth pitch"},
+   .never = {"PITCH DOWN", "PITCH HIGH", "PITCH UP", "STALL", "UNUSUAL ATTITUDE"}, .worstPitch = 14});
+}
+// The sensor restarts itself: 0.3 s without it, and its attitude found again from the start (the simulator's
+// sensor says it restarted, which is the reset's own path, not the gap's).
+void attRestart() {
+  run({.name = "flt-att-restart", .which = &SimFaults::attitudeRestart, .back = attitude, .backWithin = 1,
+   .quiet = true, .clearsItself = true});
+}
+// The compass turned 20 degrees: only a turn tells it from a crosswind.
+void compassTurned() {
+  run({.name = "flt-compass", .which = &SimFaults::compass, .shows = headingDoubted, .showsWithin = 100,
+   .wrong = {"truth hdg", "hdg disagree"}, .rearm = 60});
+}
+
+// ---- GPS ------------------------------------------------------------------------------------------
+void gpsSilent() {
+  run({.name = "flt-gps-silent", .which = &SimFaults::gps, .alert = "GPS LOST", .alertWithin = 4, .shows = noPosition,
+   .showsWithin = 4, .back = position, .backWithin = 3});
+}
+void gpsJammed() {
+  run({.name = "flt-gps-jammed", .which = &SimFaults::jammed, .alert = "GPS INTERFERENCE", .alertWithin = 4,
+   .shows = noPosition, .showsWithin = 3, .back = position, .backWithin = 12});
+}
+// The receiver says it is spoofed and the position is led away: said, and the position still used.
+void gpsSpoof() {
+  run({.name = "flt-gps-spoof", .which = &SimFaults::gpsSpoof, .alert = "GPS INTERFERENCE", .alertWithin = 4,
+   .wrong = {"truth pos", "truth agl", "truth trk", "truth gs"}});
+}
+void gpsRestart() {
+  run({.name = "flt-gps-restart", .which = &SimFaults::gpsRestart, .alert = "GPS LOST", .alertWithin = 4,
+   .shows = noPosition, .showsWithin = 3, .back = position, .backWithin = 2, .clearsItself = true});
+}
+void gps2d() {
+  run({.name = "flt-gps-2d", .which = &SimFaults::gps2d, .alert = "TERRAIN N/A", .alertWithin = 12,
+   .shows = noGpsAltitude, .showsWithin = 3, .back = gpsAltitude, .backWithin = 12});
+}
+// Led away with nothing in the receiver's flags: one receiver cannot tell (sensors.md).
+void gpsWalk() {
+  run({.name = "flt-gps-walk", .which = &SimFaults::gpsWalk,
+   .wrong = {"truth pos", "truth agl", "truth trk", "truth gs"}});
+}
+// Proves SNS-173.
+// The position jumps 2 NM: not used, said, and the place it stays at taken after 5 s. The same at the jump
+// back when the fault goes: said a second time, and the right place used within 8 s.
+void gpsJump() {
+  run({.name = "flt-gps-jump", .which = &SimFaults::gpsJump, .alert = "GPS LOST", .alertWithin = 1,
+   .shows = noPosition, .showsWithin = 1,
+   .back = [] { return position() && truth::distanceNm(shown.placeLatitude, shown.placeLongitude, simLatitudeNow(),
+                                                         simLongitudeNow()) < .05; },
+   .backWithin = 8, .wrong = {"truth pos", "truth agl"}, .alertTimes = 2});
+}
+// Proves SNS-173.
+// The position stops while the velocity goes on.
+void gpsFrozen() {
+  run({.name = "flt-gps-frozen", .which = &SimFaults::gpsFrozen, .alert = "GPS LOST", .alertWithin = 3,
+   .shows = noPosition, .showsWithin = 3, .back = position, .backWithin = 8});
+}
+// The altitude 400 ft high: terrain is given up while it disagrees with the altimeter.
+void gpsHigh() {
+  run({.name = "flt-gps-high", .which = &SimFaults::gpsHigh, .alert = "TERRAIN N/A", .alertWithin = 12,
+   .wrong = {"truth agl"}});
+}
+
+// ---- Static ---------------------------------------------------------------------------------------
+// The cabin's sensor is the pod's check: silent, nothing shown changes.
+void cabinSilent() {
+  run({.name = "flt-cabin-silent", .which = &SimFaults::cabinStatic, .quiet = true});
+}
+void cabinFrozen() {
+  run({.name = "flt-cabin-frozen", .which = &SimFaults::cabinFrozen, .alert = "ALT DISAGREE", .alertWithin = 100});
+}
+void cabinDrift() {
+  run({.name = "flt-cabin-drift", .which = &SimFaults::cabinDrift, .alert = "ALT DISAGREE", .alertWithin = 80});
+}
+// The one static line blocked: the BMP585 and both airspeed sensors' low ports keep its pressure, so the
+// altitude stays and the airspeed falls away in the climb.
+void staticBlocked() {
+  run({.name = "flt-static-blocked", .which = &SimFaults::podStatic, .alert = "ALT DISAGREE", .alertWithin = 100,
+   .wrong = {"truth alt", "truth vs", "truth ias"}});
+}
+void staticSilent() {
+  run({.name = "flt-static-silent", .which = &SimFaults::podStaticSilent, .shows = cabinStandsIn, .showsWithin = 4,
+   .back = podStatic, .backWithin = 4});
+}
+// 5 Pa a second: the tape is up to 90 ft out before ALT DISAGREE (the drift stops at 300 Pa).
+void staticDrift() {
+  run({.name = "flt-static-drift", .which = &SimFaults::podStaticDrift, .alert = "ALT DISAGREE", .alertWithin = 60,
+   .wrong = {"truth alt", "truth vs"}});
+}
+
+// ---- Air ------------------------------------------------------------------------------------------
+// Proves SNS-175.
+// The pitot ices over: IAS DISAGREE, and the heading's reference left alone by the airspeed it doubts (the
+// monitors fail a HDG DISAGREE raised of a compass that is right).
+void pitotIced() {
+  run({.name = "flt-pitot-iced", .which = &SimFaults::pitot, .alert = "IAS DISAGREE", .alertWithin = 30,
+   .wrong = {"truth ias"}});
+}
+// A fifth of the pressure lost reads 10 kt low: within what the wind could be.
+void pitotLeak() {
+  run({.name = "flt-pitot-leak", .which = &SimFaults::pitotLeak, .wrong = {"truth ias"}});
+}
+void pitotBlocked() {
+  run({.name = "flt-pitot-blocked", .which = &SimFaults::pitotBlocked, .alert = "IAS DISAGREE", .alertWithin = 110,
+   .wrong = {"truth ias"}});
+}
+// Proves SNS-176.
+// The first airspeed sensor repeats itself: taken for silent after 5 s (AirspeedPair). Past the second's
+// range there is then no airspeed, flagged; inside it, in the climb, the second's.
+void ms5525Stuck() {
+  run({.name = "flt-ms5525-stuck", .which = &SimFaults::pitotStuck, .shows = noAirspeed, .showsWithin = 8,
+   .back = airspeed, .backWithin = 3, .cover = true});
+}
+void ms5525Silent() {
+  run({.name = "flt-ms5525-silent", .which = &SimFaults::pitotSilent, .shows = noAirspeed, .showsWithin = 3,
+   .back = airspeed, .backWithin = 3, .cover = true});
+}
+// Its zero 100 Pa out: 3 kt at 100 and 4 in the climb, inside what the two may differ by, and nothing says
+// so. Slowed to 62 kt the same 100 Pa is past it (30 Pa and 8 %): the two are apart, and the pod answers with
+// neither until they agree again. The second sensor finds a zero only at rest (PodChecks). What that costs
+// is in this flight too: slowed to this aircraft's stall speed, 66 kt, with no airspeed there is no AIRSPEED LOW
+// and no STALL for 40 s, and both come when the airspeed is back. Nothing is spoken of an airspeed lost.
+void ms5525Zero() {
+  run({.name = "flt-ms5525-zero", .which = &SimFaults::pitotZero, .shows = noAirspeed, .showsWithin = 180,
+   .back = airspeed, .backWithin = 8, .slowKt = 62});
+}
+// The second sensor silent: the first alone, as it was past the second's range.
+void sdp33Silent() {
+  run({.name = "flt-sdp33-silent", .which = &SimFaults::secondSilent, .quiet = true});
+}
+// The second reads a quarter low: in its range the two are apart, and neither is answered with.
+void sdp33Low() {
+  run({.name = "flt-sdp33-low", .which = &SimFaults::secondLow, .shows = noAirspeed, .showsWithin = 110,
+   .back = airspeed, .backWithin = 12});
+}
+void oatSilent() {
+  run({.name = "flt-oat-silent", .which = &SimFaults::oatSilent, .shows = standInAir, .showsWithin = 5, .back = probeAir,
+   .backWithin = 5});
+}
+// 20 degrees warm: nothing to compare it to in flight.
+void oatWarm() {
+  run({.name = "flt-oat-warm", .which = &SimFaults::oatWarm});
+}
+
+// ---- Laser ----------------------------------------------------------------------------------------
+void laserSilent() {
+  run({.name = "flt-laser-silent", .which = &SimFaults::laser, .low = true, .shows = gpsHeight, .showsWithin = 5,
+   .back = laserHeight, .backWithin = 5});
+}
+void laserNoecho() {
+  run({.name = "flt-laser-noecho", .which = &SimFaults::laserNoEcho, .low = true, .shows = gpsHeight, .showsWithin = 5,
+   .back = laserHeight, .backWithin = 5});
+}
+// Held at its last range: within what GPS can tell from the ground, it is shown.
+void laserStuck() {
+  run({.name = "flt-laser-stuck", .which = &SimFaults::laserStuck, .low = true, .wrong = {"truth agl"}});
+}
+// Proves SNS-174.
+// A return from 1 ft away at 800 ft: not believed, GPS stands in, never on the ground.
+void laserFalse() {
+  run({.name = "flt-laser-false", .which = &SimFaults::laserFalse, .low = true, .shows = gpsHeight, .showsWithin = 2,
+   .back = laserHeight, .backWithin = 5});
+}
+
+// ---- Pod ------------------------------------------------------------------------------------------
+void podLink() {
+  run({.name = "flt-pod-link", .which = &SimFaults::link, .alert = "POD LOST", .alertWithin = 5, .shows = noAirspeed,
+   .showsWithin = 4, .back = airspeed, .backWithin = 5});
+}
+// Link holes, the dropouts of a real link, are on in every flight there is: no flight of their own.
+void podRestart() {
+  run({.name = "flt-pod-restart", .which = &SimFaults::podRestart, .shows = noAirspeed, .showsWithin = 4,
+   .back = airspeed, .backWithin = 1, .clearsItself = true});
+}
+void podBus() {
+  run({.name = "flt-pod-bus", .which = &SimFaults::podBus, .shows = [] { return noAirspeed() && cabinStandsIn(); },
+   .showsWithin = 5, .back = [] { return airspeed() && podStatic(); }, .backWithin = 5});
+}
+// Proves SNS-177.
+// The cell runs down: the laser is switched off at 3.5 V (20 s), the pod stops at 3.3 V (30 s) and POD LOST
+// is said; with the cell back the pod starts as from power on.
+void podCell() {
+  run({.name = "flt-pod-cell", .which = &SimFaults::cell, .low = true, .alert = "POD LOST", .alertWithin = 36,
+   .shows = gpsHeight, .showsWithin = 24, .back = [] { return airspeed() && laserHeight(); }, .backWithin = 12});
+}
+}  // namespace faults
+template <class Add>
+void faultFlights(Add add) {
+  using namespace faults;
+  add("flt-att-silent", attSilent);
+  add("flt-att-frozen", attFrozen);
+  add("flt-gyro-zero", gyroZero);
+  add("flt-gyro-axis", gyroAxis);
+  add("flt-gyro-drift", gyroDrift);
+  add("flt-att-restart", attRestart);
+  add("flt-compass", compassTurned);
+  add("flt-gps-silent", gpsSilent);
+  add("flt-gps-jammed", gpsJammed);
+  add("flt-gps-spoof", gpsSpoof);
+  add("flt-gps-restart", gpsRestart);
+  add("flt-gps-2d", gps2d);
+  add("flt-gps-walk", gpsWalk);
+  add("flt-gps-jump", gpsJump);
+  add("flt-gps-frozen", gpsFrozen);
+  add("flt-gps-high", gpsHigh);
+  add("flt-cabin-silent", cabinSilent);
+  add("flt-cabin-frozen", cabinFrozen);
+  add("flt-cabin-drift", cabinDrift);
+  add("flt-static-blocked", staticBlocked);
+  add("flt-static-silent", staticSilent);
+  add("flt-static-drift", staticDrift);
+  add("flt-pitot-iced", pitotIced);
+  add("flt-pitot-leak", pitotLeak);
+  add("flt-pitot-blocked", pitotBlocked);
+  add("flt-ms5525-stuck", ms5525Stuck);
+  add("flt-ms5525-silent", ms5525Silent);
+  add("flt-ms5525-zero", ms5525Zero);
+  add("flt-sdp33-silent", sdp33Silent);
+  add("flt-sdp33-low", sdp33Low);
+  add("flt-oat-silent", oatSilent);
+  add("flt-oat-warm", oatWarm);
+  add("flt-laser-silent", laserSilent);
+  add("flt-laser-noecho", laserNoecho);
+  add("flt-laser-stuck", laserStuck);
+  add("flt-laser-false", laserFalse);
+  add("flt-pod-link", podLink);
+  add("flt-pod-restart", podRestart);
+  add("flt-pod-bus", podBus);
+  add("flt-pod-cell", podCell);
+}

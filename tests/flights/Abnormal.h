@@ -238,6 +238,9 @@ void pitotIcesInClimb() {
 // The pod's static port blocks on a descent on the director: the altimeter stops.
 void staticBlocksOnDescent() {
   startAt("abn-static-desc", 47.700, -122.300, 6000, 0);
+  // The pod is an MK1-B: its one static line feeds both airspeed sensors' low ports as well as the static
+  // sensor. Blocked in a descent, the airspeed reads faster by the pressure the aircraft has descended through,
+  // 6 kt out after 5 s and IAS DISAGREE 10 s later, at 20 kt (asked for below). Until then nothing flags it.
   traceEvery = 10;
   director.engage(directorInputs());
   director.setAltitude(2500);
@@ -245,6 +248,7 @@ void staticBlocksOnDescent() {
   director.selectAltitude(directorInputs(), false);
   pilot.task = Pilot::Director;
   fly(30);
+  allow("truth ias");
   note("FAULT", "pod static blocked");
   simSensors.faults.podStatic = true;
   fly(240, [] { return truthAgl() < 800; });
@@ -259,6 +263,8 @@ void staticBlocksOnDescent() {
   expect(shownAs("ALT DISAGREE", "caution") && speaker.count("ALT DISAGREE") == 1,
          "ALT DISAGREE not a caution said once: said %d times, %s", int(speaker.count("ALT DISAGREE")),
          alertsShown().c_str());
+  // The same line is under both airspeed sensors: the airspeed it spoils is found against GPS and the wind.
+  expect(everAlert("IAS DISAGREE"), "the airspeed read against a blocked static line was not doubted");
   // Proves part of ALR-083.
   expect(lineUnder("ALT DISAGREE", "GPS sides with the cabin " DOT " cabin static in use"),
          "ALT DISAGREE's line never said which port GPS altitude sides with");

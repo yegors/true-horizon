@@ -1744,6 +1744,9 @@ void act(Action action, int arg) {
     case ToggleFault:
       if (bool* f = simFault(arg)) *f = !*f;
       break;
+    case FaultGroup:
+      if (arg >= 0 && arg < simFaultGroupCount) simFaultGroup = uint8_t(arg);
+      break;
     case LowReset:
     case HighReset:
       flight.reset(action == LowReset ? 650 : 5000);

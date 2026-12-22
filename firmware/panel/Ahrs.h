@@ -66,6 +66,39 @@ struct AttitudeFilter {
   bool aligning() const {
     return !ready || !(foundStill || rotating <= turningDps || (settled >= settleSeconds && sawSpeed));
   }
+  // The gyro beyond correction (SNS-171): an error of its rates larger than the accelerometer can take out.
+  // Two things show it, and either makes the attitude not the aircraft's, so it is not shown:
+  //   The bias at its limit. A steady error is learned as a bias, up to `biasLimit` on each axis. An axis held
+  //   there with the accelerometer still asking for more, for `pinnedSeconds` in all, has more than can be learned.
+  //   The accelerometer refused while it reads one g. The turn's push is worked out from the gyro's rates and
+  //   the speed and taken off the accelerometer; what is left should be gravity, one g. In steady flight the
+  //   accelerometer reads one g by itself. If what is left is then not one g, for `refusedSeconds` in all,
+  //   the rates say the aircraft turns or pulls and the accelerometer says it does not: the rates are wrong, and
+  //   with the accelerometer refused nothing corrects them. Only with a speed something else bears out
+  //   (`speedChecked`): a wrong speed makes the same of a turn that is flown, and an airspeed gone wrong must
+  //   not take the horizon with it. With a blocked static line reading the airspeed twice too fast, a turn
+  //   in the descent said ATTITUDE FAIL of a good attitude (Flights abn-static-desc) until this was asked.
+  //   And only while the same is so of the force averaged over `refusedAverage`, as a vector, and the same
+  //   way. A gyro gone wrong pushes one way for as long as it is wrong. A nose that nods or swings faster
+  //   than the path follows (the short period in rough air, a Dutch roll, a car on its springs) has rates
+  //   the path does not bear out either, but they push one way and then the other and are gone from the
+  //   average: counted report by report alone, a nod of 1 degree at 0.7 Hz at 100 kt was beyond correction
+  //   in 12 s with a gyro that was right. On the average alone, so were the gusts of a rough day (Flights
+  //   xwind-hdg with ENV=1 ENV_GUST=3), where the nose goes one way for two or three seconds at a time.
+  //   With both, 24 such days of 4 and 5 m/s gusts counted 2.9 s at most of the 4, an ordinary day 0.1 s.
+  // A pitch rate of 4 degrees a second that was not there was the second: the nose was drawn 39 degrees up
+  // after 20 s of level flight, then tumbled, and PITCH DOWN and STALL were said of an aircraft flying level
+  // (Flights flt-gyro-drift). Shown again once neither has held for as long as it took to be found, the filter
+  // started afresh (ImuProcessor::propagate): the gyro is back within what can be corrected.
+  static constexpr float pinnedSeconds = 3, refusedSeconds = 4, refusedAverage = 2;
+  float pinnedFor = 0;   // Seconds at the limit, less the seconds off it since.
+  float refusedFor = 0;  // Seconds refused at one g, less the seconds not refused since.
+  float rawLow = NAN;    // The accelerometer's own size, averaged as forceLow is, in g.
+  float forceSlow[3] = {NAN, NAN, NAN};  // What is left of the accelerometer, averaged over refusedAverage.
+  bool beyond = false;
+  // The speed given is within a sixth of the one GPS and the wind give (ImuProcessor::setSpeed). Not kept by
+  // reset(): it is the speed's, not the filter's.
+  bool speedChecked = false;
 
   void reset() {
     q = {};
@@ -78,6 +111,9 @@ struct AttitudeFilter {
     stillFor = 0;
     foundStill = false;
     forceLow[0] = forceLow[1] = forceLow[2] = NAN;
+    pinnedFor = refusedFor = 0;
+    rawLow = forceSlow[0] = NAN;
+    beyond = false;
   }
 
   // Align tilt from a single accelerometer sample. Yaw starts at zero.
@@ -171,6 +207,26 @@ struct AttitudeFilter {
     // a second, and the horizon stayed 3.3 degrees low for 25 s. The gyro alone carries it until the path
     // is back near the nose.
     if (offNose) trust = 0;
+    // Refused while the accelerometer by itself reads one g, now and on the slow average, the same way (beyond,
+    // above). Not counted up while the path is far off the nose, nor turning with no speed ever seen: there
+    // the push cannot be worked out, and is not claimed. Once beyond, the attitude that says where the nose
+    // is has no meaning, and the accelerometer's own size no longer matters: what is left of it is one g
+    // again only when the rates explain it.
+    {
+      float raw = sqrtf(accel[0] * accel[0] + accel[1] * accel[1] + accel[2] * accel[2]) / gravity;
+      rawLow = isfinite(rawLow) ? rawLow + (raw - rawLow) * fminf(1, dt / .1f) : raw;
+      float k = isfinite(forceSlow[0]) ? fminf(1, dt / refusedAverage) : 1;  // The first report is the average.
+      for (int i = 0; i < 3; i++) forceSlow[i] = k < 1 ? forceSlow[i] + (m[i] - forceSlow[i]) * k : m[i];
+      float now = nLow / gravity - 1;
+      float slow = sqrtf(forceSlow[0] * forceSlow[0] + forceSlow[1] * forceSlow[1] + forceSlow[2] * forceSlow[2]) / gravity - 1;
+      bool unclaimed = offNose || (foundStill && !sawSpeed && rotating > turningDps);
+      bool refused = settled >= settleSeconds && fabsf(now) >= gate && fabsf(slow) >= gate && now * slow > 0 &&
+                     (beyond || fabsf(rawLow - 1) < gate);
+      if (!refused)
+        refusedFor = fmaxf(0, refusedFor - dt);
+      else if (beyond || (!unclaimed && speedChecked))
+        refusedFor = fminf(refusedSeconds, refusedFor + dt);
+    }
     if (trust > 0) {
       m[0] /= n;
       m[1] /= n;
@@ -179,14 +235,22 @@ struct AttitudeFilter {
       float e[3] = {m[1] * up.z - m[2] * up.y, m[2] * up.x - m[0] * up.z, m[0] * up.y - m[1] * up.x};
       bool settling = settled < settleSeconds;
       float kp = (settling ? fastGain : gain) * trust;
+      bool pinned = false;
       for (int i = 0; i < 3; i++) {
         w[i] += kp * e[i];
         if (!settling) {
           bias[i] -= biasGain * trust * e[i] * dt;
           bias[i] = fmaxf(-biasLimit, fminf(biasLimit, bias[i]));
+          // At the limit, and the accelerometer asks for more of the same.
+          pinned |= fabsf(bias[i]) >= biasLimit && bias[i] * e[i] < 0;
         }
       }
+      if (!settling) pinnedFor = pinned ? fminf(pinnedSeconds, pinnedFor + dt) : fmaxf(0, pinnedFor - dt);
     }
+    if (pinnedFor >= pinnedSeconds || refusedFor >= refusedSeconds)
+      beyond = true;
+    else if (pinnedFor <= 0 && refusedFor <= 0)
+      beyond = false;
 
     // q <- q * exp(w dt / 2)
     float angle = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) * dt;

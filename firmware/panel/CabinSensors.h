@@ -25,6 +25,8 @@ struct CabinImu {
   // The attitude filter is still finding the aircraft's attitude in a turn (AttitudeFilter::aligning):
   // the pose is not yet to be shown.
   bool aligning = false;
+  // The gyro's error is larger than the attitude filter can take out (AttitudeFilter::beyond): no pose is given.
+  bool gyroBeyond = false;
   float bnoBank = NAN, bnoPitch = NAN;
   uint32_t bnoAt = 0;
   // The aircraft's own change of speed along its nose, m/s^2: the accelerometer's force along the nose less
@@ -40,7 +42,8 @@ void setMagnetometerSelfCalibration(bool on);
 void applyCabinMount(const Mount& mount);
 // Speed along the nose (true airspeed preferred, else GPS groundspeed) in m/s.
 // Pass NAN when neither is available. Expires after 1.5 s without an update.
-void setAttitudeSpeed(float metresPerSecond, float checkMetresPerSecond = NAN, float pathDeg = NAN);
+void setAttitudeSpeed(float metresPerSecond, float checkMetresPerSecond = NAN, float pathDeg = NAN,
+                      float gpsMetresPerSecond = NAN);
 struct CabinPressure {
   float hPa = 0, altitudeFt = 0, temperatureC = 0;
   uint32_t at = 0;

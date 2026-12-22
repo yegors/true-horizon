@@ -58,7 +58,7 @@ void applyCabinMount(const Mount&) {}
 double cabinDownAt(uint32_t) {
   return NAN;
 }
-void setAttitudeSpeed(float, float, float) {}
+void setAttitudeSpeed(float, float, float, float) {}
 bool backlight() {
   return true;
 }
@@ -1221,16 +1221,42 @@ void simulatorScenes() {
   paint();
   press(SimThrottle, 1);
   assert(flight.throttle > 0 && flight.throttle < 1 && flight.throttle == flight.cruiseThrottle);
-  // A fault's whole row is its switch, and Clear all is there only while one is set.
+  // A fault's whole row is its switch, and Clear all is there only while one is set. The faults are under
+  // a tab for each sensor now (there are 41, where there were nine rows), so each is reached by its tab
+  // and its row there, not by its place in one list.
   paint();
   assert(targetFor(ClearFaults, -1) < 0);
-  tap(simFaultsX + 60, simFaultsTop + 5 * simFaultH + simFaultH / 2);  // Pitot, by its name.
+  assert(simFaultGroup == FaultsAttitude && targetFor(ToggleFault, 0) >= 0 && targetFor(ToggleFault, 5) < 0);
+  tap(simTabX(FaultsSpeed) + 10, simTabsTop + simTabsH / 2);  // The pitot's tab.
+  assert(simFaultGroup == FaultsSpeed && simFaultAt(FaultsSpeed, 0) == 5);
+  paint();
+  tap(simFaultsX + 60, simFaultsTop + simFaultH / 2);  // Pitot ices over, by its name: its tab's first row.
   assert(simSensors.faults.pitot);
   paint();
-  tap(W - 20, simFaultsTop + 1 * simFaultH + simFaultH / 2);  // GPS receiver, by its switch.
+  tap(simTabX(FaultsGps) + 10, simTabsTop + simTabsH / 2);
+  assert(simFaultGroup == FaultsGps && simFaultAt(FaultsGps, 0) == 1);
+  paint();
+  tap(W - 20, simFaultsTop + simFaultH / 2);  // GPS receiver goes silent, by its switch.
   assert(simSensors.faults.gps && simSensors.faults.pitot);
   show();
   save("simulator-faults");
+  // Every fault has a row under one tab, and a switch of its own.
+  {
+    int rows = 0;
+    for (int g = 0; g < simFaultGroupCount; g++) {
+      press(FaultGroup, g);
+      paint();
+      for (int row = 0; row < simFaultsIn(g); row++, rows++) {
+        int i = simFaultAt(g, row);
+        assert(i >= 0 && simFaultNames[i].group == g && targetFor(ToggleFault, i) >= 0 && simFault(i));
+        for (int other = 0; other < i; other++) assert(simFault(other) != simFault(i));
+      }
+      assert(simFaultAt(g, simFaultsIn(g)) < 0);
+    }
+    assert(rows == simFaultCount);
+    press(FaultGroup, FaultsSpeed);
+    paint();
+  }
   press(ToggleFault, 5);
   assert(!simSensors.faults.pitot && simSensors.faults.gps);
   paint();

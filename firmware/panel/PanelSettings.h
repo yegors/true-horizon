@@ -1045,14 +1045,19 @@ void drawGpsDetail() {
   figure(176, "L1 + L5", sky && fix ? fmt("%u satellites", gps.dualUsed()) : DASH DASH, sky && fix ? ink : faint);
   figure(218, "ACCURACY", fix ? fmt(PLUSMINUS "%.1f m " DOT " DOP %.1f", gps.horizontalAccuracyM, gps.pdop) : DASH DASH,
          fix ? ink : faint);
+  // A position the panel will not use (GpsPositionCheck, CabinGps.h) is said here, where the receiver's own
+  // flags are: there is no fix for the lines above to describe.
   const char* integrity = gps.spoofed() ? "Spoofing indicated"
                           : gps.jammed() ? "Jamming indicated"
-                          : !fix          ? DASH DASH
+                          : gps.fresh() && gps.valid && gps.position.doubted
+                              ? (gps.position.jumped ? "Position jumped" : "Position not moving")
+                          : !fix ? DASH DASH
                           : gps.corrected && gps.authenticated ? "SBAS " DOT " OSNMA"
                           : gps.corrected     ? "SBAS"
                           : gps.authenticated ? "OSNMA"
                                               : "Unaugmented";
-  figure(260, "INTEGRITY", integrity, gps.jammed() || gps.spoofed() ? amber : fix ? ink : faint);
+  figure(260, "INTEGRITY", integrity,
+         gps.jammed() || gps.spoofed() || (gps.fresh() && gps.valid && gps.position.doubted) ? amber : fix ? ink : faint);
   // A legend for the dots, under the sky.
   circle(systemsDetailL + 6, 284, 4, ice);
   label(systemsDetailL + 14, 288, "USED", faint);

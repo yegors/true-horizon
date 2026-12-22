@@ -16,11 +16,12 @@ inline PodStatus sourcePod() {
 inline double sourceDownAt(uint32_t at) {
   return live ? cabinDownAt(at) : simSensors.imu.downAt(at);
 }
-inline void sourceSpeed(float metresPerSecond, float checkMetresPerSecond = NAN, float pathDeg = NAN) {
+inline void sourceSpeed(float metresPerSecond, float checkMetresPerSecond = NAN, float pathDeg = NAN,
+                        float gpsMetresPerSecond = NAN) {
   if (live)
-    setAttitudeSpeed(metresPerSecond, checkMetresPerSecond, pathDeg);
+    setAttitudeSpeed(metresPerSecond, checkMetresPerSecond, pathDeg, gpsMetresPerSecond);
   else
-    simSensors.imu.setSpeed(metresPerSecond, millis(), checkMetresPerSecond, pathDeg);
+    simSensors.imu.setSpeed(metresPerSecond, millis(), checkMetresPerSecond, pathDeg, gpsMetresPerSecond);
 }
 
 AltitudeFeed altitudeFeed;
@@ -164,7 +165,12 @@ void fuseHeading(bool pose) {
   // minutes after every start, in a car whose compass is no use. Spoofing counts anywhere.
   in.interference = gps.spoofed() || (gps.jammed() && in.airborne);
   in.onGround = airGroundState.state == AirGround::Ground;  // Not while it is still being told.
-  in.tasKt = isfinite(liveIas) && isfinite(airTemp.ratio) ? airTemp.tasKt(liveIas) : NAN;
+  // Not an airspeed IAS DISAGREE doubts (SNS-175): the wind and the heading's own reference are worked out
+  // without one meanwhile, as with no pod. A pitot icing over read less and less for the 2 s before it was
+  // doubted and on down to nothing after; taken as measured, it turned the wind worked out into a tail wind
+  // of the missing knots, the next turn was read against that wind, and HDG DISAGREE blamed a compass that
+  // was right, for a minute (Flights flt-pitot-iced).
+  in.tasKt = isfinite(liveIas) && isfinite(airTemp.ratio) && !alerts.iasDisagree ? airTemp.tasKt(liveIas) : NAN;
   in.learn = live;  // Never a card from the simulator's compass.
   const char* chipWas = headingFusion.chip();
   auto verdictWas = headingFusion.verdict;
@@ -343,32 +349,107 @@ void feedAttitudeSpeed() {
   float pathDeg = gps.hasFix() && airGroundState.state != AirGround::Ground
                       ? atan2f(gps.climbFpm / 101.27f, gps.knots) * 57.29578f
                       : NAN;
-  sourceSpeed(knots * metresPerKnot, checkKnots * metresPerKnot, pathDeg);
+  // And the GPS's own speed, to bear the speed out before the wind is known (ImuProcessor::setSpeed).
+  float gpsKnots = gps.hasFix() ? hypotf(gps.knots, gps.climbFpm / 101.27f) : NAN;
+  sourceSpeed(knots * metresPerKnot, checkKnots * metresPerKnot, pathDeg, gpsKnots * metresPerKnot);
 }
 
 // ---- The simulator's sensors --------------------------------------------------------------------
 // The ground under the simulator, as the host knows it: its height is the model's own; its rise
 // comes from the terrain (PanelActions.h feedSimGround on the panel, the region on the web).
 SimGround simGround;
-// The faults the Simulator tab offers, in its order.
+// The faults the Simulator page offers. A fault's place here is its number: on the phone's link (Cmd::SimFault,
+// Status.simFaults), in the browser (WebPanel.cpp, SimFault) and for ToggleFault. So new ones go at the end,
+// and the page shows them by the sensor they are set on (SimFaultGroup), not in this order. The first nine
+// are as they were when there were nine.
+enum SimFaultGroup : uint8_t { FaultsAttitude, FaultsGps, FaultsAir, FaultsSpeed, FaultsLaser, FaultsPod, simFaultGroupCount };
+// The page's tab for each: the attitude sensor and its compass, the GPS receiver, the static pressure and the
+// outside air, the airspeed, the laser, and the pod with its link and its cell. The pod is an MK1-B
+// (hardware/breakout-build): its parts are named as they are there.
+constexpr const char* simFaultGroupNames[simFaultGroupCount] = {"Attitude", "GPS", "Air", "Speed", "Laser", "Pod"};
 struct SimFaultName {
   const char *name, *what;
+  SimFaultGroup group;
 };
 constexpr SimFaultName simFaultNames[] = {
-    {"Attitude sensor", "Goes silent"}, {"GPS receiver", "Goes silent"},  {"GPS jamming", "No fix, interference"},
-    {"Cabin static", "Sensor fails"},   {"Pod link", "No replies"},       {"Pitot", "Ices over"},
-    {"Pod static", "Port blocks"},      {"Laser", "Stops sending"},       {"Link holes", "A weak link's dropouts"},
+    {"Attitude sensor", "Goes silent", FaultsAttitude},
+    {"GPS receiver", "Goes silent", FaultsGps},
+    {"GPS jamming", "No fix, interference", FaultsGps},
+    {"Cabin static", "Sensor fails", FaultsAir},
+    {"Pod link", "No replies", FaultsPod},
+    {"Pitot", "Ices over", FaultsSpeed},
+    {"Static line", "Blocks", FaultsAir},
+    {"Laser", "Stops sending", FaultsLaser},
+    {"Link holes", "A weak link's dropouts", FaultsPod},
+    {"Attitude sensor", "Repeats itself", FaultsAttitude},
+    {"Gyro", "Reads zero", FaultsAttitude},
+    {"Gyro roll axis", "Sticks", FaultsAttitude},
+    {"Gyro", "Pitch drifts", FaultsAttitude},
+    {"Attitude sensor", "Restarts", FaultsAttitude},
+    {"Compass", "Turned 20 degrees", FaultsAttitude},
+    {"GPS spoofing", "Flagged, led away", FaultsGps},
+    {"GPS receiver", "Restarts", FaultsGps},
+    {"GPS fix", "2D, no height", FaultsGps},
+    {"GPS position", "Led away, no flag", FaultsGps},
+    {"GPS position", "Jumps 2 NM", FaultsGps},
+    {"GPS position", "Repeats itself", FaultsGps},
+    {"GPS height", "Reads 400 ft high", FaultsGps},
+    {"Cabin static", "Repeats itself", FaultsAir},
+    {"Cabin static", "Drifts", FaultsAir},
+    {"BMP585 static", "Goes silent", FaultsAir},
+    {"BMP585 static", "Drifts", FaultsAir},
+    {"Pitot", "Leaks, reads low", FaultsSpeed},
+    {"Pitot", "Blocked with its drain", FaultsSpeed},
+    {"MS5525 airspeed", "Repeats itself", FaultsSpeed},
+    {"MS5525 airspeed", "Goes silent", FaultsSpeed},
+    {"SHT41 outside air", "Goes silent", FaultsAir},
+    {"SHT41 outside air", "Reads 20 \xC2\xB0" "C warm", FaultsAir},
+    {"Laser", "No echo", FaultsLaser},
+    {"Laser", "Repeats one range", FaultsLaser},
+    {"Laser", "False close return", FaultsLaser},
+    {"Pod", "Restarts", FaultsPod},
+    {"Pod sensor bus", "Sticks", FaultsPod},
+    {"MS5525 airspeed", "Zero 100 Pa out", FaultsSpeed},
+    {"SDP33 airspeed", "Goes silent", FaultsSpeed},
+    {"SDP33 airspeed", "Reads a quarter low", FaultsSpeed},
+    {"Pod cell", "Runs down", FaultsPod},
 };
 constexpr int simFaultCount = sizeof(simFaultNames) / sizeof(simFaultNames[0]);
+constexpr int simFaultHoles = 8;  // Link holes: the one that is on as the simulator starts.
 inline bool* simFault(int i) {
   SimFaults& f = simSensors.faults;
-  bool* all[simFaultCount] = {&f.attitude, &f.gps, &f.jammed, &f.cabinStatic, &f.link, &f.pitot, &f.podStatic, &f.laser, &f.holes};
+  bool* all[] = {&f.attitude,       &f.gps,           &f.jammed,          &f.cabinStatic,    &f.link,        &f.pitot,
+                 &f.podStatic,      &f.laser,         &f.holes,           &f.attitudeFrozen, &f.gyroZero,    &f.gyroAxis,
+                 &f.gyroDrift,      &f.attitudeRestart, &f.compass,       &f.gpsSpoof,       &f.gpsRestart,  &f.gps2d,
+                 &f.gpsWalk,        &f.gpsJump,       &f.gpsFrozen,       &f.gpsHigh,        &f.cabinFrozen, &f.cabinDrift,
+                 &f.podStaticSilent, &f.podStaticDrift, &f.pitotLeak,     &f.pitotBlocked,   &f.pitotStuck,  &f.pitotSilent,
+                 &f.oatSilent,      &f.oatWarm,       &f.laserNoEcho,     &f.laserStuck,     &f.laserFalse,  &f.podRestart,
+                 &f.podBus,         &f.pitotZero,     &f.secondSilent,    &f.secondLow,      &f.cell};
+  static_assert(sizeof(all) / sizeof(all[0]) == simFaultCount, "a fault's name without its switch");
   return i >= 0 && i < simFaultCount ? all[i] : nullptr;
 }
 // A fault's setting as the simulator starts. Link holes are on: a real link has them.
 inline bool simFaultNormal(int i) {
-  return i == simFaultCount - 1;
+  return i == simFaultHoles;
 }
+// How many faults a group holds, and the page's `row`th of it: -1 past its last.
+constexpr int simFaultsIn(int group) {
+  int n = 0;
+  for (int i = 0; i < simFaultCount; i++) n += simFaultNames[i].group == group;
+  return n;
+}
+constexpr int simFaultAt(int group, int row) {
+  for (int i = 0; i < simFaultCount; i++)
+    if (simFaultNames[i].group == group && row-- == 0) return i;
+  return -1;
+}
+// The largest group: the page keeps that many rows (SimulatorScreen.h).
+constexpr int simFaultRows() {
+  int most = 0;
+  for (int g = 0; g < simFaultGroupCount; g++) most = simFaultsIn(g) > most ? simFaultsIn(g) : most;
+  return most;
+}
+uint8_t simFaultGroup = FaultsAttitude;  // The group the Simulator page is showing.
 
 // Each loop, after the cabin's sensors are read (hand, cabinGps, cabinPressure) and, in the
 // simulator, the model is stepped: what the instruments read, and what they make of it.

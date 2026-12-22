@@ -233,6 +233,12 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
 .key.off { color: var(--ink); border-color: #4d3810; }
 .key.off::before { background: var(--amber); }
 .key.off small { color: var(--amber); }
+.groups { display: flex; flex-wrap: wrap; gap: 4px; }
+.group { position: relative; flex: 1 0 auto; min-height: 32px; padding: 6px 10px; border: 1px solid var(--rule); background: none; color: var(--dim); font: 500 12.5px/1 var(--label); letter-spacing: .04em; cursor: pointer; }
+.group:hover { color: var(--ink); border-color: var(--rule2); }
+.group[aria-pressed="true"] { color: var(--ink); border-color: #2f4a63; background: #0e1925; }
+.group.off { color: var(--amber); }
+.group.off::after { content: ""; position: absolute; left: -1px; right: -1px; bottom: -1px; height: 2px; background: var(--amber); }
 .key.wide { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; }
 
 /* ---- Figures ---- */
@@ -786,7 +792,8 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
             </div>
 
             <div class="pane" role="tabpanel" id="pane-faults" aria-labelledby="tab-faults" hidden>
-              <p class="pane-note">Fail a sensor in flight. The panel flies on with the rest.</p>
+              <p class="pane-note">Fail a sensor in flight. The panel flies on with the rest. The pod is the MK1-B.</p>
+              <div class="groups" id="fault-groups" role="group" aria-label="Sensor"></div>
               <div class="keys" id="faults"></div>
               <div class="keys">
                 <button type="button" class="key wide" id="restore"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.6v2.6h2.6"/></svg>Restore every sensor</button>
@@ -946,7 +953,7 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
           <h3>One instruction, when it counts.</h3>
           <p>Past the limits, a warning is one word with chevrons the way to go. Every sensor is shown live; when one fails, the panel says which and flies on with the next best source.</p>
           <ul class="facts">
-            <li><b>9</b>sensor faults you can fail above</li>
+            <li><b id="fault-count">41</b>sensor faults you can fail above</li>
             <li><b>2</b>independent static sources, pod and cabin</li>
           </ul>
           <p class="state works">Working on the bench</p>
@@ -1664,13 +1671,22 @@ const service = [["Flight", "1"], ["Aircraft", "2"], ["Systems", "3"], ["Calibra
 service.push({ name: "Simulator", go: () => panel.command(code("7"), 0), on: s => s.page === PAGE.simulator });
 service.push({ name: "Power-on", go: () => { panel.command(code("B"), 0); caption("Power-on", "Each instrument lights in place as its sensor reports. Every check settles in 5.7 s.", "Setup"); },
   on: s => s.booting });
-// The simulated aircraft's sensor faults, as the panel's Settings, Simulator, Faults lists them (ids 150 on):
-// what each says working, and failed. The link's holes are on unless switched off: the link has them.
-const faults = [
-  ["Attitude", "Working", "Silent"], ["GPS", "Working", "Silent"], ["GPS jamming", "None", "Jammed"],
-  ["Cabin static", "Working", "Failed"], ["Pod link", "Working", "Down"], ["Pitot", "Working", "Iced over"],
-  ["Pod static", "Working", "Blocked"], ["Laser", "Working", "Silent"], ["Link holes", "As outdoors", "None", 1],
-].map(([name, ok, bad, normal = 0], i) => ({ id: 150 + i, name, ok, bad, normal }));
+// The simulated aircraft's sensor faults, as the panel's Settings, Simulator, Faults lists them, by the sensor
+// each is set on. The list is the panel's own (WebPanel.cpp: 148 how many, 149 how many groups; by a fault's
+// number, 150 and on whether it is set, 250 and on its group and what it does, 350 and on its setting at the
+// start and the groups' names), read once the panel runs. Each key says what its fault does, in amber once it
+// is set. The link's holes are on unless switched off: the link has them.
+const faults = [], faultGroups = [];
+let faultGroup = 0;
+function readFaults() {
+  for (let g = 0; g < panel.get(149); g++) faultGroups.push({ name: cString(panel.text(350 + g)) });
+  for (let i = 0; i < panel.get(148); i++) {
+    const normal = panel.get(350 + i);
+    faults.push({ id: 150 + i, name: cString(panel.text(150 + i)), group: panel.get(250 + i), normal,
+      ok: normal ? "As outdoors" : cString(panel.text(250 + i)), bad: normal ? "None" : cString(panel.text(250 + i)) });
+  }
+  $("fault-count").textContent = faults.length;
+}
 
 function cString(at) {
   const m = new Uint8Array(memory.buffer);
@@ -1964,11 +1980,20 @@ function build() {
   $("power").addEventListener("input", () => { tour.engaged = true; stopTour(); panel.set(ID.power, +$("power").value); sync(); });
   for (const [list, into] of [[screens, "screens"], [service, "service"]])
     for (const s of list) s.key = key(into, s.name, () => { stopTour(); $("veil").hidden = true; s.go(); sync(); });
+  readFaults();
+  faultGroups.forEach((g, i) => {
+    g.key = el("button", "group", g.name);
+    g.key.type = "button";
+    g.key.addEventListener("click", () => { faultGroup = i; sync(); });
+    $("fault-groups").append(g.key);
+  });
   for (const f of faults) {
     f.key = key("faults", f.name, () => {
       stopTour();
       if (panel.get(ID.live) || !lastScene) place(lastScene || scenes[0]);  // Faults are failed in flight.
-      panel.set(f.id, panel.get(f.id) ? 0 : 1);
+      const set = panel.get(f.id) ? 0 : 1;
+      panel.set(f.id, set);
+      if (set !== f.normal) caption(f.name, f.bad + ".", "Fault");
       $("veil").hidden = true;
       sync();
     });
@@ -1989,11 +2014,18 @@ function sync() {
     menu: !!panel.get(ID.menu), director: !!panel.get(ID.director), booting: !!panel.get(ID.booting),
     approachView: panel.get(ID.approachView) };
   for (const k of [...screens, ...service]) k.key.setAttribute("aria-pressed", String(!!k.on(s)));
+  for (const g of faultGroups) g.failed = false;
   for (const f of faults) {
     const failed = panel.get(f.id) !== f.normal;
     f.label.textContent = failed ? f.bad : f.ok;
     f.key.classList.toggle("off", failed);
+    f.key.hidden = f.group !== faultGroup;
+    if (failed) faultGroups[f.group].failed = true;
   }
+  faultGroups.forEach((g, i) => {
+    g.key.setAttribute("aria-pressed", String(i === faultGroup));
+    g.key.classList.toggle("off", g.failed);
+  });
   $("pause").setAttribute("aria-pressed", String(!!panel.get(ID.paused)));
   $("pause").disabled = live;
   $("power").disabled = live;

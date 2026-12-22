@@ -650,7 +650,7 @@ Type 6, 240 bytes, 1 a second. Signed. Bits in `settings` say what is in.
 | --- | --- | --- | --- | --- |
 | 8 | `panelMs` | `u32` | ms |  |
 | 12 | `settings` | `u16` | bits of [Setting](#setting) |  |
-| 14 | `simFaults` | `u16` |  | One bit per simulator fault, in the Simulator page's order |
+| 14 | `simFaults` | `u16` |  | One bit for each of the first 16 simulator faults, by its number (AirFeed.h, simFaultNames) |
 | 16 | `profile` | `f32[14]` |  | The aircraft profile, in AircraftProfile's order: stall, caution, never exceed, glide, glide ratio, climb, descent, arrive ft, landing ft, approach, flaps stall, flaps limit, rotate, Vy |
 | 72 | `brightness` | `u8` | % |  |
 | 73 | `soundLevel` | `u8` |  | 0 off to 3 |

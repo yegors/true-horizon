@@ -59,6 +59,15 @@ class PoseHistory {
 // GPS has stood in, the laser takes the box back only after a second of steady returns, and a
 // laser that drops out with GPS to fall back on holds its last height for a second first, so a
 // beam at the edge of its range or tilted in a turn does not make the box flicker.
+//
+// A return that cannot be the ground (SNS-174). The laser measures whatever is under it, and a wrong return (a
+// fouled window, rain, a stuck reading) is a height like any other to everything that takes it: one of 1 ft
+// at 3,800 ft and 100 kt put the air-ground state on the ground, so nothing of terrain or DON'T SINK could
+// be told, and filled the AGL box with it (Flights flt-laser-false). GPS over the terrain is rough, by its
+// own error and by whatever stands on the ground, and it is never out by half the height and 600 ft more:
+// with GPS saying the ground is over 600 ft and twice the laser's height below, the laser is not believed,
+// GPS stands in and the box is amber as for a laser that has failed. Believed again 100 ft inside that.
+// A wrong return that GPS cannot tell from the ground (within that budget) is not found.
 enum class HeightSource : uint8_t { None, Laser, Gps };
 class HeightKeeper {
   uint32_t laserAt = 0, laserSince = 0;
@@ -74,15 +83,25 @@ class HeightKeeper {
   // Below the laser's reach, or with no GPS height to say otherwise. GPS shown while this holds
   // means the laser has failed or cannot see.
   bool laserExpected = true;
+  static constexpr float doubtFt = 600, doubtBandFt = 100;
+  bool laserDoubted = false;  // Its return is not the ground: far under what GPS says of it.
   void update(double laserNowFt, float gpsAglFt, uint32_t now) {
     bool laser = isfinite(laserNowFt), gps = isfinite(gpsAglFt);
+    if (!laser || !gps)
+      laserDoubted = false;
+    else
+      laserDoubted = gpsAglFt > doubtFt - (laserDoubted ? doubtBandFt : 0) + 2 * laserNowFt;
+    if (laserDoubted) {
+      laser = false;
+      laserFt = NAN;  // Nor held: it was never the ground.
+    }
     if (laser) {
       if (!returning) laserSince = now;
       laserAt = now;
       laserFt = laserNowFt;
     }
     returning = laser;
-    if (!gps)
+    if (!gps || laserDoubted)
       laserExpected = true;
     else if (gpsAglFt > laserReachFt + reachBand)
       laserExpected = false;

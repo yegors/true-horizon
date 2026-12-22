@@ -530,6 +530,43 @@ int main() {
   auto overGround = projectLaserRange(69.19 * .3048, laserDownFraction(40, 0));
   assert(fabs(overGround.feet - 53) < .01);
 
+  // Proves SNS-174.
+  // A laser return that cannot be the ground: GPS says the ground is over 600 ft and twice the laser's height
+  // below. Not believed, GPS in the box and the laser still expected (amber); believed 100 ft inside that.
+  {
+    HeightKeeper h;
+    h.update(1, 3800, 1000);  // A fouled window at 3,800 ft.
+    assert(h.laserDoubted && h.source == HeightSource::Gps && h.feet == 3800 && h.laserExpected);
+    h.update(1, 800, 1100);
+    assert(h.laserDoubted && h.source == HeightSource::Gps);
+    // On the ground with GPS 400 ft high, and low over a roof GPS knows nothing of: the laser's.
+    HeightKeeper ground;
+    ground.update(1, 400, 1000);
+    assert(!ground.laserDoubted && ground.source == HeightSource::Laser && ground.feet == 1);
+    ground.update(300, 1100, 1100);
+    assert(!ground.laserDoubted && ground.source == HeightSource::Laser);
+    // The edge: 100 ft of GPS over 300 of laser is 1,200 ft; doubted above, and until under 1,100.
+    HeightKeeper edge;
+    edge.update(300, 1190, 0);
+    assert(!edge.laserDoubted);
+    edge.update(300, 1210, 100);
+    assert(edge.laserDoubted && edge.source == HeightSource::Gps);
+    edge.update(300, 1150, 200);
+    assert(edge.laserDoubted);
+    edge.update(300, 1090, 300);
+    assert(!edge.laserDoubted);
+    // A doubted height is not held when the laser then stops: it was never the ground.
+    HeightKeeper held;
+    held.update(500, 520, 0);
+    held.update(1, 2000, 100);
+    held.update(NAN, 2000, 200);
+    assert(held.source == HeightSource::Gps && held.feet == 2000);
+    // With no GPS height there is nothing to doubt it by.
+    HeightKeeper alone;
+    alone.update(1, NAN, 0);
+    assert(!alone.laserDoubted && alone.source == HeightSource::Laser);
+  }
+
   // The AGL box: the laser while it measures, GPS over the terrain when it cannot.
   {
     HeightKeeper h;

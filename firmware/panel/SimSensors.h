@@ -5,6 +5,7 @@
 #include "FlightModel.h"
 #include "ImuProcessing.h"
 #include "PodReplies.h"
+#include <PodAir.h>
 #include "CabinGps.h"
 #include "UbxPvt.h"
 #include "MagVar.h"
@@ -45,6 +46,62 @@ struct SimFaults {
   float gpsHighFt = 0;       // Its height this much over the truth, whatever it states.
   bool laser = false;        // The laser stops sending.
   bool holes = true;         // The link drops replies now and then, as a weak one does.
+
+  // More ways each sensor fails (simulator.md, "Faults"). The sizes are ours: they are what shows the
+  // failure on the display within a minute, not a measurement of any part.
+  // The attitude sensor.
+  bool attitudeFrozen = false;   // It repeats its last reports: the link is alive and the numbers do not change.
+  bool gyroZero = false;         // Its gyro reads nothing: every rate is zero.
+  bool gyroAxis = false;         // One axis of its gyro holds what it last read: the sensor's x, the aircraft's
+                                 // roll axis with the panel mounted square.
+  bool gyroDrift = false;        // Its gyro reads a pitch rate that is not there, growing to 4 degrees a second:
+                                 // twice what the attitude filter can learn as a bias (Ahrs.h).
+  bool attitudeRestart = false;  // It restarts by itself: nothing for 0.3 s, then its reports again, with
+                                 // everything it had learned gone. Clears itself once it reports.
+  bool compass = false;          // Something magnetic beside the panel turns its compass 20 degrees, and the
+                                 // sensor still calls its heading good.
+  // The GPS receiver.
+  bool gpsSpoof = false;    // A false signal: the receiver says so (SEC-SIG), and its position is led away.
+  bool gpsRestart = false;  // It restarts: silent for 1 s, then 8 s with no fix. Clears itself with the fix.
+  bool gps2d = false;       // Four satellites low in the sky: a 2D fix, its height held and not to be used.
+  bool gpsWalk = false;     // Its position is led away at 40 kt, and nothing it reports says so.
+  bool gpsJump = false;     // Its position is 2 NM north of the truth, at once.
+  bool gpsFrozen = false;   // It repeats one position, height and velocity, each with a new time.
+  bool gpsHigh = false;     // Its height reads 400 ft over the truth, stated as good.
+  // The cabin's pressure sensor.
+  bool cabinFrozen = false;  // It repeats one pressure, each sample new.
+  bool cabinDrift = false;   // It reads lower by 4 Pa more each second, to 500 Pa: the altitude 140 ft high.
+  // The pod is an MK1-B (hardware/breakout-build, "Pod"): one pitot and one static line, the first through a
+  // water trap to both airspeed sensors' high ports, the second to their low ports and to the BMP585.
+  // The pod's static sensor.
+  bool podStaticSilent = false;  // The BMP585 stops answering, the pod and its link alive.
+  bool podStaticDrift = false;   // It reads lower by 5 Pa more each second, to 300 Pa: the altitude 80 ft high.
+  // The pitot's line, the same at both airspeed sensors.
+  bool pitotLeak = false;     // A leak before the tee: a fifth of the pressure is lost, 10 kt at 100.
+  bool pitotBlocked = false;  // The tube and its drain are blocked: the pressure in it is kept, and the
+                              // airspeed then reads as an altimeter does, higher in a climb.
+  // The first airspeed sensor, the MS5525DSO.
+  bool pitotStuck = false;   // It repeats one reading, each sample new.
+  bool pitotSilent = false;  // It stops answering: the part, or the 5 V supply (U1) that only it has.
+  bool pitotZero = false;    // Its zero is 100 Pa out, as from heat: 25 kt read at rest.
+  // The second, the SDP33.
+  bool secondSilent = false;  // It stops answering.
+  bool secondLow = false;     // A leak in its own leg, after the tee: it reads a quarter low.
+  // The outside air.
+  bool oatSilent = false;     // The SHT41 stops answering.
+  bool oatWarm = false;       // It reads 20 C warm, as one in the sun or beside something hot.
+  // The laser.
+  bool laserNoEcho = false;  // It sends, and nothing comes back.
+  bool laserStuck = false;   // It repeats one range, each shot new.
+  bool laserFalse = false;   // Its window is fouled: every shot comes back from 0.4 m.
+  // The pod itself.
+  bool podRestart = false;  // It restarts (a brownout): its radio back after 3 s, its sensors after it (PodWake),
+                            // as a new session. Clears itself with its first reply.
+  bool podBus = false;      // Its sensor bus sticks: both airspeed sensors, the static sensor, the SHT41 and
+                            // the cell's monitor stop answering. With no cell voltage read, the laser is
+                            // switched off (CellGuard).
+  bool cell = false;        // Its cell runs down, 0.02 V a second from 3.9 V: the laser is switched off at
+                            // 3.5 V, and the pod stops at 3.3 V. Off, the cell is full again and the pod starts.
 };
 
 // The sensors' imperfections beyond their noise, as a panel in a piston aircraft meets them. All off
@@ -104,6 +161,10 @@ struct SimSensors {
   CabinPressure pressure;
   PodStatus pod{};
 
+  // Which of the pod's two airspeed sensors its answer is from, and its cell's voltage: for the flights.
+  AirspeedPair::State airspeedFrom() const { return pair.state; }
+  float cellVolts() const { return cellV; }
+
   // Fresh sensors, as at power-on: the pod boots again, the GPS starts with a fix.
   void begin(uint32_t now) {
     startedAt = now;
@@ -141,6 +202,21 @@ struct SimSensors {
     throttle = 0;
     headingError = noise.normal() * 1.f;
     fieldAt = 0;
+    imuQuietUntil = gpsQuietUntil = gpsFixAt = busTriedAt = 0;
+    restartingImu = restartingGps = restartingPod = false;
+    gyroDriftRate = cabinDriftPa = podDriftPa = 0;
+    ledEast = 0;
+    flatAltitude = NAN;
+    lastAccel[0] = lastAccel[1] = 0, lastAccel[2] = g0;
+    lastGyro[0] = lastGyro[1] = lastGyro[2] = 0;
+    haveField = haveRotation = haveSlow = haveEpoch = false;
+    trappedPa = heldLinePa = NAN;
+    heldCounts = heldRangeDm = 0;
+    pair.reset();
+    cellGuard = CellGuard{};
+    cellV = cellFullV;
+    cellAt = 0;
+    podDead = false;
   }
 
   // Fresh sensors as when the panel is switched on: as begin(), and the pod not yet awake (PodWake). Only a
@@ -162,6 +238,7 @@ struct SimSensors {
   // failed sensor stays failed.
   void jumped(uint32_t now) {
     imu.reset();
+    gps.position.moved();  // The receiver went with the aircraft: its next fixes are not a jump of its own.
     nextImu = nextField = nextRotation = nextSlow = now;
     previousAt = 0;  // No acceleration or rate from the move itself.
     pitotTape.reset();
@@ -208,10 +285,11 @@ struct SimSensors {
   float throttle = 0, alpha = 0;  // The engine's, for its vibration; the wing's over the cruise's, radians.
   // A deviation, degrees, for a heading (true, radians from the attitude): the swinging part and the fixed.
   float deviationAt(const Rotation& pose) const {
-    if (!real.deviation && !real.deviationFixed) return 0;
+    float turned = faults.compass ? compassTurnDeg : 0;
+    if (!real.deviation && !real.deviationFixed) return turned;
     Rotation nose = rotateVector(pose, 1, 0, 0);
     float heading = atan2f(nose.x, nose.y);
-    return real.deviationFixed + real.deviation * sinf(heading + .7f);
+    return turned + real.deviationFixed + real.deviation * sinf(heading + .7f);
   }
   Rotation mounted;
   bool mountKnown = false;
@@ -264,7 +342,7 @@ struct SimSensors {
   }
 
   // ---- Attitude sensor ----
-  uint32_t nextImu = 0, nextField = 0, nextRotation = 0, nextSlow = 0;
+  uint32_t nextImu = 0, nextField = 0, nextRotation = 0, nextSlow = 0, driftAt = 0;
   float gyroBias[3]{};
   float headingError = 0;  // The rotation vector's own, degrees; it wanders.
   float fieldWorld[3]{};   // The earth's field here, uT, east/north/up.
@@ -292,11 +370,34 @@ struct SimSensors {
     fieldLongitude = longitude;
   }
 
+  // A restart of the sensor alone: its reset clears what the panel's processing had (CabinSensors.cpp,
+  // resetAcquisition), and its first reports come 0.3 s later (ImuProcessing.h, imuStartMs).
+  static constexpr uint32_t imuRestartMs = 300;
+  static constexpr float compassTurnDeg = 20;
+  static constexpr float gyroDriftTo = .07f, gyroDriftPerSecond = .0035f;  // rad/s, and its growth each second.
+  uint32_t imuQuietUntil = 0;
+  bool restartingImu = false;
+  float gyroDriftRate = 0;
+  // The last reports sent, for a sensor that repeats them.
+  float lastAccel[3]{}, lastGyro[3]{}, lastField[3]{}, lastRawField[3]{}, lastDown[3]{}, lastLinear[3]{};
+  Rotation lastRotation, lastGame;
+  bool haveField = false, haveRotation = false, haveSlow = false;
+
   void stepImu(uint32_t now) {
-    if (faults.attitude) {
+    if (faults.attitudeRestart && !restartingImu) {
+      restartingImu = true;
+      imuQuietUntil = now + imuRestartMs;
+      imu.reset();
+    }
+    if (!faults.attitudeRestart) restartingImu = false;
+    if (restartingImu && int32_t(now - imuQuietUntil) >= 0 && !faults.attitude) restartingImu = faults.attitudeRestart = false;
+    if (faults.attitude || restartingImu) {
       nextImu = nextField = nextRotation = nextSlow = now;
       return;
     }
+    const bool still = faults.attitudeFrozen;
+    gyroDriftRate = faults.gyroDrift ? fminf(gyroDriftTo, gyroDriftRate + gyroDriftPerSecond * fminf(.5f, (now - driftAt) * .001f)) : 0;
+    driftAt = now;
     if (int32_t(now - nextImu) > 500) nextImu = nextField = nextRotation = nextSlow = now;  // A stalled host.
     updateField(now);
     // The engine's shake, a third of it at idle, and the bias's walk over each 10 ms.
@@ -309,14 +410,21 @@ struct SimSensors {
       // C++ leaves argument evaluation order unspecified. Draw Z, Y, X explicitly to
       // preserve the GCC flight baselines and give every compiler the same sensor noise.
       const float az = noise.normal(), ay = noise.normal(), ax = noise.normal();
-      imu.accelerometer(a.x + ax * an, a.y + ay * an, a.z + az * an, us, at);
-      float r[3] = {rate.x, rate.y, rate.z};
+      if (!still) lastAccel[0] = a.x + ax * an, lastAccel[1] = a.y + ay * an, lastAccel[2] = a.z + az * an;
+      imu.accelerometer(lastAccel[0], lastAccel[1], lastAccel[2], us, at);
+      // The pitch rate that is not there is about the aircraft's own pitch axis, its y: nose up.
+      float r[3] = {rate.x, rate.y - gyroDriftRate, rate.z};
       Rotation w = toSensor(r);
       if (walk)
         for (float& b : gyroBias) b += noise.normal() * walk;
       const float gz = noise.normal(), gy = noise.normal(), gx = noise.normal();
-      imu.gyroscope(w.x + gyroBias[0] + gx * gn, w.y + gyroBias[1] + gy * gn,
-                    w.z + gyroBias[2] + gz * gn, us + 400, at);
+      if (!still) {
+        if (!faults.gyroAxis) lastGyro[0] = w.x + gyroBias[0] + gx * gn;
+        lastGyro[1] = w.y + gyroBias[1] + gy * gn;
+        lastGyro[2] = w.z + gyroBias[2] + gz * gn;
+        if (faults.gyroZero) lastGyro[0] = lastGyro[1] = lastGyro[2] = 0;
+      }
+      imu.gyroscope(lastGyro[0], lastGyro[1], lastGyro[2], us + 400, at);
       nextImu += 10;
     }
     Rotation pose = sensorPose();
@@ -328,25 +436,37 @@ struct SimSensors {
       Rotation b = rotateVector(pose.inverse(), turned.x, turned.y, turned.z);
       // 0.55 to 0.71 uT RMS on each axis at rest on the bench (the blackbox, 2026-12-06).
       float nx = noise.normal() * .65f, ny = noise.normal() * .65f, nz = noise.normal() * .65f;
-      imu.magneticField(b.x + nx, b.y + ny, b.z + nz, 3, nextField);
-      // Before the sensor's own calibration, the installation's iron is in it too.
-      imu.magneticUncalibrated(b.x + hardIron[0] + nx, b.y + hardIron[1] + ny, b.z + hardIron[2] + nz, nextField);
+      if (!still || !haveField) {
+        lastField[0] = b.x + nx, lastField[1] = b.y + ny, lastField[2] = b.z + nz;
+        // Before the sensor's own calibration, the installation's iron is in it too.
+        for (int i = 0; i < 3; i++) lastRawField[i] = lastField[i] + hardIron[i];
+        haveField = true;
+      }
+      imu.magneticField(lastField[0], lastField[1], lastField[2], 3, nextField);
+      imu.magneticUncalibrated(lastRawField[0], lastRawField[1], lastRawField[2], nextField);
       nextField += 20;
     }
     while (int32_t(now - nextRotation) >= 0) {
       // Referenced to magnetic north, with the fusion's own small heading error.
       headingError += (-headingError * .04f + noise.normal() * .2f) * .04f;
       Rotation q = Rotation::aroundZ(variation + headingError * deg + deviation) * pose;
-      imu.rotation(true, q.x, q.y, q.z, q.w, 3, nextRotation);
+      if (!still || !haveRotation) lastRotation = q, haveRotation = true;
+      imu.rotation(true, lastRotation.x, lastRotation.y, lastRotation.z, lastRotation.w, 3, nextRotation);
       nextRotation += 40;
     }
     while (int32_t(now - nextSlow) >= 0) {
       Rotation q = Rotation::aroundZ(1.f) * pose;  // The game rotation vector: its own yaw.
-      imu.rotation(false, q.x, q.y, q.z, q.w, 3, nextSlow);
       Rotation down = rotateVector(pose.inverse(), 0, 0, g0);
-      imu.gravity(down.x, down.y, down.z, nextSlow);
       Rotation a = toSensor(force);
-      imu.linear(a.x - down.x, a.y - down.y, a.z - down.z, nextSlow);
+      if (!still || !haveSlow) {
+        lastGame = q;
+        lastDown[0] = down.x, lastDown[1] = down.y, lastDown[2] = down.z;
+        lastLinear[0] = a.x - down.x, lastLinear[1] = a.y - down.y, lastLinear[2] = a.z - down.z;
+        haveSlow = true;
+      }
+      imu.rotation(false, lastGame.x, lastGame.y, lastGame.z, lastGame.w, 3, nextSlow);
+      imu.gravity(lastDown[0], lastDown[1], lastDown[2], nextSlow);
+      imu.linear(lastLinear[0], lastLinear[1], lastLinear[2], nextSlow);
       nextSlow += 100;
     }
   }
@@ -362,6 +482,18 @@ struct SimSensors {
   bool pending = false;
   uint32_t lateMs = 70;
   float errorEast = 0, errorNorth = 0, errorUp = 0;  // Metres; they wander over a minute.
+  // A receiver that restarts says nothing for a second, then reports without a fix while it finds its
+  // satellites again: 8 s, a hot start's. A position led away goes east at 40 kt, its velocity with it, as a
+  // false signal drags a receiver; a jump is 2 NM north.
+  static constexpr uint32_t gpsRestartQuietMs = 1000, gpsRestartFixMs = 9000;
+  static constexpr float ledMps = 40 * .514444f, jumpM = 2 * 1852, gpsHighFt = 400;
+  uint32_t gpsQuietUntil = 0, gpsFixAt = 0;
+  bool restartingGps = false, haveEpoch = false;
+  float ledEast = 0;       // How far east the position has been led from the truth, metres.
+  float flatAltitude = NAN;  // The height a 2D fix holds, metres.
+  bool led() const { return faults.gpsSpoof || faults.gpsWalk; }
+  // No fix: jammed, or still finding its satellites after a restart.
+  bool gpsSearching() const { return faults.jammed || restartingGps; }
 
   static int64_t daysFromCivil(int y, unsigned m, unsigned d) {
     y -= m <= 2;
@@ -420,17 +552,19 @@ struct SimSensors {
     p[10] = uint8_t(second % 60);
     p[11] = 0x07;  // Date, time, fully resolved.
     // No fix before the receiver has its satellites: a real one never reports a fix from none.
-    bool fix = !faults.jammed && usedCount > 0;
-    p[20] = fix ? 3 : 0;
-    p[21] = fix ? (real.noSbas ? 0x01 : 0x03) : 0;  // gnssFixOK, differential (SBAS).
+    bool fix = !gpsSearching() && usedCount > 0;
+    // Four satellites low in the sky give a position and no height: a 2D fix, without SBAS.
+    bool flat = fix && faults.gps2d;
+    p[20] = fix ? (flat ? 2 : 3) : 0;
+    p[21] = fix ? (real.noSbas || flat ? 0x01 : 0x03) : 0;  // gnssFixOK, differential (SBAS).
     p[23] = fix ? uint8_t(usedCount) : 0;
     put32(p + 24, uint32_t(int32_t(lround(e.longitude * 1e7))));
     put32(p + 28, uint32_t(int32_t(lround(e.latitude * 1e7))));
-    float up = faults.gpsHighFt * .3048f;
+    float up = (faults.gpsHighFt + (faults.gpsHigh ? gpsHighFt : 0)) * .3048f;
     put32(p + 32, uint32_t(int32_t(lround((e.altitude + up - 35) * 1000))));  // Ellipsoid, a nominal geoid.
     put32(p + 36, uint32_t(int32_t(lround((e.altitude + up) * 1000))));
-    put32(p + 40, fix ? (real.noSbas ? 2800 : 1400) : 50000000);
-    put32(p + 44, fix ? (faults.gpsPoor ? 12200 : real.noSbas ? 6900 : 2300) : 50000000);
+    put32(p + 40, fix ? (flat ? 30000 : real.noSbas ? 2800 : 1400) : 50000000);
+    put32(p + 44, fix ? (flat ? 200000 : faults.gpsPoor ? 12200 : real.noSbas ? 6900 : 2300) : 50000000);
     put32(p + 48, uint32_t(int32_t(lround(e.velocity[1] * 1000))));
     put32(p + 52, uint32_t(int32_t(lround(e.velocity[0] * 1000))));
     put32(p + 56, uint32_t(int32_t(lround(-e.velocity[2] * 1000))));
@@ -441,7 +575,7 @@ struct SimSensors {
     put32(p + 68, 150);
     float headAcc = fminf(180, atan2f(.15f, fmaxf(.01f, speed)) / deg);
     put32(p + 72, uint32_t(lround(headAcc * 1e5)));
-    put16(p + 76, fix ? (faults.gpsPoor ? 450 : 110) : 9999);
+    put16(p + 76, fix ? (flat ? 980 : faults.gpsPoor ? 450 : 110) : 9999);
     send(1, 7, p, sizeof(p));
   }
   // The sky: satellites in fixed orbits, turning slowly overhead.
@@ -476,7 +610,8 @@ struct SimSensors {
       float azimuth = fmodf(o.azimuth + o.drift * minutes * 60 + 360, 360);
       bool up = elevation > 0;
       uint8_t cno = faults.jammed || !up ? 0 : uint8_t(28 + elevation * .25f + 2 * noise.uniform());
-      bool used = cno && elevation > 10 && o.gnss != 1 && !(faults.gpsPoor && usedCount >= 5);
+      bool used = cno && elevation > 10 && o.gnss != 1 && !(faults.gpsPoor && usedCount >= 5) && !restartingGps &&
+                  !(faults.gps2d && usedCount >= 4);
       usedCount += used;
       uint8_t* s = sat + 8 + 12 * i;
       s[0] = o.gnss;
@@ -501,11 +636,19 @@ struct SimSensors {
     uint8_t sec[12]{};
     sec[0] = 1;
     sec[4] = uint8_t(1 | ((faults.jammed ? 3 : 1) << 1));  // Jamming: valid, then clear or critical.
-    sec[8] = uint8_t(1 | (1 << 1));                        // Spoofing: valid, none indicated.
+    sec[8] = uint8_t(1 | ((faults.gpsSpoof ? 2 : 1) << 1));  // Spoofing: valid, then none or indicated.
     send(0x27, 9, sec, sizeof(sec));
   }
   void stepGps(const FlightModel& f, uint32_t now) {
-    if (faults.gps) {
+    if (faults.gpsRestart && !restartingGps) {
+      restartingGps = true;
+      gpsQuietUntil = now + gpsRestartQuietMs;
+      gpsFixAt = now + gpsRestartFixMs;
+      usedCount = 0;
+    }
+    if (!faults.gpsRestart) restartingGps = false;
+    if (restartingGps && int32_t(now - gpsFixAt) >= 0) restartingGps = faults.gpsRestart = false;
+    if (faults.gps || (restartingGps && int32_t(now - gpsQuietUntil) < 0)) {
       nextEpoch = now + 200;
       nextSky = now + 1000;
       pending = false;
@@ -521,10 +664,25 @@ struct SimSensors {
       errorNorth = errorNorth * keep + .8f * wide * kick * noise.normal();
       errorUp = errorUp * keep + 1.6f * high * kick * noise.normal();
       epoch.at = nextEpoch;
-      epoch.latitude = latitude + errorNorth / 111320.0;
-      epoch.longitude = longitude + errorEast / (111320.0 * cos(latitude * deg));
-      epoch.altitude = altitude + errorUp;
-      for (int i = 0; i < 3; i++) epoch.velocity[i] = velocity[i] + noise.normal() * .05f;
+      // Led away: further each epoch while it lasts, and back at the truth at once when it ends.
+      ledEast = led() ? ledEast + ledMps * .2f : 0;
+      float awayNorth = faults.gpsJump ? jumpM : 0;
+      // The same three draws as ever, in the order they were always made in: east, north, up.
+      float v0 = noise.normal(), v1 = noise.normal(), v2 = noise.normal();
+      if (!faults.gps2d)
+        flatAltitude = NAN;
+      else if (!isfinite(flatAltitude))
+        flatAltitude = altitude + errorUp;
+      // Repeating itself: the last position, height and velocity again, the time moving on.
+      if (!(faults.gpsFrozen && haveEpoch)) {
+        epoch.latitude = latitude + (errorNorth + awayNorth) / 111320.0;
+        epoch.longitude = longitude + (errorEast + ledEast) / (111320.0 * cos(latitude * deg));
+        epoch.altitude = isfinite(flatAltitude) ? flatAltitude : altitude + errorUp;
+        epoch.velocity[0] = velocity[0] + v0 * .05f + (led() ? ledMps : 0);
+        epoch.velocity[1] = velocity[1] + v1 * .05f;
+        epoch.velocity[2] = isfinite(flatAltitude) ? 0 : velocity[2] + v2 * .05f;
+        haveEpoch = true;
+      }
       pending =
           !real.gpsDropped || noise.uniform() >= real.gpsDropped;  // A frame lost: the epoch never arrives.
       lateMs = 70 + (real.gpsJitterMs ? uint32_t(noise.uniform() * real.gpsJitterMs) : 0);
@@ -542,12 +700,20 @@ struct SimSensors {
 
   // ---- Cabin static ----
   uint32_t nextBaro = 0;
+  float cabinDriftPa = 0;  // How far the cabin's sensor has drifted, read low.
+  static constexpr float cabinDriftPerSecond = 4, cabinDriftTo = 500;
   void stepBaro(const FlightModel& f, uint32_t now) {
     if (faults.cabinStatic || int32_t(now - nextBaro) < 0) return;
     nextBaro = now + 100;
+    // Repeating itself: the reading it has, as a new sample.
+    if (faults.cabinFrozen && pressure.at) {
+      pressure.at = now;
+      return;
+    }
+    cabinDriftPa = faults.cabinDrift ? fminf(cabinDriftTo, cabinDriftPa + cabinDriftPerSecond * .1f) : 0;
     // The cabin sits a little below the outside air once moving: the slipstream draws on its vents.
     float q = .5f * f.density() * sq(f.trueAirspeed());
-    float hPa = (f.pressure() - .02f * q) * .01f + noise.normal() * .006f;
+    float hPa = (f.pressure() - .02f * q - cabinDriftPa) * .01f + noise.normal() * .006f;
     pressure.hPa = hPa;
     pressure.temperatureC = 21 + noise.normal() * .02f;
     pressure.altitudeFt = pressureAltitudeFt(hPa);
@@ -564,6 +730,24 @@ struct SimSensors {
   bool joined = false;
   float icedPa = NAN;        // What is left in an iced pitot.
   float heldPressure = NAN;  // A blocked static port's.
+  float trappedPa = NAN;     // The whole pressure kept in a blocked pitot tube.
+  float podDriftPa = 0;      // How far the pod's static sensor has drifted, read low.
+  uint16_t heldCounts = 0;   // The reading a stuck pitot sensor repeats.
+  uint16_t heldRangeDm = 0;  // The range a stuck laser repeats.
+  uint32_t busTriedAt = 0;   // When the pod last cleared a stuck sensor bus and started it again.
+  bool restartingPod = false;
+  // MK1-B's own: its two airspeed sensors into the one pressure it answers with, and its cell.
+  AirspeedPair pair;
+  SimNoise pairNoise{0x2545f491};  // The SDP33's, apart from the rest: the others' draws stay as they were.
+  CellGuard cellGuard;
+  static constexpr float cellFullV = 3.9f, cellDrainPerSecond = .02f, pitotZeroPa = 100, secondLowShare = .25f;
+  float cellV = cellFullV;
+  uint32_t cellAt = 0;
+  bool podDead = false;     // The cell is under what the pod's computer runs on.
+  float heldLinePa = NAN;   // The pressure kept in a blocked static line.
+  static constexpr float podDriftPerSecond = 5, podDriftTo = 300, pitotLeakShare = .2f, oatWarmC = 20;
+  static constexpr float laserFalseM = .4f;
+  static constexpr uint32_t airTempLifetimeMs = 3000;  // pod.ino's airLifetimeMs.
 
   uint32_t podMs(uint32_t now) const { return now + podOffset; }
   uint32_t holeGap() { return 20000 + uint32_t(noise.uniform() * 50000); }
@@ -577,19 +761,36 @@ struct SimSensors {
       pa -= q * (real.staticShare + real.staticPerAlpha * alpha);
     }
     if (faults.podStatic) {
-      if (!isfinite(heldPressure)) heldPressure = pa;
+      if (!isfinite(heldPressure)) heldPressure = pa, heldLinePa = f.pressure();
       pa = heldPressure + noise.normal() * 2.f;
     } else {
-      heldPressure = NAN;
+      heldPressure = heldLinePa = NAN;
     }
-    pa -= faults.podDriftPa;
-    if (awake(now, PodWake::pressure)) latest.sensors |= PodLink::Pressure;
-    latest.pressurePa = uint32_t(lroundf(pa));
-    // The BMP585's own temperature: inside the pod beside its ESP32, warmed by both and by the air the box
-    // slows. Ours, a guess: 4 C over the air outside it. It stands in when the SHT41 has none (AirTempFeed).
-    float boxTas = f.trueAirspeed();
-    latest.temperatureCentiC = int16_t(lroundf((f.temperature() - 273.15f + 4 + boxTas * boxTas / (2 * 1005.f)) * 100));
-    latest.pressureMs = t;
+    podDriftPa = faults.podStaticDrift ? fminf(podDriftTo, podDriftPa + podDriftPerSecond * .1f) : 0;
+    pa -= faults.podDriftPa + podDriftPa;
+    // The sensor bus stuck, nothing on it answers: the pod clears the bus and starts it again after a second,
+    // then every 5 s, and counts each try (pod.ino, watchBus).
+    const bool bus = faults.podBus;
+    if (!bus)
+      busTriedAt = 0;
+    else if (!busTriedAt)
+      busTriedAt = now + 1000;
+    else if (int32_t(now - busTriedAt) >= 0) {
+      busTriedAt = now + 5000;
+      if (latest.health.busRecoveries < 255) latest.health.busRecoveries++;
+    }
+    // A static sensor that does not answer: the pod marks its pressure gone and keeps the last (pod.ino, loop).
+    if (faults.podStaticSilent || bus) {
+      latest.sensors &= ~PodLink::Pressure;
+    } else {
+      if (awake(now, PodWake::pressure)) latest.sensors |= PodLink::Pressure;
+      latest.pressurePa = uint32_t(lroundf(pa));
+      // The BMP585's own temperature: inside the pod beside its ESP32, warmed by both and by the air the box
+      // slows. Ours, a guess: 4 C over the air outside it. It stands in when the SHT41 has none (AirTempFeed).
+      float boxTas = f.trueAirspeed();
+      latest.temperatureCentiC = int16_t(lroundf((f.temperature() - 273.15f + 4 + boxTas * boxTas / (2 * 1005.f)) * 100));
+      latest.pressureMs = t;
+    }
     // The SHT41 out in the air, once a second as on the pod: the still air warmed by the air it slows
     // (the airRecovery the panel takes off again, Ahrs.h), and a humidity the model does not keep.
     if (int32_t(now - nextAirTemp) >= 0) {
@@ -597,12 +798,20 @@ struct SimSensors {
       float tas = f.trueAirspeed();
       float probe =
           f.temperature() - 273.15f + airRecovery * tas * tas / (2 * 1005.f) + airNoise.normal() * .05f;
-      latest.sensors |= PodLink::AirTemp;
-      latest.airTempCentiC = int16_t(lroundf(probe * 100));
-      latest.humidityCentiPct = uint16_t(lroundf(constrain(55 + airNoise.normal() * .5f, 0.f, 100.f) * 100));
-      latest.airTempMs = t;
+      float humidity = constrain(55 + airNoise.normal() * .5f, 0.f, 100.f);
+      if (faults.oatWarm) probe += oatWarmC;
+      if (!faults.oatSilent && !bus) {
+        latest.sensors |= PodLink::AirTemp;
+        latest.airTempCentiC = int16_t(lroundf(probe * 100));
+        latest.humidityCentiPct = uint16_t(lroundf(humidity * 100));
+        latest.airTempMs = t;
+      }
     }
-    // Pitot: dynamic pressure on the Matek's 14-bit counts, read through the pod's own filter.
+    // One that has not answered for 3 s is marked gone (pod.ino, loop).
+    if (t - latest.airTempMs >= airTempLifetimeMs) latest.sensors &= ~PodLink::AirTemp;
+    // Pitot: dynamic pressure through the pod's own filter. The first sensor's steps and noise are still the
+    // Matek's that MK1 carried, as measured on the bench, and the link's diagnostics its bytes: the MS5525DSO's
+    // own are to be measured once it is wired.
     // The pitot faces along the nose: it feels the airflow's part along it, the whole of it in a dive as
     // in level flight (a few degrees of attack take only a fraction of a percent off).
     float pitch = f.pitch * f.rad, along = f.airAlong() * cosf(pitch) + f.airUp() * sinf(pitch);
@@ -613,19 +822,45 @@ struct SimSensors {
     } else {
       icedPa = NAN;
     }
+    // A leak lets a share of the pressure out. A tube blocked with its drain keeps the whole pressure it had,
+    // and the sensor reads that against the static pressure of wherever the aircraft goes next.
+    if (faults.pitotLeak) q *= 1 - pitotLeakShare;
+    if (faults.pitotBlocked) {
+      if (!isfinite(trappedPa)) trappedPa = f.pressure() + q;
+      q = trappedPa - f.pressure();
+    } else {
+      trappedPa = NAN;
+    }
+    // The static line blocked: both sensors' low ports keep the pressure it had, as the BMP585 does, and read
+    // the pitot against that.
+    if (isfinite(heldLinePa)) q += f.pressure() - heldLinePa;
+    const float line = q;  // What is across both sensors.
+    if (faults.pitotZero) q += pitotZeroPa;
     // The pod's sensor reads in steps of 6 counts (6.3 Pa), 3.6 counts RMS in still air: every reading the
     // blackbox kept on the bench was 8070, 8076, 8082 or 8088 (2026-12-06).
     float counts = constrain(pitotZero - q / pitotPaPerCount + noise.normal() * 3.6f, 0.f, 16383.f);
     uint16_t c = uint16_t(lroundf(counts / pitotStep) * pitotStep);
+    if (faults.pitotStuck && heldCounts)
+      c = heldCounts;
+    else
+      heldCounts = c;
     uint16_t tc = uint16_t(constrain((f.temperature() - 273.15f + 50) * 2047 / 200, 0.f, 2047.f));
-    latest.diag.airCount = 4;
-    latest.diag.airBytes[0] = uint8_t(c >> 8 & 63);  // Status 0.
+    // A first sensor that does not answer, or a stuck bus, gives no bytes at all.
+    const bool firstAnswers = !bus && !faults.pitotSilent;
+    latest.diag.airCount = firstAnswers ? 4 : 0;
+    latest.diag.airBytes[0] = uint8_t(c >> 8 & 63);
     latest.diag.airBytes[1] = uint8_t(c);
     latest.diag.airBytes[2] = uint8_t(tc >> 3);
     latest.diag.airBytes[3] = uint8_t(tc << 5);
     float measured = (pitotZero - PodLink::pitotCounts(latest.diag)) * pitotPaPerCount;
-    bool usable = c >= 1638 && c <= 14746;
-    pitotTape.update(t, false, usable, measured);
+    // The second sensor, on the same two lines: a third of a pascal of noise, and nothing past 1,500 Pa.
+    float second = NAN;
+    if (!bus && !faults.secondSilent)
+      second = constrain(line * (faults.secondLow ? 1 - secondLowShare : 1) + pairNoise.normal() * .3f, -1500.f, 1500.f);
+    // The one pressure the pod answers with (AirspeedPair, PodAir.h).
+    measured = pair.update(t, firstAnswers && c >= 1638 && c <= 14746 ? measured : NAN, second);
+    bool usable = isfinite(measured);
+    pitotTape.update(t, bus, usable, measured);
     if (pitotTape.current(t)) {
       latest.sensors |= PodLink::Airspeed;
       latest.airspeedCentiKt = uint16_t(lroundf(pitotTape.knots * 100));
@@ -652,7 +887,15 @@ struct SimSensors {
     if (ground.water) chance *= constrain(1 - (acosf(fminf(1, -beam.z)) / deg - 2) / 3, .03f, 1.f);
     bool ok = noise.uniform() < chance;
     float metres = slant + noise.normal() * .08f;
+    // Nothing comes back; or every shot comes back from the fouled window, whatever is below.
+    if (faults.laserNoEcho) ok = false;
+    if (faults.laserFalse) ok = true, metres = laserFalseM;
     uint16_t dm = ok ? uint16_t(constrain(lroundf(metres * 10), 1L, 65534L)) : 0;
+    // Repeating itself: the last range it measured, as a new shot.
+    if (faults.laserStuck && heldRangeDm)
+      dm = heldRangeDm, ok = true;
+    else if (ok)
+      heldRangeDm = dm;
     latest.diag.laser = ok ? PodLink::Measured : PodLink::NoReturn;
     latest.diag.laserCount = 8;
     latest.rangeDm = dm;
@@ -672,6 +915,7 @@ struct SimSensors {
     reply.podTxMs = txMs;
     uint32_t now = txMs;
     if (now - reply.pressureMs >= 1000) reply.sensors &= ~PodLink::Pressure;
+    if (now - reply.airTempMs >= airTempLifetimeMs) reply.sensors &= ~PodLink::AirTemp;
     if (now - reply.pitotReadMs > PitotIndication::lifetime) {
       reply.diag.airCount = 0;
       reply.differentialPa = NAN;
@@ -690,22 +934,58 @@ struct SimSensors {
     }
     return reply;
   }
+  // The pod restarts, as after a brownout: a new boot, its clock and its counters from nothing, its pitot's
+  // zero kept (it is saved), and its parts awake in their order (PodWake). The cabin's radio finds it gone and
+  // joins it again.
+  void restartPod(uint32_t now, bool powerOn = false) {
+    restartingPod = true;
+    wakeAt = now ? now : 1;
+    uint32_t boot = latest.boot + 1 + noise.state % 4096;
+    latest = PodLink::Reply{};
+    latest.version = PodLink::version;
+    latest.boot = boot;
+    latest.zeroCounts = pitotZero;
+    latest.zeroState = PodLink::ZeroSaved;
+    latest.health.resetReason = powerOn ? 1 + 1 : 9 + 1;  // Power on, or a brownout (PodLink::resetName).
+    latest.health.restarts = powerOn ? 0 : 1;
+    podOffset = uint32_t(0) - now;  // Its clock starts again.
+    pitotTape.reset();
+    icedPa = heldPressure = trappedPa = heldLinePa = NAN;
+    heldCounts = heldRangeDm = 0;
+    pair.reset();
+    cellGuard = CellGuard{};
+    nextPodSample = nextShot = nextAirTemp = now;
+    lastShotAt = now;
+    joined = false;
+  }
   void stepPod(const FlightModel& f, const SimGround& ground, uint32_t now) {
+    // The cell: running down, or full. Under what the computer runs on, the pod is off, and starts as from
+    // power on when the cell is back. The laser's switch follows the voltage the pod reads, and is off when
+    // the monitor does not answer.
+    if (faults.cell && cellAt) cellV = fmaxf(3.0f, cellV - cellDrainPerSecond * (now - cellAt) * .001f);
+    if (!faults.cell) cellV = cellFullV;
+    cellAt = now ? now : 1;
+    bool wasDead = podDead;
+    podDead = !CellGuard::runs(cellV);
+    if (wasDead && !podDead) restartPod(now, true);
+    bool laserOn = !podDead && cellGuard.update(faults.podBus ? NAN : cellV, false) && !faults.laser;
+    if (faults.podRestart && !restartingPod) restartPod(now);
+    if (!faults.podRestart) restartingPod = false;
     if (int32_t(now - nextPodSample) > 2000) nextPodSample = nextShot = nextExchange = now;
     // The pod's sampler and laser run up to each exchange before it is answered, so a reply
     // never carries a sample from after it was sent.
     auto sampleUntil = [&](uint32_t until) {
       while (int32_t(until - nextPodSample) >= 0) {
-        if (awake(nextPodSample, PodWake::sensors)) sampleAir(f, nextPodSample);
+        if (!podDead && awake(nextPodSample, PodWake::sensors)) sampleAir(f, nextPodSample);
         nextPodSample += 100;
       }
       while (int32_t(until - nextShot) >= 0) {
-        if (!faults.laser && awake(nextShot, PodWake::sensors)) shoot(ground, nextShot);
+        if (laserOn && awake(nextShot, PodWake::sensors)) shoot(ground, nextShot);
         nextShot += laserPeriod;
       }
     };
     // A laser that has gone quiet for 1.7 s: the pod reports it silent and starts it again.
-    if (faults.laser && now - lastShotAt >= 1700) {
+    if (!laserOn && now - lastShotAt >= 1700) {
       latest.sensors &= ~PodLink::Range;
       latest.rangeDm = 0;
       latest.diag.laser = PodLink::Silent;
@@ -723,7 +1003,7 @@ struct SimSensors {
       uint32_t at = nextExchange;
       nextExchange += exchangeMs;
       sampleUntil(at - 9);
-      if (faults.link || hole || !awake(at, PodWake::link)) continue;
+      if (faults.link || podDead || hole || !awake(at, PodWake::link)) continue;
       if (!joined) {
         // A new association: PodRadio.cpp starts each one with a fresh link.
         joined = true;
@@ -741,6 +1021,7 @@ struct SimSensors {
       bool newSession = replies.observe(reply, sent, at, advanced);
       publishPodReply(pod, replies.clock, reply, newSession, advanced, at);
       if (!pod.firstReplyAt) pod.firstReplyAt = at;
+      if (restartingPod) restartingPod = faults.podRestart = false;  // It is back.
     }
     sampleUntil(now);
     // Silent for 6 s: the link is left, as PodRadio.cpp leaves it, and joined again when replies can come.

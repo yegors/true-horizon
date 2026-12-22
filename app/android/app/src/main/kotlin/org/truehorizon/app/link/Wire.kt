@@ -1639,7 +1639,7 @@ class Status {
     companion object { const val SIZE = 240; const val TYPE = Type.Status }
     @JvmField var panelMs: Long = 0L  // ms
     @JvmField var settings: Int = 0  // Setting
-    @JvmField var simFaults: Int = 0  // One bit per simulator fault, in the Simulator page's order
+    @JvmField var simFaults: Int = 0  // One bit for each of the first 16 simulator faults, by its number (AirFeed.h, simFaultNames)
     @JvmField val profile = FloatArray(14)  // The aircraft profile, in AircraftProfile's order: stall, caution, never exceed, glide, glide ratio, climb, descent, arrive ft, landing ft, approach, flaps stall, flaps limit, rotate, Vy
     @JvmField var brightness: Int = 0  // %
     @JvmField var soundLevel: Int = 0  // 0 off to 3

@@ -261,7 +261,7 @@ void feedBench(uint32_t now, float dt) {
 double cabinDownAt(uint32_t) {
   return laserDownFraction(bench.roll, bench.pitch);
 }
-void setAttitudeSpeed(float, float, float) {}
+void setAttitudeSpeed(float, float, float, float) {}
 
 // Every source reporting, as it is once the panel has been on for a while.
 void settleBench(uint32_t now) {
@@ -737,8 +737,13 @@ enum Value {
   ApproachFlown, ApproachAltitude, ApproachViewNow, ApproachMissed, ApproachTabNow,
   SimLatitude = 130, SimLongitude, SimFeet, SimHeading, SimSpeed, SimPower, Ground, Impact, Terrain, Leg,
   LegLatitude, LegLongitude, EscapeBank, EscapePitch,
-  SimFault = 150,  // 150 and on: the simulator's sensor faults, in the Simulator tab's order (AirFeed.h).
+  // The simulator's sensor faults (AirFeed.h, simFaultNames), for the page to list as the panel does: how
+  // many and in how many groups; then by a fault's number, 150 and on whether it is set, 250 and on its group,
+  // 350 and on its setting as the simulator starts. text() gives their names.
+  SimFaultCount = 148, SimFaultGroups,
+  SimFault = 150, SimFaultGroupOf = 250, SimFaultStarts = 350, SimFaultEnd = 450,
 };
+static_assert(simFaultCount <= SimFaultGroupOf - SimFault, "more faults than the page's numbers hold");
 EXPORT("set") void set(int id, float v) {
   Bench& b = bench;
   switch (id) {
@@ -766,7 +771,8 @@ EXPORT("set") void set(int id, float v) {
     case SimPitch: flight.commandPitch = constrain(v, -40.f, 40.f); break;
     case SimPower: setPower(constrain(v, 0.f, 1.f)); break;
     default:
-      if (bool* fault = simFault(id - SimFault)) *fault = v != 0;
+      if (id >= SimFault && id < SimFaultGroupOf)
+        if (bool* fault = simFault(id - SimFault)) *fault = v != 0;
   }
 }
 EXPORT("get") double get(int id) {
@@ -832,13 +838,22 @@ EXPORT("get") double get(int id) {
     case EscapeBank: return director.escaping() ? director.bankTarget : NAN;
     case EscapePitch: return director.escaping() ? director.pitchTarget : NAN;
   }
-  if (bool* fault = simFault(id - SimFault)) return *fault;
+  if (id == SimFaultCount) return simFaultCount;
+  if (id == SimFaultGroups) return simFaultGroupCount;
+  if (id >= SimFaultStarts && id < SimFaultStarts + simFaultCount) return simFaultNormal(id - SimFaultStarts);
+  if (id >= SimFaultGroupOf && id < SimFaultGroupOf + simFaultCount) return simFaultNames[id - SimFaultGroupOf].group;
+  if (id >= SimFault && id < SimFaultGroupOf)
+    if (bool* fault = simFault(id - SimFault)) return *fault;
   return NAN;
 }
 // 0: the alert on the display, 1: what the voice last said.
 EXPORT("text") const char* text(int id) {
   if (id == 0) return alerts.text ? alerts.text : "";
   if (id == 1) return speech.clip ? speech.clip->spoken : "";
+  // A fault's name (150 and on), what it does (250 and on), and a group's name (350 and on).
+  if (id >= SimFault && id < SimFault + simFaultCount) return simFaultNames[id - SimFault].name;
+  if (id >= SimFaultGroupOf && id < SimFaultGroupOf + simFaultCount) return simFaultNames[id - SimFaultGroupOf].what;
+  if (id >= SimFaultStarts && id < SimFaultStarts + simFaultGroupCount) return simFaultGroupNames[id - SimFaultStarts];
   return "";
 }
 

@@ -217,6 +217,7 @@ enum Action : uint8_t {
   AlertLogPage,          // arg: 0 the newer page of the log, 1 the older.
   CloseAlertLog,
   TimerTap,              // The clock's timer: start, stop; two quick taps set it back to nothing.
+  FaultGroup,            // arg: the sensor whose faults the Simulator page shows (SimFaultGroup).
 };
 struct Target {
   int16_t x, y, w, h;

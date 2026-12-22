@@ -46,5 +46,27 @@ function checkLayout(html) {
   const rgba = run.pixels(), colours = new Set();
   for (let i = 0; i < rgba.length; i += 4) colours.add((rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2]);
   if (colours.size < 50) fail(`the frame has ${colours.size} colours: blank?`);
-  console.log(`smoke test passed: ${colours.size} colours after 300 frames`);
+  // The Faults tab is built from the panel's own list: every fault has a name, what it does and a group.
+  const text = at => {
+    const m = new Uint8Array(run.memory.buffer);
+    let end = at;
+    while (m[end]) end++;
+    return Buffer.from(m.subarray(at, end)).toString();
+  };
+  const faults = panel.get(148), groups = panel.get(149), seen = new Set();
+  if (faults < 9 || groups < 1) fail(`the panel lists ${faults} faults in ${groups} groups`);
+  for (let g = 0; g < groups; g++) if (!text(panel.text(350 + g))) fail(`fault group ${g} has no name`);
+  for (let i = 0; i < faults; i++) {
+    const group = panel.get(250 + i);
+    if (!text(panel.text(150 + i)) || !text(panel.text(250 + i))) fail(`fault ${i} has no name`);
+    if (!(group >= 0 && group < groups)) fail(`fault ${i} is in group ${group}`);
+    seen.add(group);
+    const normal = panel.get(350 + i);
+    panel.set(150 + i, normal ? 0 : 1);
+    if (panel.get(150 + i) === normal) fail(`fault ${i} was not set`);
+    panel.set(150 + i, normal);
+    if (panel.get(150 + i) !== normal) fail(`fault ${i} was not put back`);
+  }
+  if (seen.size !== groups) fail("a fault group is empty");
+  console.log(`smoke test passed: ${colours.size} colours after 300 frames, ${faults} faults in ${groups} groups`);
 })().catch(e => fail(e.stack || e));

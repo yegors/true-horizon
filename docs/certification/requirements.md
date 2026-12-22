@@ -138,10 +138,10 @@ The tests were matched to the rules on 2026-12-10. About 200 small tests were wr
 <!-- trace:start -->
 | System | Requirements | Proven by the desktop checks | Proven only by a test run by hand | Proven in part | No test | Next number |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Sensors](../systems/sensors.md) | 166 | 85 | 0 | 61 | 20 | SNS-170 |
+| [Sensors](../systems/sensors.md) | 174 | 93 | 0 | 61 | 20 | SNS-178 |
 | [Alerting](../systems/alerting.md) | 186 | 133 | 2 | 40 | 11 | ALR-198 |
 | [Navigation: airspace](../systems/navigation/airspace.md) | 51 | 33 | 1 | 8 | 9 | ASP-052 |
-| **All of them** | **403** | **251** | **3** | **109** | **40** | |
+| **All of them** | **411** | **259** | **3** | **109** | **40** | |
 
 Sensors, proven only by a test run by hand: none.
 
