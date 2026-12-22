@@ -2,8 +2,9 @@
 
     python web/refresh/images.py <project root>
 
-Panel frames stay at the panel's 800 x 480. Renders and photographs are scaled to fit the page; drawings (SVG) are copied. Pictures the
-page no longer names are removed. A picture whose source is missing (the approach stills need an
+Append --pods for a hardware-only refresh of the window and flight pods.
+Panel frames stay at the panel's 800 x 480. Renders and photographs are scaled to fit the page. Drawings (SVG) are copied.
+A picture whose source is missing (the approach stills need an
 approach pack, the alerts the full terrain store's flights) keeps the committed copy.
 """
 import os
@@ -88,16 +89,11 @@ PICTURES = [
       for view in ("hero", "lift", "internals", "tail", "pitot", "pack", "silicon", "dock")],
     ("hardware/pod-mk1b/Layout.png", "pod-mk1b-layout", 2900),
     ("hardware/breakout-build/pod-diagram.svg", "pod-mk1b-diagram", 0),
-    ("hardware/pod-mk2c/renders/hero.jpg", "pod-mk2c", 1400),
-    ("hardware/pod-mk2c/renders/wing.jpg", "pod-mk2c-wing", 1400),
-    ("hardware/pod-mk2c/renders/section.jpg", "pod-mk2c-section", 1400),
-    ("hardware/pod-mk2c/renders/inside.jpg", "pod-mk2c-inside", 1400),
-    ("hardware/pod-mk2/renders/hero.jpg", "pod-mk2", 1400),
-    ("hardware/pod-mk2/renders/section.jpg", "pod-mk2-section", 1400),
-    ("hardware/pod-mk2/renders/nose.jpg", "pod-mk2-nose", 1400),
-    ("hardware/pod-mk2/renders/inside.jpg", "pod-mk2-inside", 1400),
+    ("hardware/pod-mk2/renders/hero.jpg", "pod-mk2", 2240),
+    *[(f"hardware/pod-mk2/renders/{view}.jpg", f"pod-mk2-{view}", 2240)
+      for view in ("wing", "exploded", "inside", "deck", "section", "nose")],
     ("hardware/pod-mk2/diagram.svg", "pod-mk2-diagram", 0),
-    ("hardware/pod-board/fab/render-top.png", "board", 1200),
+    ("hardware/pod-mk3/wireframe.svg", "pod-mk3-wireframe", 0),
     ("hardware/photos/cabin-v0.jpg", "cabin-v0", 1200),
     ("hardware/photos/cabin-v1.jpg", "cabin-v1", 1200),
     ("hardware/cabin-case-v2/renders/01-hero-front.jpg", "cabin-v2", 1400),
@@ -116,7 +112,7 @@ def main():
     total, made = 0, 0
     pictures = PICTURES
     if "--pods" in sys.argv[2:]:
-        pictures = [p for p in PICTURES if p[1].startswith("pod-mk1b-")]
+        pictures = [p for p in PICTURES if p[1].startswith(("pod-mk1b-", "pod-mk2", "pod-mk3"))]
     for source, name, widest in pictures:
         path = os.path.join(out, name + kind(source))
         if not os.path.exists(os.path.join(root, source)):
@@ -130,7 +126,7 @@ def main():
         image = Image.open(os.path.join(root, source)).convert("RGB")
         if image.width > widest:
             image = image.resize((widest, round(image.height * widest / image.width)), Image.LANCZOS)
-        image.save(path, "WEBP", quality=92 if name.startswith("pod-mk1b-") else 88, method=6)
+        image.save(path, "WEBP", quality=92 if name.startswith(("pod-mk1b-", "pod-mk2")) else 88, method=6)
         total += os.path.getsize(path)
         made += 1
     print(f"{made} of {len(pictures)} pictures made, {total / 1e6:.2f} MB")

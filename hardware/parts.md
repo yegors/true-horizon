@@ -2,7 +2,7 @@
 
 **In use** means the part runs on the current prototype. **Candidate** means the part still needs integration or testing. Check the relevant build guide before choosing a substitute.
 
-How to build with the parts in use is in [Build the hardware](../docs/guides/build-the-hardware.md#parts). Why each sensor was chosen, and what was passed over, is in [Better sensors](../docs/design/sensor-hardware.md). The pod board's own components are in [the bill of materials](pod-board/bom.csv).
+How to build with the parts in use is in [Build the hardware](../docs/guides/build-the-hardware.md#parts). Why each sensor was chosen, and what was passed over, is in [Better sensors](../docs/design/sensor-hardware.md). The [revision B bill of materials](pod-board/bom.csv) describes the earlier MK3 board. The [new sensor plan](pod-mk3/README.md) follows MK1-B.
 
 ## Cabin unit
 

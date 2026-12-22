@@ -186,7 +186,7 @@ A software radio on the panel's own USB port could receive ADS-B with no receive
 ## Why the cabin and not the pod
 
 - **No radio link in the middle.** In the pod, traffic would cross the pod's Wi-Fi link, which needs a new message in the pod protocol and both boards flashed together.
-- **No board respin.** The MK2 pod's revision B board is full and routed.
+- **No board respin.** The earlier revision B board is full and routed. MK3 has no current board layout.
 - **The position it needs is already there.** Traffic is placed relative to the panel's own GPS.
 - **Independent failure.** Losing the pod does not take traffic with it.
 

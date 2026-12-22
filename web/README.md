@@ -60,7 +60,7 @@ The link preview, the card X, iMessage, Slack and the like show for the page, is
 
 ## Window pod gallery
 
-The hardware gallery opens with [MK1-B](../hardware/pod-mk1b/README.md). The ten views include a silent [exploded animation](site/img/pod-mk1b-exploded.mp4), its cover, seven other renders, the labelled layout and wiring diagram. The cover and animation share one slot. The gallery loads the video when opened.
+The hardware gallery opens with [MK1-B](../hardware/pod-mk1b/README.md). The ten views include a silent [exploded animation](site/img/pod-mk1b-exploded.mp4), its cover, seven other renders, the labelled layout and wiring diagram. The cover and animation share one slot. The gallery loads the video when opened. The [MK2 Camera flight pod](../hardware/pod-mk2/README.md#files) uses the same modules and battery. The [MK3 Final flight pod](../hardware/pod-mk3/README.md) has only a wireframe. Regenerate the MK2 renders, diagram and MK3 outline before running the pod image refresh.
 
 The media in `site/img` are ready for a normal build. To regenerate them from the project root, use the [pod's CAD dependencies](../hardware/pod-mk1b/README.md#rebuild-and-check), Blender 5.x, Pillow and FFmpeg with libass and libx264. The labels use Arial. The 20° dock in the pictures is an example until the window is measured.
 
@@ -88,7 +88,7 @@ python web/build.py --refresh --store <folder holding terrain/> [--airspace <fol
 | Cuts the airspace around the same area into `data/airspace.bin`, with `--airspace` | `airspace.py` | An airspace store, [tools/airspace.py](../docs/systems/navigation/airspace.md) |
 | Copies the approach pack to `data/approach.bin`, with `--approaches` | | A pack from [tools/plates/pack.py](../docs/systems/guidance/approach-data.md) built with `--us-only` |
 | Flies the page's scenes in the program just built and saves each as an 800 × 480 PNG in `.build/stills`: the flight display with its three bugs set, each bug's sheet, the settings pages, plus Denali and the Grand Canyon, each from its own region | `stills.js` | Node.js 20.15 or later |
-| Converts the stills, the hardware photographs in `hardware/photos` and the renders of the MK1 and MK2 pods, the pod board and the v2 cabin case to WebP in `site/img`, and copies the MK1-B and MK2 diagrams | `images.py` | Pillow |
+| Converts the stills, hardware photographs, MK1 through MK2 renders and v2 cabin case to WebP in `site/img`, and copies the MK1-B and MK2 diagrams and MK3 wireframe | `images.py` | Pillow |
 
 The alert pictures are frames of the test flights and scenes, which `--refresh` does not fly: `bash tools/flights.sh` writes `.build/flights-png`, and `TerrainScenes`' screens, converted with `python tools/screens.py <its folder> .build/scenes-png`, give the towers and the two airspace pictures. A picture whose source is missing keeps its committed copy.
 

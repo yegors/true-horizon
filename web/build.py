@@ -90,7 +90,8 @@ def compile_program(check):
               "-I", os.path.join(ROOT, "tests", "host"), "-I", os.path.join(ROOT, "firmware", "libraries", "PodLink", "src")]
     if check:
         exe = os.path.join(BUILD, "WebPanelCheck" + (".exe" if os.name == "nt" else ""))
-        zig(common + ["-O1", "-DPROTOTYPE_CHECK", "-o", exe, source])
+        # The native Windows math headers gate M_PI behind this switch, as in tests/run.ps1.
+        zig(common + ["-O1", "-D_USE_MATH_DEFINES", "-DPROTOTYPE_CHECK", "-o", exe, source])
         run([exe], "The desktop run of the presets")
     zig(common + ["-target", "wasm32-wasi", "-mexec-model=reactor", "-O2", "-s", "-fno-exceptions", "-o", WASM, source])
     # The pages may be published. The pod's Wi-Fi key is in a header the build can see, and the program
