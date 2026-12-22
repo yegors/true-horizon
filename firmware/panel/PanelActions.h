@@ -790,6 +790,16 @@ void leavePage() {
 void giveWayToWarning(bool escapeBegan);
 // Everything the display works out from the sensors, in order: what is shown, where north
 // is, the leg and its guidance, the flight director, and the one alert.
+// How long ago the simulator would have taken off, for a scene that starts in the air (TakeoffWatch::simulated):
+// from the nearest aerodrome at the groundspeed now, or as long as a climb at 500 fpm to the height now takes,
+// whichever is longer, and never under two minutes.
+inline uint32_t simulatedTakeoffAgoMs(const Shown& s) {
+  float minutes = 2;
+  if (nearest.known && s.gs && s.gsKt > 20) minutes = fmaxf(minutes, nearest.nm / s.gsKt * 60);
+  if (s.heightSource != HeightSource::None && isfinite(s.heightFt)) minutes = fmaxf(minutes, float(s.heightFt) / 500);
+  return uint32_t(fminf(minutes, 600) * 60000);
+}
+
 void stepPanel(uint32_t now) {
   float dt = steppedAt ? fminf(.5f, (now - steppedAt) * .001f) : 0;
   steppedAt = now ? now : 1;
@@ -918,6 +928,19 @@ void stepPanel(uint32_t now) {
   else if (!(s.sim && (simSettling || now - jumpedAt < 3000)))
     airGroundState.update(s.ias ? s.iasKt : NAN, s.gs ? s.gsKt : NAN,
                           s.heightSource != HeightSource::None && isfinite(s.heightFt) ? float(s.heightFt) : NAN, now);
+  // The take-off for the clock (FlightTimes.h), from the same speeds and with the same pause after a jump.
+  if (!(s.sim && (simSettling || now - jumpedAt < 3000))) {
+    bool flew = takeoffWatch.flying;
+    takeoffWatch.update(s.ias ? s.iasKt : NAN, s.gs ? s.gsKt : NAN, airGroundState.flyingKt, drivingMode,
+                        airGroundState.state == AirGround::Airborne, now);
+    if (takeoffWatch.flying != flew)
+      logNote(flew ? "PANEL LANDED after %s" : "PANEL TAKEOFF %s ago", durationText(flew ? takeoffWatch.elapsedMs(now) : now - takeoffWatch.takeoffAt));
+    // The simulator flying with no take-off seen, a scene started in the air: one made up for the clock, from the
+    // nearest aerodrome at the groundspeed now, and no sooner than a climb at 500 fpm to the height now would take,
+    // at least two minutes ago.
+    if (s.sim && !takeoffWatch.known() && airGroundState.state == AirGround::Airborne)
+      takeoffWatch.simulated(simulatedTakeoffAgoMs(s), now);
+  }
   // Nor on the ground and not moving (parkedForAttitude, PanelAlerts.h): a unit being fitted, levelled or
   // carried to the aircraft is tilted every way, and each tilt was a spoken warning that closed Settings.
   bool parked = parkedForAttitude(drivingMode, airGroundState.state, s.gs ? s.gsKt : NAN);
@@ -1413,6 +1436,7 @@ void act(Action action, int arg) {
     case CloseAlertLog:
       alertLogOpen = false;
       break;
+    case TimerTap: stopWatch.tap(millis(), doubleTapMs); break;
     case OpenBaro:
       draftBaro = baroSetting;
       baroReturn = page;

@@ -488,6 +488,27 @@ float missedAltitude(const approach::Procedure& p) {
   }
   return best;
 }
+// How far it is from the fix `leg` points at to the end of the approach, the missed approach point (else the last
+// step before the missed approach), straight from fix to fix: for the clock's arrival (minutesToEnd,
+// FlightScreen.h). A hold or an arc on the way is counted as the line between its fixes. NAN in the missed
+// approach, or on vectors with no fix ahead.
+float approachRestNm() {
+  if (!approachInbound()) return NAN;
+  const approach::Procedure& p = flown.flyer.procedure;
+  int end = p.missedPoint >= 0 ? p.missedPoint : p.missedFirst > 0 ? p.missedFirst - 1 : int(p.count) - 1;
+  int from = -1;
+  for (int i = flown.flyer.step; i < int(p.count) && from < 0; i++)
+    if (isfinite(p.steps[i].x)) from = i;
+  if (from < 0) return NAN;
+  float rest = 0, x = p.steps[from].x, y = p.steps[from].y;
+  for (int i = from + 1; i <= end; i++) {
+    const approach::Step& s = p.steps[i];
+    if (s.missed || !isfinite(s.x)) continue;
+    rest += hypotf(s.x - x, s.y - y);
+    x = s.x, y = s.y;
+  }
+  return rest;
+}
 // Point `leg` at the step's fix, so the map and the bearing marks show where the approach goes next.
 void pointLegAtStep() {
   const approach::Procedure& p = flown.flyer.procedure;
@@ -1185,16 +1206,18 @@ void drawApproachPanel(const Shown& s) {
   // The approach's head over its line, the line on the bar's lower line.
   constexpr int head = barLowerBase - 22;
   int x = split + navPad;
+  // The right half is 240 px beside the clock: a line longer than its room ends in three dots.
   if (b.right == BarRight::Minimums) {
     label(x, head, b.head, b.headTint);
-    text(b13s, x, barLowerBase, b.line, b.lineTint);
+    textFit(b13s, x, barLowerBase, right - x, b.line, b.lineTint);
   } else if (b.right == BarRight::Missed) {
     label(x, head, b.head, b.headTint);
     Clip c(x, barLowerBase - 12, right - x, 18);
     text(b13s, x, barLowerBase, b.line, b.lineTint);
   } else if (b.right == BarRight::OnPath) {
     label(x, head, b.head, b.headTint);
-    text(b13s, x, barLowerBase, b.line, b.lineTint);
+    int sideW = textWidth(b13s, b.side);
+    textFit(b13s, x, barLowerBase, right - sideW - 12 - x, b.line, b.lineTint);
     label(right, head, b.sideHead, dim, Right);
     text(b13s, right, barLowerBase, b.side, b.sideTint, Right);
   } else {

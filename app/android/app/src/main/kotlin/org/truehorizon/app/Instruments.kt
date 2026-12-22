@@ -2947,8 +2947,8 @@ class Instruments(private val stage: Stage, private val density: Float) {
         hit(x, y - 10 * d, kw + 16 * d, bh + 20 * d, A_DIRECT)
     }
 
-    // The nav bar is ruled in equal columns, as the panel's is (FlightScreen.h: navColumns): five where the bar has the
-    // room, fewer on a narrow phone. With nothing flown the nearest aerodromes take one each from the left and the GPS
+    // The nav bar is ruled in equal columns: five where the bar has the room, fewer on a narrow phone. (The panel's,
+    // narrower beside its clock, is in two halves with a leg and four columns without: FlightScreen.h, navSplit.) With nothing flown the nearest aerodromes take one each from the left and the GPS
     // block the last (two when its words need them); a leg takes two fifths for the waypoint, the rest for its
     // progress. Words keep BAR_PAD off a column's lines. Three baselines, 13 and 14 apart: a label's, the upper
     // line's and the lower line's.

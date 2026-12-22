@@ -3,6 +3,7 @@
 // a made-up moving track. Build from the project root with any C++17 compiler:
 //   g++ -std=c++17 -O1 -Wall -I tests/host -o .build/GuidanceChecks tests/GuidanceChecks.cpp
 #include "../firmware/panel/PanelAlerts.h"
+#include "../firmware/panel/FlightTimes.h"
 #include "../firmware/panel/PanelAudio.h"
 #include "../firmware/panel/FlightDirector.h"
 #include "../firmware/panel/GuidanceCue.h"
@@ -4447,6 +4448,141 @@ Arrived arrive(Arrival p) {
 // A car on the road (AlertInputs::driving): what would be PULL UP from the path ahead, SINK RATE's PULL UP,
 // TOO LOW and the 500 call in an aircraft is nothing, and nothing of them is held for after; the attitude
 // alerts go on. Driving ended, the same inputs raise PULL UP again.
+// The clock's take-off and timer (FlightTimes.h): a run from a taxi to flying speed is a take-off, timed from
+// where it crossed; a panel that starts in the air records none; slowing to a taxi ends the flight at the
+// touchdown; a touch-and-go is one flight; a car takes off when it starts moving and lands once parked.
+void flightTimeChecks() {
+  const float flyingKt = AirGround::flyingSpeedKt(60);  // 54 kt.
+  {
+    TakeoffWatch w;
+    uint32_t t = 1000;
+    auto run = [&](float ias, float gs, uint32_t ms, bool airborne = false) {
+      for (uint32_t end = t + ms; t < end; t += 50) w.update(ias, gs, flyingKt, false, airborne, t);
+    };
+    // Started in the air: no take-off it did not see, however long it flies.
+    run(110, 118, 60000);
+    CHECK(!w.known() && !w.flying && w.elapsedMs(t) == 0);
+    // Nor once slow in the air, the pod not aboard and the groundspeed into a strong wind: the airborne state,
+    // which has the height, keeps it from arming.
+    run(NAN, 25, 30000, true);
+    CHECK(!w.armed && !w.known());
+    // Landed and taxied in: armed by 10 s under taxi speed, still no take-off.
+    run(12, 10, 9000);
+    CHECK(!w.armed);
+    run(12, 10, 2000);
+    CHECK(w.armed && !w.known());
+    // A gust on the line over flying speed for a second is not a take-off.
+    run(58, 8, 1000);
+    run(20, 15, 3000);
+    CHECK(!w.known() && w.armed);
+    // The take-off roll: past 54 kt at a known moment, held for 2 s.
+    run(40, 38, 4000);
+    const uint32_t crossed = t;
+    run(60, 58, 1900);
+    CHECK(!w.known());
+    run(65, 62, 200);
+    CHECK(w.known() && w.flying && w.takeoffAt >= crossed && w.takeoffAt < crossed + 50);
+    run(110, 118, 600000);  // Ten minutes up.
+    CHECK(w.elapsedMs(t) >= 600000 && w.elapsedMs(t) < 604000);
+    // Slow in the air on the groundspeed alone, into the wind: no landing while it is airborne.
+    run(NAN, 25, 30000, true);
+    CHECK(w.flying && w.takeoffAt >= crossed && w.takeoffAt < crossed + 50);
+    // A touch-and-go never slows to a taxi: one flight.
+    run(50, 48, 8000);
+    run(70, 68, 30000);
+    CHECK(w.flying && w.takeoffAt >= crossed && w.takeoffAt < crossed + 50);
+    // The landing: under the flying speed less 5 kt at the touchdown, then the roll-out and the taxi.
+    run(60, 58, 3000);
+    const uint32_t touchdown = t;
+    run(45, 43, 6000);
+    run(15, 12, 9900);
+    CHECK(w.flying);
+    run(15, 12, 200);
+    CHECK(!w.flying && w.landedAt >= touchdown && w.landedAt < touchdown + 50 && w.armed);
+    const uint32_t flight = w.elapsedMs(t);
+    run(10, 8, 120000);  // Parked: the flight's length is held.
+    CHECK(w.elapsedMs(t) == flight && w.known());
+    // The next take-off starts afresh.
+    run(70, 68, 2100);
+    CHECK(w.flying && w.elapsedMs(t) < 2200);
+    // Nothing to judge by keeps what was found.
+    run(NAN, NAN, 30000);
+    CHECK(w.flying);
+  }
+  {
+    // Driving: by the GPS, standing for 5 s, then 5 kt held for 2 s; parked for 5 minutes ends it.
+    TakeoffWatch w;
+    uint32_t t = 1000;
+    auto run = [&](float ias, float gs, uint32_t ms) {
+      for (uint32_t end = t + ms; t < end; t += 50) w.update(ias, gs, flyingKt, true, false, t);
+    };
+    run(0, 0, 5100);
+    CHECK(w.armed && w.driving);
+    const uint32_t moved = t;
+    run(80, 12, 2100);  // The pod's airspeed is the wind's too: the GPS alone.
+    CHECK(w.flying && w.takeoffAt >= moved && w.takeoffAt < moved + 50);
+    run(0, 0, 120000);  // Two minutes at a light, in a queue: still the same drive.
+    run(0, 30, 60000);
+    CHECK(w.flying);
+    const uint32_t parked = t;
+    run(0, 0, 300100);
+    CHECK(!w.flying && w.landedAt >= parked && w.landedAt < parked + 50);
+    // Back to an aircraft: starts again.
+    w.update(0, 0, flyingKt, false, false, t);
+    CHECK(!w.known() && !w.driving && !w.armed);
+  }
+  {
+    // The simulator, flying where no take-off was seen, is given one; not over one seen, nor driving.
+    TakeoffWatch w;
+    w.simulated(300000, 1000000);
+    CHECK(w.flying && w.takeoffAt == 700000 && w.elapsedMs(1000000) == 300000);
+    w.simulated(60000, 1000000);
+    CHECK(w.takeoffAt == 700000);
+    // Soon after power-on, as in the browser whose clock starts near nothing: still five minutes ago.
+    TakeoffWatch early;
+    early.simulated(300000, 5000);
+    CHECK(early.known() && early.elapsedMs(5000) == 300000 && early.elapsedMs(65000) == 360000);
+    TakeoffWatch car;
+    car.update(NAN, 0, flyingKt, true, false, 1000);
+    car.simulated(300000, 1000000);
+    CHECK(!car.known());
+    // A start on the runway, rolling before it has armed: a take-off to see, not one made up.
+    TakeoffWatch roll;
+    for (uint32_t ms = 1000; ms <= 4000; ms += 500) roll.update(0, 0, flyingKt, false, false, ms);
+    roll.update(70, 68, flyingKt, false, true, 6000);
+    roll.simulated(300000, 6000);
+    CHECK(!roll.known());
+    // One stale reading of nothing, as at a change of source, is no standstill: still given one.
+    TakeoffWatch stale;
+    stale.update(NAN, 0, flyingKt, false, false, 1000);
+    stale.update(99, 105, flyingKt, false, true, 1100);
+    stale.simulated(300000, 1100);
+    CHECK(stale.known());
+  }
+  {
+    // The timer: a tap starts it, a tap stops it, two quick taps clear it.
+    StopWatch w;
+    constexpr uint32_t twice = 400;
+    CHECK(!w.running && w.ms(5000) == 0);
+    w.tap(1000, twice);
+    CHECK(w.running && w.ms(61000) == 60000);
+    w.tap(61000, twice);
+    CHECK(!w.running && w.ms(90000) == 60000);
+    w.tap(70000, twice);  // On again, from where it stood.
+    CHECK(w.running && w.ms(75000) == 65000);
+    w.tap(80000, twice);
+    w.tap(80250, twice);  // Two quick taps, stopping it first: cleared.
+    CHECK(!w.running && w.ms(90000) == 0);
+    w.tap(80500, twice);  // A third tap after the pair starts it again.
+    CHECK(w.running);
+    w.tap(81000, twice), w.tap(81300, twice);
+    CHECK(!w.running && w.ms(99000) == 0);
+    w.tap(90000, twice), w.tap(90200, twice);  // Two quick taps at nothing: still nothing.
+    CHECK(!w.running && w.ms(99000) == 0);
+    w.tap(100000, twice), w.tap(100040, twice);  // One tap bouncing on the glass: started, not cleared.
+    CHECK(w.running && w.ms(110000) == 10000);
+  }
+}
 void drivingChecks() {
   // Proves ALR-187.
   auto inputs = [](bool driving, float heightFt) {
@@ -5588,8 +5724,9 @@ int main() {
   terrainClearanceChecks();
   prematureChecks();
   drivingChecks();
+  flightTimeChecks();
   escapeChecks();
   escapeAlertChecks();
-  std::puts("Alerts, flight director, legs, GPS, sky, position, glide, terrain clearance, premature descent and "
-            "escape checks passed.");
+  std::puts("Alerts, flight director, legs, GPS, sky, position, glide, terrain clearance, premature descent, "
+            "escape and flight time checks passed.");
 }

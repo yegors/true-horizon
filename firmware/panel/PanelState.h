@@ -167,6 +167,9 @@ AirGround airGroundState;
 inline float flyingSpeedKt() {
   return AirGround::flyingSpeedKt(aircraft.flapsStallKt);
 }
+// The take-off's time and the pilot's timer, for the clock on the flight display (FlightTimes.h).
+TakeoffWatch takeoffWatch;
+StopWatch stopWatch;
 // Whether the terrain alerts can work, and GPS altitude against the altimeter (noticeTerrain in PanelActions.h).
 TerrainNotice terrainNotice;
 GpsAltitudeCheck gpsAltitudeCheck;

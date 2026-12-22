@@ -190,9 +190,14 @@ void drawBootStatus() {
   else
     iconCheck(x0 + 7, barUpperBase + 1, good);
   text(b15s, x0 + 26, barUpperBase, bootHeadline, bootColour, Left, 1.5f);
+  // The hint in the room left of the checks: a size down when it is longer, then cut with three dots, never sliced
+  // through a letter (the nav panel beside the clock is 480 px).
   {
-    Clip hint(x0 + 26, barUpperBase + 2, right - total - 16 - (x0 + 26), 22);
-    text(b13, x0 + 26, barLowerBase, bootHint, dim);
+    int room = right - total - 16 - (x0 + 26);
+    if (textWidth(b13, bootHint) <= room)
+      text(b13, x0 + 26, barLowerBase, bootHint, dim);
+    else
+      textFit(b12, x0 + 26, barLowerBase, room, bootHint, dim);
   }
   int sx = right - total;
   label(sx, barUpperBase, trouble ? "TAP FOR DETAILS" : "SYSTEMS", trouble ? amber : dim);
