@@ -217,6 +217,14 @@ enum Action : uint8_t {
   AlertLogPage,          // arg: 0 the newer page of the log, 1 the older.
   CloseAlertLog,
   TimerTap,              // The clock's timer: start, stop; two quick taps set it back to nothing.
+  DirectShow,            // Direct-to's kinds of place. arg: a WaypointKind to show or hide, or 4 for all of them.
+  DirectView,            // Direct-to's list or map. arg: 0 the list, 1 the map.
+  DirectMapPick,         // A place on direct-to's map. arg: its row in the open list.
+  DirectMapZoom,         // arg: 0 out, 1 in.
+  DirectMapFit,          // The map back to what the list holds.
+  DirectMapTouch,        // Drag direct-to's map.
+  PlanReverse,           // The plan, last waypoint first.
+  PlanInsert,            // The next waypoint chosen goes in before the selected one.
 };
 struct Target {
   int16_t x, y, w, h;
@@ -458,6 +466,53 @@ inline void dataRow(int x0, int x1, int y, const char* name, const char* value, 
   rule(x0, x1, y + 12);
 }
 
+// ---- Lines for the maps (the moving map, direct-to's) ---------------------------------------
+// A line a few pixels wide, as a quadrilateral: thick strokes cost their bounding box.
+inline void band(float x0, float y0, float x1, float y1, float half, uint16_t c, unsigned a = opaque) {
+  float dx = x1 - x0, dy = y1 - y0, length = sqrtf(dx * dx + dy * dy);
+  if (length < .01f) return;
+  float nx = -dy / length * half, ny = dx / length * half;
+  const float q[8] = {x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny};
+  polygon(q, 4, c, a);
+}
+// Cuts a line to a rectangle. False when none of it is inside.
+inline bool cutLine(float& x0, float& y0, float& x1, float& y1, float l, float t, float r, float b) {
+  float t0 = 0, t1 = 1, dx = x1 - x0, dy = y1 - y0;
+  const float p[4] = {-dx, dx, -dy, dy}, q[4] = {x0 - l, r - x0, y0 - t, b - y0};
+  for (int i = 0; i < 4; i++) {
+    if (p[i] == 0) {
+      if (q[i] < 0) return false;
+      continue;
+    }
+    float u = q[i] / p[i];
+    if (p[i] < 0) {
+      if (u > t1) return false;
+      if (u > t0) t0 = u;
+    } else {
+      if (u < t0) return false;
+      if (u < t1) t1 = u;
+    }
+  }
+  float ax = x0 + t0 * dx, ay = y0 + t0 * dy;
+  x1 = x0 + t1 * dx;
+  y1 = y0 + t1 * dy;
+  x0 = ax;
+  y0 = ay;
+  return true;
+}
+// Dashes along a line, `on` pixels drawn and `off` left, counted from its start.
+inline void dashed(float x0, float y0, float x1, float y1, float on, float off, uint16_t c, unsigned a) {
+  float dx = x1 - x0, dy = y1 - y0, length = sqrtf(dx * dx + dy * dy);
+  if (length < 1) return;
+  float ux = dx / length, uy = dy / length;
+  float cx0 = x0, cy0 = y0, cx1 = x1, cy1 = y1;
+  if (!cutLine(cx0, cy0, cx1, cy1, float(clipL) - 4, float(clipT) - 4, float(clipR) + 4, float(clipB) + 4)) return;
+  float from = (cx0 - x0) * ux + (cy0 - y0) * uy, to = (cx1 - x0) * ux + (cy1 - y0) * uy, period = on + off;
+  for (float d = floorf(from / period) * period; d < to; d += period) {
+    float s = fmaxf(d, from), e = fminf(d + on, to);
+    if (e > s) line(x0 + ux * s, y0 + uy * s, x0 + ux * e, y0 + uy * e, c, a);
+  }
+}
 // ---- Icons, centred on (x, y) ---------------------------------------------------------------
 // Settings: a six-toothed gear in outline, with its hole.
 inline void iconGear(int x, int y, uint16_t c, float k = 1) {

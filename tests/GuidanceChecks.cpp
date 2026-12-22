@@ -3402,8 +3402,26 @@ void legChecks() {
   CHECK(plan.count == 2 && !strcmp(plan.points[0].ident, "C"));
   plan.remove(7);
   CHECK(plan.count == 2);
+  // Insert: before the waypoint at its index, the rest moving down; never beside itself, nor past the end.
+  CHECK(plan.insert(1, at("D", 43.5, -79.5)) && plan.count == 3 && !strcmp(plan.points[1].ident, "D") &&
+        !strcmp(plan.points[2].ident, "B"));
+  CHECK(!plan.insert(1, at("C", 44, -79)) && !plan.insert(2, at("D", 43.5, -79.5)) && !plan.insert(4, at("E", 1, 1)));
+  CHECK(plan.insert(3, at("E", 45, -79)) && plan.count == 4 && !strcmp(plan.points[3].ident, "E"));
+  // Reverse: the way home, and back again.
+  plan.reverse();
+  CHECK(!strcmp(plan.points[0].ident, "E") && !strcmp(plan.points[1].ident, "B") && !strcmp(plan.points[3].ident, "C"));
+  plan.reverse();
+  CHECK(!strcmp(plan.points[0].ident, "C") && !strcmp(plan.points[3].ident, "E"));
+  plan.remove(3);
+  plan.remove(1);
+  CHECK(plan.count == 2 && !strcmp(plan.points[1].ident, "B"));
   while (plan.count < planCapacity) CHECK(plan.add(at(plan.count & 1 ? "ODD" : "EVEN", 40 + plan.count, -80)));
-  CHECK(!plan.add(at("MORE", 10, 10)));
+  CHECK(!plan.add(at("MORE", 10, 10)) && !plan.insert(0, at("MORE", 10, 10)));
+  FlightPlan one{};
+  one.reverse();
+  CHECK(one.count == 0 && one.add(at("A", 43, -80)));
+  one.reverse();
+  CHECK(one.count == 1 && !strcmp(one.points[0].ident, "A"));
 
   // What the pilot reads.
   NorthReference north;

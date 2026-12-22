@@ -1145,52 +1145,7 @@ void prepareMap(uint32_t now) {
 }
 
 // ---- Drawing --------------------------------------------------------------------------------
-// A line a few pixels wide, as a quadrilateral: thick strokes cost their bounding box.
-inline void band(float x0, float y0, float x1, float y1, float half, uint16_t c, unsigned a = opaque) {
-  float dx = x1 - x0, dy = y1 - y0, length = sqrtf(dx * dx + dy * dy);
-  if (length < .01f) return;
-  float nx = -dy / length * half, ny = dx / length * half;
-  const float q[8] = {x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny};
-  polygon(q, 4, c, a);
-}
-// Cuts a line to a rectangle. False when none of it is inside.
-inline bool cutLine(float& x0, float& y0, float& x1, float& y1, float l, float t, float r, float b) {
-  float t0 = 0, t1 = 1, dx = x1 - x0, dy = y1 - y0;
-  const float p[4] = {-dx, dx, -dy, dy}, q[4] = {x0 - l, r - x0, y0 - t, b - y0};
-  for (int i = 0; i < 4; i++) {
-    if (p[i] == 0) {
-      if (q[i] < 0) return false;
-      continue;
-    }
-    float u = q[i] / p[i];
-    if (p[i] < 0) {
-      if (u > t1) return false;
-      if (u > t0) t0 = u;
-    } else {
-      if (u < t0) return false;
-      if (u < t1) t1 = u;
-    }
-  }
-  float ax = x0 + t0 * dx, ay = y0 + t0 * dy;
-  x1 = x0 + t1 * dx;
-  y1 = y0 + t1 * dy;
-  x0 = ax;
-  y0 = ay;
-  return true;
-}
-// Dashes along a line, `on` pixels drawn and `off` left, counted from its start.
-void dashed(float x0, float y0, float x1, float y1, float on, float off, uint16_t c, unsigned a) {
-  float dx = x1 - x0, dy = y1 - y0, length = sqrtf(dx * dx + dy * dy);
-  if (length < 1) return;
-  float ux = dx / length, uy = dy / length;
-  float cx0 = x0, cy0 = y0, cx1 = x1, cy1 = y1;
-  if (!cutLine(cx0, cy0, cx1, cy1, float(clipL) - 4, float(clipT) - 4, float(clipR) + 4, float(clipB) + 4)) return;
-  float from = (cx0 - x0) * ux + (cy0 - y0) * uy, to = (cx1 - x0) * ux + (cy1 - y0) * uy, period = on + off;
-  for (float d = floorf(from / period) * period; d < to; d += period) {
-    float s = fmaxf(d, from), e = fminf(d + on, to);
-    if (e > s) line(x0 + ux * s, y0 + uy * s, x0 + ux * e, y0 + uy * e, c, a);
-  }
-}
+// band, cutLine and dashed are PanelUi.h's: direct-to's map draws with them too.
 // The picture of the ground, turned and moved under this frame's view. Outside it, the map's dark.
 void drawMapGround() {
   int top = clipT, bottom = clipB < mapBottom ? clipB : mapBottom;

@@ -47,10 +47,12 @@ void loadPanelSettings() {
   }
   profiles::load();  // The aircraft flown, its figures and call sign (AircraftProfiles.h).
   // Stored waypoints are checked before anything is drawn from them.
-  if (prefs.getBytesLength("recents") == sizeof(recents)) {
-    prefs.getBytes("recents", recents, sizeof(recents));
+  // A list stored when Recent held fewer is read as far as it goes.
+  size_t recentBytes = prefs.getBytesLength("recents");
+  if (recentBytes && recentBytes <= sizeof(recents) && recentBytes % sizeof(Waypoint) == 0) {
+    prefs.getBytes("recents", recents, recentBytes);
     recentCount = prefs.getUChar("recent_n", 0);
-    if (recentCount > recentCapacity) recentCount = 0;
+    if (recentCount > recentBytes / sizeof(Waypoint)) recentCount = 0;
     for (unsigned i = 0; i < recentCount; i++)
       if (!sanitizeWaypoint(recents[i])) recentCount = 0;
   }
@@ -1767,14 +1769,12 @@ void act(Action action, int arg) {
     case JumpTo:
       if (!hasChosen) break;
       jumpTo(chosen);
-      recentCount = rememberWaypoint(recents, recentCount, recentCapacity, chosen);
-      storeRecents();
+      rememberRecent(chosen);
       break;
     case StartNear:
       if (!hasChosen) break;
       startNear(chosen);
-      recentCount = rememberWaypoint(recents, recentCount, recentCapacity, chosen);
-      storeRecents();
+      rememberRecent(chosen);
       break;
 
     case CloseDirect: page = Instrument; break;
@@ -1896,12 +1896,31 @@ void act(Action action, int arg) {
       break;
     case DirectActivate: activateDirect(); break;
     case AddToPlan:
-      if (hasChosen && plan.add(chosen)) {
-        planEdited();
-        // What was typed has done its work: the next key starts the next waypoint.
-        queryUsed = directTab == SearchList && *query;
+      // What was typed has done its work: the next key starts the next waypoint.
+      if (addChosenToPlan()) queryUsed = directTab == SearchList && *query;
+      break;
+    case PlanInsert:
+      if (planSelected >= 0 && plan.count < planCapacity) {
+        planInsertAt = planSelected;
+        *query = 0;  // A new search for the place to put in.
+        hitCount = 0;
+        showDirectTab(SearchList);
       }
       break;
+    case PlanReverse:
+      plan.reverse();
+      if (planSelected >= 0) planSelected = plan.count - 1 - planSelected;
+      planEdited();
+      break;
+    case DirectShow: showKind(arg == 4 ? -1 : arg); break;
+    case DirectView:
+      directMapShown = arg == 1;
+      fitDirectMap();
+      break;
+    case DirectMapPick: pickDirectRow(unsigned(arg)); break;  // No key does this: a tap on a mark (pickDirectMap).
+    case DirectMapZoom: zoomDirectMap(arg == 1); break;
+    case DirectMapFit: fitDirectMap(); break;
+    case DirectMapTouch: startDirectMapDrag(dragAtX, dragAtY); break;
     case PlanMove:
       if (planSelected >= 0) {
         planSelected = int(plan.move(unsigned(planSelected), arg ? 1 : -1));
@@ -2011,6 +2030,7 @@ void touchDown(int x, int y, uint32_t now) {
   heldRepeats = 0;
   directorDrag = NoDrag;
   mapDrag = NoMapDrag;
+  dmapDragging = false;
   dragAtX = x;
   dragAtY = y;
   touch.held = Target{};
@@ -2068,6 +2088,10 @@ void touchMove(int x, int y) {
     dragMap(x, y);
     return;
   }
+  if (dmapDragging) {
+    dragDirectMap(x, y);
+    return;
+  }
   if (mapDrag == ProfileDrag) {
     int before = director.selectedAltitude;
     setAltitudeFromProfile(y);
@@ -2100,13 +2124,16 @@ void touchUp() {
   // A tap on the map that never moved picks the place under it.
   if (mapDrag == PanDrag && !mapMoved && page == MapPage) pickPlace(mapDownX, mapDownY);
   mapDrag = NoMapDrag;
+  // So does a tap on direct-to's map, held as a finger holds one: a brush picks nothing.
+  if (dmapDragging && !dmapMoved && page == Direct && directMapOpen() && held >= tapLeastMs) pickDirectMap(dmapDownX, dmapDownY);
+  dmapDragging = false;
   touch.down = touch.dragging = touch.repeating = touch.horizon = false;
   heldRepeats = 0;
 }
 // True while the finger now down will do something as it lifts: the frame after the lift is
 // then worth hurrying.
 inline bool liftActs() {
-  return touch.down && ((directorDrag != NoDrag && !dragMoved) || (mapDrag == PanDrag && !mapMoved));
+  return touch.down && ((directorDrag != NoDrag && !dragMoved) || (mapDrag == PanDrag && !mapMoved) || (dmapDragging && !dmapMoved));
 }
 // Call every pass while the finger is down: a held +/- key keeps stepping.
 void touchHeld(uint32_t now) {
@@ -2145,7 +2172,7 @@ void prepareFrame(uint32_t now) {
     PerfTimer t{30};
     prepareFlight(now);
   }
-  else if (page == Direct && directTab == NearestList && now - nearbyAt > 3000)
+  else if (page == Direct && directTab == NearestList && (now - nearbyAt > 3000 || nearbyShown != nearestShow))
     refreshNearby();
   else if (page == Approaches && approachPage.view == NearestApproaches && now - approachPage.nearAt > 5000)
     refreshApproachNearest();

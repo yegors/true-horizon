@@ -234,7 +234,7 @@ inline float altitudeOffset(int hundredths) {
 FlightPlan plan{};
 ActiveLeg leg;
 NorthReference north;
-constexpr unsigned recentCapacity = 5;
+constexpr unsigned recentCapacity = 15;  // Three pages of Recent. Five before 2026-12-22: a shorter list stored is kept.
 Waypoint recents[recentCapacity]{};
 unsigned recentCount = 0;
 
