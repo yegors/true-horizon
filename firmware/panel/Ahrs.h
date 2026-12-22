@@ -321,6 +321,41 @@ struct AirTempFeed {
   static constexpr float learnMs = 60000;        // As AltitudeHandover's: a minute.
   static constexpr float limitC = 40;            // Further apart than this, one of the two is wrong.
   static constexpr uint32_t takeBackMs = 2000;   // A returning SHT41 reads this long before it is used.
+  // The SHT41 doubted (SNS-179). The pod's box sits beside it and reads warmer by an offset learned over a
+  // minute. The box is slow, and the two do not part by `doubtC` more than that offset inside a minute unless
+  // one of them is wrong; the box has no way to be wrong so quickly, and the SHT41 has: water on it, or a
+  // fault. Then the box stands in, corrected by the offset as it was, and nothing is learned from the SHT41
+  // until the two are back within `doubtC` / 2 for `takeBackMs`. An SHT41 reading 20 degrees warm was used as
+  // it read, with nothing said, and the true airspeed 3 % out with it (Flights flt-oat-warm).
+  //   The air itself changes faster than the box follows in a climb, a descent or a change of speed: the
+  //   SHT41 goes with it at once, some 2 C a thousand feet and the heat of the air it slows, and the box
+  //   minutes later. So what the two may part by grows with how far the altitude and that heat have moved
+  //   inside the same minute (`lapseC` a thousand feet, more than the air ever gives), and the doubt is for
+  //   steady flight. Without it, a dive of 18,000 fpm had a good SHT41 doubted, and the heading's reference
+  //   34 degrees out for it (Flights cov-inverted).
+  //   Past the limit for `doubtHoldMs` before it is doubted, and nothing is learned from it meanwhile: one
+  //   reading is not a fault. And what was learned beside an SHT41 is not kept across a minute without it
+  //   (the pod off and cooled, its box then settling somewhere else): the offset starts again when it is
+  //   back, as there is nothing left to doubt it by. Kept, a pod back after ten minutes off had a good SHT41
+  //   doubted for the hour that followed.
+  static constexpr float doubtC = 8, lapseC = 3;
+  static constexpr uint32_t doubtHoldMs = 3000;
+  bool probeDoubted = false;
+  uint32_t probeAgreedFrom = 0, movedAt = 0, probeOverFrom = 0, probeLostAt = 0;
+  float altLagFt = NAN, ramLagC = NAN;  // The pressure altitude and the slowed air's heat, a minute behind.
+  // How far the two may part just now.
+  float doubtAllowed(uint32_t now, float indicated, float hPa) {
+    bool pressure = isfinite(hPa) && hPa > 0;
+    float altFt = pressure ? 145366.45f * (1 - powf(hPa / 1013.25f, .190284f)) : NAN;
+    float tas = isfinite(indicated) && pressure ? trueAirspeed(indicated, hPa) * .514444f : 0;
+    float ramC = tas * tas / 2010;  // v^2 / 2 cp.
+    float k = movedAt ? 1 - expf(-float(uint32_t(now - movedAt)) / learnMs) : 1;
+    movedAt = now ? now : 1;
+    if (isfinite(altFt)) altLagFt = isfinite(altLagFt) ? altLagFt + k * (altFt - altLagFt) : altFt;
+    ramLagC = isfinite(ramLagC) ? ramLagC + k * (ramC - ramLagC) : ramC;
+    float moved = isfinite(altFt) && isfinite(altLagFt) ? fabsf(altFt - altLagFt) : 0;
+    return doubtC + lapseC * moved / 1000 + fabsf(ramC - ramLagC);
+  }
   float chipOffsetC = 0, cabinOffsetC = 0;       // Each chip less the SHT41.
   bool chipLearned = false, cabinLearned = false;
   bool probeSeen = false, probeReading = false;  // The SHT41 has reported since power-on; reports now.
@@ -343,10 +378,37 @@ struct AirTempFeed {
   // with no current reading. `hPa` the static pressure, `indicated` the indicated airspeed (NAN without).
   void update(uint32_t now, float indicated, float hPa, float probeC, float chipC, float cabinC) {
     bool probe = isfinite(probeC), first = probe && !probeSeen;
-    if (probe && !probeReading) probeFrom = now;
+    if (probe && !probeReading) {
+      probeFrom = now;
+      if (probeLostAt && uint32_t(now - probeLostAt) >= uint32_t(learnMs)) chipLearned = false;  // Learned afresh.
+    }
+    if (!probe && probeReading) probeLostAt = now ? now : 1;
     probeReading = probe;
-    if (probe) {
-      probeSeen = true;
+    float allowed = doubtAllowed(now, indicated, hPa);
+    bool over = false;  // Past the limit now, doubted yet or not: nothing is learned from it.
+    if (probe && chipLearned && isfinite(chipC)) {
+      float off = fabsf(chipC - probeC - chipOffsetC);
+      over = off > allowed;
+      if (!over)
+        probeOverFrom = 0;
+      else if (!probeOverFrom)
+        probeOverFrom = now ? now : 1;
+      if (!probeDoubted && over && uint32_t(now - probeOverFrom) >= doubtHoldMs) probeDoubted = true, probeAgreedFrom = 0;
+      if (probeDoubted) {
+        if (off > allowed / 2)
+          probeAgreedFrom = 0;
+        else if (!probeAgreedFrom)
+          probeAgreedFrom = now ? now : 1;
+        else if (uint32_t(now - probeAgreedFrom) >= takeBackMs)
+          probeDoubted = false;
+      }
+    } else if (!probe || !isfinite(chipC)) {
+      probeDoubted = false;  // Nothing to doubt, or nothing to doubt it by.
+      probeOverFrom = 0;
+    }
+    if (probeDoubted) probe = false;
+    if (probe) probeSeen = true;
+    if (probe && !over) {
       learn(chipOffsetC, chipLearned, chipAt, chipC - probeC, now);
       learn(cabinOffsetC, cabinLearned, cabinAt, cabinC - outsideAir(indicated, hPa, probeC).celsius, now);
     }

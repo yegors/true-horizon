@@ -58,7 +58,10 @@ void applyCabinMount(const Mount&) {}
 double cabinDownAt(uint32_t) {
   return NAN;
 }
-void setAttitudeSpeed(float, float, float, float) {}
+float lastAttitudeSpeed = NAN;  // What the attitude filter was last given, m/s.
+void setAttitudeSpeed(float metresPerSecond, float, float, float) {
+  lastAttitudeSpeed = metresPerSecond;
+}
 bool backlight() {
   return true;
 }
@@ -1222,7 +1225,7 @@ void simulatorScenes() {
   press(SimThrottle, 1);
   assert(flight.throttle > 0 && flight.throttle < 1 && flight.throttle == flight.cruiseThrottle);
   // A fault's whole row is its switch, and Clear all is there only while one is set. The faults are under
-  // a tab for each sensor now (there are 41, where there were nine rows), so each is reached by its tab
+  // a tab for each sensor now (there are 42, where there were nine rows), so each is reached by its tab
   // and its row there, not by its place in one list.
   paint();
   assert(targetFor(ClearFaults, -1) < 0);
@@ -1460,6 +1463,8 @@ void settingsScenes() {
     if (row == podStaticRow) save("settings-systems-static");
     if (row == laserRow) save("settings-systems-laser");
     if (row == pitotRow) save("settings-systems-pitot");
+    if (row == secondAirRow) save("settings-systems-airspeed-check");
+    if (row == podPowerRow) save("settings-systems-pod-battery");
     if (row == airRow) save("settings-systems-air");
     if (row == batteryRow) save("settings-systems-battery-unread");
     if (row == terrainRow) save("settings-systems-terrain");
@@ -1597,6 +1602,130 @@ void settingsScenes() {
       assert(rowValue(pane(pitotRow), "Differential") == "124 Pa");
     }
     hostPod = podWas;
+    // Proves SNS-181.
+    // An MK1-B pod, by what it says of its board (PodLink::Board): its two airspeed sensors and its cell
+    // each have a row, with which sensor answers and why the laser's switch is off. An MK1 pod has neither,
+    // and they read as not installed.
+    {
+      auto line = [](int row) { return systemLine(row, framePod); };
+      paint();
+      assert(!strcmp(line(pitotRow).name, "Pitot") && !strcmp(line(secondAirRow).status, "Not installed") &&
+             !strcmp(line(podPowerRow).status, "Not installed"));
+      PodLink::Board& b = hostPod.reply.board;
+      b.hardware = PodLink::Mk1B;
+      b.airState = PodLink::AirBoth;
+      b.power = PodLink::LaserPowered | PodLink::CellRead;
+      b.cellMv = 3920, b.cellMa = 310;
+      b.firstPa = 1012.4f, b.secondPa = 1001.6f, b.zeroPa = 8.2f;
+      std::vector<std::string> seen = pane(pitotRow);
+      assert(!strcmp(line(pitotRow).name, "Airspeed") && !strcmp(line(pitotRow).status, "Receiving"));
+      assert(rowValue(seen, "State") == "Both agree" && rowValue(seen, "MS5525 reads") == "1,012 Pa" &&
+             rowValue(seen, "Its zero, by the SDP33") == "8 Pa" && rowValue(seen, "SDP33 reads") == "1,002 Pa");
+      save("settings-systems-airspeed-mk1b");
+      seen = pane(secondAirRow);
+      assert(!strcmp(line(secondAirRow).status, "Receiving") && rowValue(seen, "Apart by") == "3 Pa" &&
+             rowValue(seen, "Apart is over") == "110 Pa");
+      save("settings-systems-airspeed-check-mk1b");
+      // Apart: neither answers, and both rows say which it disagrees with.
+      b.airState = PodLink::AirApart, b.secondPa = 760;
+      seen = pane(pitotRow);
+      assert(rowValue(seen, "State") == "Neither: the two disagree" && !strcmp(line(pitotRow).status, "Disagrees with SDP33") &&
+             !strcmp(line(secondAirRow).status, "Disagrees with MS5525"));
+      // The first silent, the second answering for it; then past the second's range, the first alone.
+      b.airState = PodLink::AirSecondAlone, b.firstPa = NAN;
+      paint();
+      assert(!strcmp(line(pitotRow).status, "No data") && !strcmp(line(secondAirRow).status, "Answers for MS5525"));
+      b.airState = PodLink::AirFirstAlone, b.firstPa = 1620, b.secondPa = 1500;
+      assert(rowValue(pane(pitotRow), "State") == "MS5525 alone: past the SDP33's range" &&
+             !strcmp(line(secondAirRow).status, "Past its range"));
+      b.secondPa = NAN;
+      assert(rowValue(pane(pitotRow), "State") == "MS5525 alone: SDP33 silent" && !strcmp(line(secondAirRow).status, "No data"));
+      // The cell: its voltage, low in amber, and the laser's switch with the reason it is off.
+      seen = pane(podPowerRow);
+      assert(rowValue(seen, "Cell") == "3.92 V" && rowValue(seen, "Current") == "310 mA" && rowValue(seen, "Laser switch") == "On" &&
+             !strcmp(line(podPowerRow).status, "Good") && line(podPowerRow).colour == good);
+      save("settings-systems-pod-battery-mk1b");
+      b.cellMv = 3480, b.power = PodLink::CellRead | PodLink::CellLow;
+      seen = pane(podPowerRow);
+      assert(rowValue(seen, "Cell") == "3.48 V" && rowValue(seen, "Laser switch") == "Off: cell low" &&
+             !strcmp(line(podPowerRow).status, "Low") && line(podPowerRow).colour == amber);
+      assert(rowValue(pane(laserRow), "State") == "Switched off" && rowValue(textsDrawn(), "Power switch") == "Off: cell low");
+      b.power = 0;
+      assert(rowValue(pane(podPowerRow), "Laser switch") == "Off: no cell reading" && !strcmp(line(podPowerRow).status, "No data"));
+      b.power = PodLink::OnUsb | PodLink::CellRead, b.cellMv = 4100;
+      assert(rowValue(pane(podPowerRow), "Laser switch") == "Off: on USB" && rowValue(textsDrawn(), "Power from") == "USB");
+      // The first sensor repeating itself still sends a figure, and is not used: its row says so, and is not
+      // green. With the second answering for it, the same.
+      b.power = PodLink::LaserPowered | PodLink::CellRead, b.cellMv = 3920;
+      b.airState = PodLink::AirNone, b.firstPa = 1620, b.secondPa = 1500;
+      paint();
+      assert(!strcmp(line(pitotRow).status, "Repeats itself") && line(pitotRow).colour == amber);
+      b.airState = PodLink::AirSecondAlone, b.secondPa = 1100;
+      paint();
+      assert(!strcmp(line(pitotRow).status, "Repeats itself") && !strcmp(line(secondAirRow).status, "Answers for MS5525"));
+      // Past the top of its range: said, with the pressure it stops at.
+      b.airState = PodLink::AirNone, b.flags = PodLink::FirstOverRange, b.firstPa = 6895, b.secondPa = 1500;
+      assert(rowValue(pane(pitotRow), "MS5525 reads") == "Over 6,895 Pa" && !strcmp(line(pitotRow).status, "Past its range"));
+      b.flags = 0;
+      // The laser's row in the list says what the height box does: held off by the pod's switch, or taken
+      // for stuck, it is not ranging.
+      b.power = PodLink::CellRead;
+      paint();
+      assert(!strcmp(line(laserRow).status, "Switched off") && line(laserRow).colour == amber);
+      b.power = PodLink::LaserPowered | PodLink::CellRead;
+      laserRepeat.stuck = true;
+      paint();
+      assert(!strcmp(line(laserRow).status, "Repeats one range") && rowValue(pane(laserRow), "State") == "Repeats one range");
+      laserRepeat = LaserRepeat{};
+      // The pod no longer answering: it is still an MK1-B, by its last word, and its rows keep their names.
+      {
+        const PodStatus answering = hostPod;
+        hostPod.receivedAt = 0;
+        paint();
+        assert(!strcmp(line(pitotRow).name, "Airspeed") && !strcmp(line(pitotRow).status, "No data") &&
+               !strcmp(line(secondAirRow).status, "No data") && !strcmp(line(podPowerRow).status, "No data"));
+        assert(rowValue(pane(laserRow), "State") == "Pod offline");
+        hostPod = answering;
+        paint();
+      }
+      // The Sensor pod page lists all six, each with the word Systems gives it.
+      b.power = PodLink::LaserPowered | PodLink::CellRead, b.airState = PodLink::AirBoth, b.firstPa = 1012, b.secondPa = 1002;
+      tab = PodTab;
+      paint();
+      seen = textsDrawn();
+      for (int i = podFirstRow; i < systemRows; i++) assert(rowValue(seen, line(i).name) == line(i).status);
+      save("settings-pod-mk1b");
+      checkGuards("the MK1-B's sensor pod page");
+      tab = SystemsTab;
+    }
+    hostPod = podWas;
+    // Proves ALR-199.
+    // AIRSPEED FAIL's line, by what the pod says of its airspeed: none; its two sensors apart; or past the
+    // top of the first one's range, with how fast that is.
+    {
+      const PanelAlerts alertsWas = alerts;
+      const PodLink::Board boardWas = podBoard;
+      const bool freshWas = podBoardFresh;
+      alerts.text = "AIRSPEED FAIL", alerts.level = PanelAlerts::Caution;
+      podBoard = PodLink::Board{}, podBoardFresh = true;
+      podBoard.hardware = PodLink::Mk1B;
+      assert(!strcmp(alertDetailNow(), "No airspeed " DOT " no stall warning"));
+      podBoard.airState = PodLink::AirApart;
+      assert(!strcmp(alertDetailNow(), "Airspeed sensors disagree " DOT " no stall warning"));
+      podBoard.airState = PodLink::AirNone, podBoard.flags = PodLink::FirstOverRange, podBoard.firstPa = 6895;
+      assert(!strcmp(alertDetailNow(), "Past the airspeed sensor's range " DOT " over 206 kt"));
+      assert(!lineGrammar(alertDetailNow()));
+      alerts = alertsWas, podBoard = boardWas, podBoardFresh = freshWas;
+    }
+    // An MK1 pod again, answering and then not: its two rows it never had say so either way.
+    paint();
+    assert(!strcmp(systemLine(pitotRow, framePod).name, "Pitot") && !strcmp(systemLine(secondAirRow, framePod).status, "Not installed"));
+    hostPod.receivedAt = 0;
+    paint();
+    assert(!strcmp(systemLine(pitotRow, framePod).name, "Pitot") && !strcmp(systemLine(secondAirRow, framePod).status, "Not installed") &&
+           !strcmp(systemLine(podPowerRow, framePod).status, "Not installed"));
+    hostPod = podWas;
+    paint();
     // Proves SNS-059.
     // Calibrate: the pitot zero's card says it is collecting, then that the zero is saved, or why it failed.
     tab = CalibrateTab;
@@ -1952,6 +2081,21 @@ void settingsScenes() {
     paint();
   }
 
+  // Proves SNS-183.
+  // With no airspeed, the attitude filter is given the GPS's whole speed: 20 kt over the ground and 18,000 fpm
+  // down is 179 kt along the path, not 20. With an airspeed it is given that.
+  {
+    const float iasWas = liveIas, knotsWas = gps.knots, climbWas = gps.climbFpm;
+    assert(live && gps.hasFix());
+    liveIas = NAN, gps.knots = 20, gps.climbFpm = -18000;
+    feedAttitudeSpeed();
+    assert(fabsf(lastAttitudeSpeed / .514444f - hypotf(20, 18000 / 101.27f)) < .5f);
+    liveIas = 150;
+    feedAttitudeSpeed();
+    assert(fabsf(lastAttitudeSpeed / .514444f - (isfinite(airTemp.ratio) ? airTemp.tasKt(150) : 150)) < .5f);
+    liveIas = iasWas, gps.knots = knotsWas, gps.climbFpm = climbWas;
+    feedAttitudeSpeed();
+  }
   // Proves part of SNS-058, SNS-103.
   // Moving: the pitot zero is refused.
   gps.knots = 14;
@@ -6395,6 +6539,32 @@ void simulatorSensorChecks() {
               x, pegged, windHeadKt());
   }
   save("flight-wind-ahead");
+  // Proves SNS-182.
+  // With the simulator flying, Systems and the Sensor pod page show its pod, the one the instruments read:
+  // an MK1-B by its own account, its cell read. Not the paired pod, and without the key that forgets that one.
+  {
+    Page pageWas = page;
+    Tab tabWas = tab;
+    int rowWas = systemRow;
+    assert(!live && &shownPod() == &simSensors.pod);
+    page = Settings, tab = PodTab;
+    paint();
+    std::vector<std::string> seen = textsDrawn();
+    assert(std::count(seen.begin(), seen.end(), "Simulated pod") == 1 && targetFor(ForgetPod, -1) < 0);
+    assert(rowValue(seen, "Pod battery") == "Good" && rowValue(seen, "Protocol") == "v7");
+    save("settings-pod-simulated");
+    tab = SystemsTab, systemRow = podPowerRow;
+    paint();
+    seen = textsDrawn();
+    assert(rowValue(seen, "Cell") == "3.90 V" && rowValue(seen, "Laser switch") == "On");
+    systemRow = pitotRow;
+    paint();
+    seen = textsDrawn();
+    assert(std::count(seen.begin(), seen.end(), "MS5525DSO " DOT " pitot, the whole range") == 1);
+    save("settings-systems-airspeed-simulated");
+    page = pageWas, tab = tabWas, systemRow = rowWas;
+    paint();
+  }
   mount = kept;
   fixtureReadings = true;
   if (failures == before) puts("Simulator: its sensors, through the panel's processing, read as the aircraft flies.");

@@ -1079,6 +1079,23 @@ void alertChecks() {
     in.ias = 171;  // Two knots of hysteresis.
     a.update(in, 700);
     CHECK(is(a.text, "OVERSPEED"));
+    // Proves ALR-204.
+    // No airspeed, because the sensor is past the top of its range at 206 kt: at least that fast, and the
+    // warning stays. Not for a range that ends under VNE, nor with no airspeed for any other reason.
+    in.ias = NAN, in.iasAtLeast = 206;
+    a.update(in, 750);
+    CHECK(is(a.text, "OVERSPEED") && a.level == PanelAlerts::Warning);
+    in.iasAtLeast = 150;
+    a.update(in, 760);
+    CHECK(!is(a.text, "OVERSPEED"));
+    in.iasAtLeast = NAN;
+    a.update(in, 770);
+    CHECK(!is(a.text, "OVERSPEED"));
+    in.ias = 173;
+    a.update(in, 780);
+    CHECK(is(a.text, "OVERSPEED"));
+    in.ias = 171;
+    a.update(in, 790);
     in.ias = 120;
     a.update(in, 800);
     CHECK(!a.text);
@@ -2422,7 +2439,7 @@ void alertChecks() {
   // once however long it stays. A caution that lasts as long as its cause is said again every 10 s.
   {
     // Proves ALR-030, ALR-059, ALR-062, ALR-067, ALR-082, ALR-087, ALR-091, ALR-093.
-    // Proves ALR-095, ALR-099, ALR-110, ALR-112.
+    // Proves ALR-095, ALR-099, ALR-110, ALR-112, ALR-198, ALR-201.
     struct Raised {
       const char* text;
       PanelAlerts::Level level;
@@ -2434,6 +2451,8 @@ void alertChecks() {
         {"ATTITUDE FAIL", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.attitudeFail = true; }},
         {"ATT DISAGREE", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.attDisagree = true; }},
         {"POD LOST", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.podLost = true; }},
+        {"AIRSPEED FAIL", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.airspeedFail = true; }},
+        {"POD BATTERY", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.podBattery = true; }},
         {"ALT DISAGREE", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.altDisagree = true; }},
         {"GPS INTERFERENCE", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.gpsInterference = true; }},
         {"TERRAIN FAIL", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.terrainFailed = true; }},

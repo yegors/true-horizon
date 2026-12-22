@@ -380,6 +380,110 @@ int main() {
     feed.update(t += 100, ias, NAN, probe, chip, cabin);
     CHECK(!isfinite(feed.ratio));  // No pressure either.
 
+    // Proves SNS-179.
+    // The SHT41 doubted. Beside the pod's box for two minutes, 6 C under it; then it reads 20 C warm, and the
+    // box has not moved. After 3 s of that, not before, the box stands in, corrected, and the temperature
+    // given is the still air's again; nothing is learned from the SHT41 from its first wrong reading.
+    {
+      auto steady = [&](AirTempFeed& f, uint32_t& at, float seconds, float probeNow, float chipNow) {
+        for (uint32_t end = at + uint32_t(seconds * 1000); at < end;) f.update(at += 100, ias, hPa, probeNow, chipNow, cabin);
+      };
+      AirTempFeed doubt;
+      uint32_t at = 1000;
+      steady(doubt, at, 120, probe, chip);
+      CHECK(doubt.source == AirTempSource::Probe && !doubt.probeDoubted);
+      steady(doubt, at, 2.9f, probe + 20, chip);
+      CHECK(!doubt.probeDoubted && fabsf(doubt.chipOffsetC - 6) < 0.01f);  // One reading, or 2.9 s of them, is not it.
+      steady(doubt, at, .2f, probe + 20, chip);
+      std::printf("outside air: an SHT41 reading 20 C warm is doubted, %.2f C given for %.2f\n", doubt.celsius, still);
+      CHECK(doubt.probeDoubted && doubt.source == AirTempSource::PodChip && fabsf(doubt.celsius - still) < 0.05f);
+      steady(doubt, at, 60, probe + 20, chip);
+      CHECK(doubt.probeDoubted && fabsf(doubt.chipOffsetC - 6) < 0.01f);  // Nothing learned from it meanwhile.
+      // Back to 6 C out is not back: within half the limit, 4 C, for 2 s.
+      steady(doubt, at, 10, probe + 6, chip);
+      CHECK(doubt.probeDoubted);
+      steady(doubt, at, 1.9f, probe + 3, chip);
+      CHECK(doubt.probeDoubted);
+      steady(doubt, at, .3f, probe + 3, chip);
+      CHECK(!doubt.probeDoubted && doubt.source == AirTempSource::Probe);
+      // The limit is 8 C in steady flight: 7 is not doubted, 9 is.
+      AirTempFeed edge;
+      at = 1000;
+      steady(edge, at, 120, probe, chip);
+      steady(edge, at, 5, probe + 7, chip);
+      CHECK(!edge.probeDoubted);
+      AirTempFeed past;
+      at = 1000;
+      steady(past, at, 120, probe, chip);
+      steady(past, at, 5, probe + 9, chip);
+      CHECK(past.probeDoubted);
+      // A slow change, the box warming 10 C in 10 minutes as in the sun: followed, never doubted.
+      bool ever = false;
+      for (int i = 0; i < 6000; i++) {
+        doubt.update(at += 100, ias, hPa, probe, chip + i / 600.f, cabin);
+        ever |= doubt.probeDoubted;
+      }
+      CHECK(!ever && doubt.source == AirTempSource::Probe);
+      // A descent of 6,000 fpm from 12,000 ft to 3,000 at 2 C a thousand feet, the box following over three
+      // minutes: the SHT41 is right and the box is behind, by up to 14 C, and it is not doubted. In one of
+      // 1,000 fpm the limit has grown by 3 C, no more: 13 C out is doubted there.
+      auto pressureAt = [](float ft) { return 1013.25f * powf(1 - ft / 145366.45f, 1 / .190284f); };
+      auto descend = [&](float fpm, float wrongBy, float& behind) {
+        AirTempFeed f;
+        uint32_t t = 1000;
+        float altFt = 12000, airC = -9, boxC = airC + 6;
+        for (int i = 0; i < 1200; i++) f.update(t += 100, ias, pressureAt(altFt), airC, boxC, NAN);
+        bool doubted = false;
+        behind = 0;
+        for (int i = 0; i < 900; i++) {
+          altFt -= fpm / 600, airC += fpm / 600 * .002f;
+          boxC += (airC + 6 - boxC) * (.1f / 180);
+          f.update(t += 100, ias, pressureAt(altFt), airC + (i > 600 ? wrongBy : 0), boxC, NAN);
+          doubted |= f.probeDoubted;
+          behind = fmaxf(behind, airC + 6 - boxC);
+        }
+        return doubted;
+      };
+      float behind = 0, unused = 0;
+      CHECK(!descend(6000, 0, behind) && behind > 8);
+      std::printf("outside air: in a 6,000 fpm descent the box is %.1f C behind the SHT41, which is not doubted\n", behind);
+      CHECK(descend(1000, 13, unused) && !descend(1000, 0, unused));
+      // The speed going from 100 kt to 300 at once: the air the SHT41 slows warms it 10 C more, the box not
+      // yet, and it is not doubted.
+      AirTempFeed fast;
+      at = 1000;
+      steady(fast, at, 120, probe, chip);
+      float ram = sq(trueAirspeed(300, hPa) * .514444f) / 2010 - sq(trueAirspeed(100, hPa) * .514444f) / 2010;
+      bool doubtedFast = false;
+      for (int i = 0; i < 100; i++) {
+        fast.update(at += 100, i ? 300 : ias, hPa, probe + ram, chip, cabin);
+        doubtedFast |= fast.probeDoubted;
+      }
+      CHECK(ram > 9 && !doubtedFast);
+      // Nothing to doubt it by, or nothing to doubt: no box, and the doubt ends when the SHT41 stops reading.
+      AirTempFeed alone;
+      alone.update(1000, ias, hPa, probe, NAN, cabin);
+      for (uint32_t t = 1100; t < 6000; t += 100) alone.update(t, ias, hPa, probe + 20, NAN, cabin);
+      CHECK(!alone.probeDoubted && alone.source == AirTempSource::Probe);
+      steady(past, at, .2f, NAN, chip);
+      CHECK(!past.probeDoubted);
+      // A minute and more without the SHT41 (the pod off, its box cooled): what was learned beside it is not
+      // kept, and it is not doubted when it is back 7 C from where the box and it were.
+      AirTempFeed back;
+      at = 1000;
+      steady(back, at, 120, probe, chip);
+      steady(back, at, 61, NAN, NAN);
+      steady(back, at, 10, probe, chip + 9);
+      CHECK(!back.probeDoubted && back.source == AirTempSource::Probe && fabsf(back.chipOffsetC - 15) < 1);
+      // Away for a few seconds only, the offset stands, and the same 9 C is doubted.
+      AirTempFeed blink;
+      at = 1000;
+      steady(blink, at, 120, probe, chip);
+      steady(blink, at, 5, NAN, NAN);
+      steady(blink, at, 10, probe, chip + 9);
+      CHECK(blink.probeDoubted);
+    }
+
     // Never an SHT41 since power-on: the pod's chip as it reads, warm; the cabin's shown but not flown by.
     AirTempFeed bare;
     bare.update(1000, ias, hPa, NAN, chip, cabin);

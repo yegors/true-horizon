@@ -97,6 +97,7 @@ bool* fault(const std::string& what) {
   if (what == "pod-restart") return &f.podRestart;
   if (what == "pod-bus") return &f.podBus;
   if (what == "pod-cell") return &f.cell;
+  if (what == "pod-monitor") return &f.cellMonitor;
   return nullptr;
 }
 bool alertUp(const std::string& text) {

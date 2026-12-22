@@ -68,5 +68,19 @@ function checkLayout(html) {
     if (panel.get(150 + i) !== normal) fail(`fault ${i} was not put back`);
   }
   if (seen.size !== groups) fail("a fault group is empty");
+  // The Faults tab's keys to the panel's own pages (WebPanel.cpp): the simulator's page with a group's tab
+  // open, and the group's sensor in Settings, Systems, or the Sensor pod page for the pod's.
+  const PAGE = 101, TAB = 102, SIMULATOR = 7, SETTINGS = 1, SYSTEMS = 2, POD = 4, code = c => c.charCodeAt(0);
+  for (let g = 0; g < groups; g++) {
+    panel.command(code("z"), g);
+    if (panel.get(PAGE) !== SIMULATOR || panel.get(460) !== g) fail(`the simulator's page did not open at group ${g}`);
+    const row = panel.get(450 + g);
+    panel.command(code("y"), row);
+    if (panel.get(PAGE) !== SETTINGS || panel.get(TAB) !== (row < 0 ? POD : SYSTEMS)) fail(`group ${g} has no page for its sensor`);
+    panel.tick((now += 33));
+  }
+  panel.command(code("z"), groups);  // A group that is not there: the page opens, its tab stays.
+  if (panel.get(460) !== groups - 1) fail("a group past the last was taken");
+  panel.command(code("F"), 0);
   console.log(`smoke test passed: ${colours.size} colours after 300 frames, ${faults} faults in ${groups} groups`);
 })().catch(e => fail(e.stack || e));

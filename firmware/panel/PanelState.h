@@ -62,6 +62,7 @@ PressureFilter altitudeTape;
 LaserHeight laserHeight;
 AglTracker aglTracker;
 HeightKeeper heightKeeper;
+LaserRepeat laserRepeat;
 HeadingSolution cabinHeading;
 HeadingRibbon headingRibbon;
 FieldCheck fieldCheck;  // The magnetometer's field against the world's model (AirInstruments.h).
@@ -130,6 +131,9 @@ AirTempFeed airTemp;
 // had one (it never reported AirTemp), whose true airspeed has always come from a stand-in.
 const char* airTempStandIn = nullptr;
 const char *iasState = "LINKING", *aglState = "LINKING";
+// What the pod says of its own board in its latest reply (PodLink::Board): only while it answers.
+PodLink::Board podBoard{};
+bool podBoardFresh = false;
 uint32_t iasDropouts = 0;
 
 bool live = true, paused = false, csv = false;

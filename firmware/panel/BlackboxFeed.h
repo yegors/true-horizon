@@ -24,6 +24,7 @@ struct Feed {
   uint32_t podBoot = 0, podUpMs = 0;         // The radio's pod: the number of its start, and how long it had been up.
   bool podBootKnown = false;
   uint8_t podBus = 0;                        // The times the pod had started its sensors' bus again, as last said.
+  uint8_t podAir = 0, podPower = 0;          // An MK1-B's airspeed pair and power bits, as last noted.
   char podId[18] = "";
   uint32_t gpsKept = 0, skyAt = 0, gpsAidedAt = 0;  // The receiver's epochs written, its sky, its aiding.
   bool gpsLive = false, gpsIntegrity = false, gpsSoftware = false;
@@ -283,6 +284,24 @@ inline void noteChanges(uint32_t now, const Shown& s, const PodStatus& pod) {
       } else if (h.busRecoveries != f.podBus) {
         f.podBus = h.busRecoveries;
         logNote("Pod: its sensors' bus fell silent, started again %u times", unsigned(h.busRecoveries));
+      }
+      // An MK1-B's own board (PodLink::Board), each time it changes: which airspeed sensor answers, its cell
+      // low or not with the voltage, and its laser's switch. With nothing kept, a flight's log said only that
+      // the airspeed or the laser had gone.
+      const PodLink::Board& b = radio.reply.board;
+      if (b.mk1b()) {
+        // Which answers, not whether both do: past the second's range the first alone is as it should be, and
+        // every pass through 93 kt would write a line.
+        static const char* const air[] = {"neither answers", "the first answers", "the first answers",
+                                          "the second answers for the first", "neither: they disagree"};
+        static const uint8_t which[] = {0, 1, 1, 2, 3};
+        uint8_t power = b.power & (PodLink::LaserPowered | PodLink::CellLow | PodLink::CellRead | PodLink::OnUsb);
+        if (restarted || !f.podBootKnown || which[b.airState] != which[f.podAir]) logNote("Pod airspeed sensors: %s", air[b.airState]);
+        if (restarted || !f.podBootKnown || power != f.podPower)
+          logNote("Pod cell %s%s, laser switch %s", b.cellRead() ? fmt("%.2f V", b.cellVolts()) : "not read",
+                  power & PodLink::CellLow ? " low" : "", power & PodLink::LaserPowered ? "on" : "off");
+        f.podAir = b.airState;
+        f.podPower = power;
       }
       f.podBoot = radio.reply.boot;
       f.podBootKnown = true;

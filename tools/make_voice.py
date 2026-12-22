@@ -64,6 +64,8 @@ PHRASES = [
     ("ATTITUDE FAIL", "Attitude failed", 1.1),
     ("IAS DISAGREE", "Airspeed disagree", 1.1),
     ("POD LOST", "Pod lost", 1.1),
+    ("AIRSPEED FAIL", "Airspeed failed", 1.1),
+    ("POD BATTERY", "Pod battery low", 1.1),
     ("TERRAIN FAIL", "Terrain system failed", 1.1),
     ("TERRAIN N/A", "Terrain not available", 1.0),
     # Height calls come about a second apart near the ground, so they are quick.

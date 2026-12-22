@@ -40,7 +40,7 @@ Its sensors report as the real ones do, with their noise, biases, GPS latency an
 
 ## Faults
 
-**Sensor faults**, on the simulator's page, sets a fault on a simulated sensor in flight. The fault is the sensor's: what it sends is wrong, late or missing, and the panel's own processing makes of it what it would in the air. Nothing is set on the display. The same list is the [showcase](../../web/README.md)'s **Faults** tab, read from the panel itself. The phone can set any of them; its status has a bit for the first 16 only.
+**Sensor faults**, on the simulator's page, sets a fault on a simulated sensor in flight. The fault is the sensor's: what it sends is wrong, late or missing, and the panel's own processing makes of it what it would in the air. Nothing is set on the display. The same list is the [showcase](../../web/README.md)'s **Faults** tab, read from the panel itself. Under the list, **On the panel** opens the panel's own page for the chosen group: the flight display, the group's sensor in **Settings → Systems** (the Sensor pod page for the pod's), or the simulator's page with that group's tab open, where a touch on the panel sets the same fault. While the simulator flies, **Settings → Systems** and **Sensor pod** show its pod, so a fault is seen there as it is set. The phone can set any fault by its number; its status has a bit for the first 16 only, and the app has no list of them, so the field is left as it is until it has: widening it changes the phone link's version for nothing that reads it.
 
 The faults are under six tabs, by the sensor each is set on. A tab is amber while one of its faults is set. The three that restart a sensor or the pod switch themselves off when it is back. Each fault but the link's holes, which every flight flies with, has a flight of its own in the desktop checks (`flt-`, [Faults.h](../../tests/flights/Faults.h)): level at 100 kt, a 90° turn, a climb of 1,000 ft at 84 kt, then the fault taken away, flown by the truth so a wrong display cannot fly the aircraft. The flight asks for the alert or the flag within a time, that nothing false is said, and that the display is right again after; the [truth monitors](#truth-monitors) run throughout. The times below are those the flights ask for.
 
@@ -70,33 +70,53 @@ The faults are under six tabs, by the sensor each is set on. A tab is amber whil
 | Cabin static: sensor fails | Silent | Nothing shown: it is the pod's check, and the check is gone |
 | Cabin static: repeats itself | One pressure | **ALT DISAGREE** in the climb; the tape stays on the pod |
 | Cabin static: drifts | 4 Pa a second, to 500 Pa | **ALT DISAGREE** within 80 s |
-| Static line: blocks | The BMP585 and both airspeed sensors' low ports keep its pressure | **ALT DISAGREE**, the cabin sensor on the tape; the airspeed falls away in the climb and **IAS DISAGREE** says so |
+| Static line: blocks | The BMP585 and both airspeed sensors' low ports keep its pressure | **ALT DISAGREE**, the cabin sensor on the tape; the airspeed falls away in the climb and **IAS DISAGREE** says so, then **AIRSPEED FAIL** when the tape has none |
 | BMP585 static: goes silent | No pressure, the pod alive | The cabin sensor stands in within 4 s, **CABIN STATIC** |
 | BMP585 static: drifts | 5 Pa a second, to 300 Pa | The tape up to 90 ft out, then **ALT DISAGREE** within 60 s |
 | SHT41 outside air: goes silent | No temperature | A stand-in temperature within 5 s, marked |
-| SHT41 outside air: reads 20 °C warm | As in the sun | Nothing: there is nothing to compare it to |
+| SHT41 outside air: reads 20 °C warm | At once, as a wet or failed sensor | Doubted after 3 s against the pod's box, which stands in, corrected: **OAT POD BOX**. Wrong for those 3 s, right from then. A change of a degree a minute is learned instead, and not found |
 | **Speed** | | |
 | Pitot: ices over | The pressure decays to nothing | **IAS DISAGREE** within 30 s |
 | Pitot: leaks | A fifth of the pressure lost, at both sensors | Nothing: 10 kt is within what the wind could be |
 | Pitot: blocked with its drain | The pressure kept, read against the static of the climb | **IAS DISAGREE** in the climb |
-| MS5525 airspeed: repeats itself | One reading | The pod takes it for silent after 5 s: **INOP** on the tape within 8 s past 93 kt, the SDP33's airspeed under it |
-| MS5525 airspeed: goes silent | No answer (the part, or its 5 V supply) | As above, within 3 s |
-| MS5525 airspeed: zero 100 Pa out | Reads 25 kt at rest, 3 kt high at 100 | Nothing at 100 kt or in the climb. Slowed under 73 kt the two sensors are apart: **INOP** on the tape, and no stall alerts, until they agree for 5 s. At rest the pod finds the zero against the SDP33 |
+| MS5525 airspeed: repeats itself | One reading | The pod takes it for silent after 5 s: **INOP** on the tape within 8 s past 93 kt and **AIRSPEED FAIL** within 10; the SDP33's airspeed under 93 kt |
+| MS5525 airspeed: goes silent | No answer (the part, or its 5 V supply) | As above: **INOP** within 3 s, **AIRSPEED FAIL** within 5, "No airspeed · no stall warning" |
+| MS5525 airspeed: zero 100 Pa out | Reads 25 kt at rest, 3 kt high at 100 | Nothing at 100 kt or in the climb. Slowed under 73 kt the two sensors are apart: **INOP** on the tape and **AIRSPEED FAIL**, "Airspeed sensors disagree · no stall warning", until they agree for 5 s. At rest the pod finds the zero against the SDP33 |
 | SDP33 airspeed: goes silent | No answer | Nothing shown: the first sensor alone |
-| SDP33 airspeed: reads a quarter low | A leak in its own leg | In its range the two are apart: **INOP** on the tape until they agree for 5 s |
+| SDP33 airspeed: reads a quarter low | A leak in its own leg | In its range the two are apart: **INOP** on the tape and **AIRSPEED FAIL**, until they agree for 5 s |
 | **Laser** | | |
 | Laser: stops sending | Silent | GPS height in the AGL box, amber, within 5 s |
 | Laser: no echo | Sends, nothing back | As above |
-| Laser: repeats one range | One range in new shots | Shown as it is: not found within 600 ft and half the height |
+| Laser: repeats one range | One range in new shots | Level, it is the height, and nothing can tell. Once the pressure altitude has been 60 ft away for a second it is taken for failed: GPS height, amber |
 | Laser: false close return | Every shot back from 0.4 m | Not believed: GPS height, amber, within 2 s; never on the ground |
 | **Pod** | | |
 | Pod link: no replies | The radio link down | **POD LOST** within 5 s; cabin static stands in |
 | Link holes | A weak link's dropouts. On by default, and in every flight | Nothing shown |
 | Pod: restarts | A brownout: back after 3 s as a new session | Airspeed gone within 4 s and back with the pod; **POD LOST** if it is slow |
-| Pod sensor bus: sticks | Every sensor on it silent; the laser switched off with no cell voltage read | **INOP** on the tape, cabin static and a stand-in temperature within 5 s |
-| Pod cell: runs down | 0.02 V a second | The laser goes out at 3.5 V, then **POD LOST** at 3.3 V. Nothing warns of it first |
+| Pod sensor bus: sticks | Every sensor on it silent; the laser switched off with no cell voltage read | **INOP** on the tape, cabin static and a stand-in temperature within 5 s; **AIRSPEED FAIL** within 7 |
+| Pod cell monitor: goes silent | No voltage read | The pod switches its laser off, as its rule is with no reading: GPS height, amber, within 5 s. **Pod battery** in Systems says **No data** |
+| Pod cell: runs down | 0.02 V a second | **POD BATTERY** under 3.6 V, within 18 s; the laser goes out at 3.5 V; **POD LOST** at 3.3 V |
 
-**What the flights found.** Six faults had the panel show or say something wrong, and each is fixed with its rule on the [sensors](sensors.md) page: a sensor repeating itself kept a still horizon; a drifting gyro tumbled the horizon and said **PITCH DOWN** and **STALL** of level flight; an attitude carried across a silence came back 7° out; a position that jumped or stood still was followed without a word; a false laser return put the aircraft on the ground at 100 kt; and an iced pitot had **HDG DISAGREE** blame a good compass. What nothing finds is in the table as it is: a position led away smoothly, a pitot 10 kt out, an outside air sensor reading warm, a stuck laser near the true height, a gyro at zero in level flight, and a pod's cell running down with no warning. One more is the cost of a rule: with the two airspeed sensors apart the tape says **INOP**, nothing is spoken, and the stall alerts have no airspeed (`flt-ms5525-zero` flies 40 s at the stall speed so).
+**What the flights found.** Six faults had the panel show or say something wrong, and each is fixed with its rule on the [sensors](sensors.md) page: a sensor repeating itself kept a still horizon; a drifting gyro tumbled the horizon and said **PITCH DOWN** and **STALL** of level flight; an attitude carried across a silence came back 7° out; a position that jumped or stood still was followed without a word; a false laser return put the aircraft on the ground at 100 kt; and an iced pitot had **HDG DISAGREE** blame a good compass. Four more had nothing wrong shown and nothing said where something should be, and each now has its rule too: an airspeed lost with the pod alive (**AIRSPEED FAIL**), a pod's cell running down (**POD BATTERY**, with the cell's voltage sent over version 7 of the pod's link), a laser repeating one range through a climb, and an outside air sensor reading 20 °C warm.
+
+**What nothing finds**, and why, with what would:
+
+| Fault | Why not | What would find it |
+| --- | --- | --- |
+| A GPS position led away smoothly, its velocity with it | One receiver's reports are consistent with themselves | A second position source. The receiver's own spoofing report is said when it comes (**GPS INTERFERENCE**); the position is still used |
+| A pitot 10 kt low | The check is against GPS and a wind that is itself learned from the airspeed: 10 kt is a wind | A second pitot. MK1-B's two sensors share one, so they agree on it |
+| A compass 20° out with good quality reported | Against the GPS track it is a crosswind until a turn | A turn: **HDG DISAGREE** within 100 s of flying one |
+| A gyro reading zero, or one axis stuck, in level flight | The accelerometer alone gives a level attitude right; nothing is wrong to see | A turn: **ATT DISAGREE** within 15 s. In a climb the pitch lags by 8 s, unflagged. A check of the gyro for reports that do not change needs the real sensor's noise measured first: a quiet gyro in smooth air must not be taken for a dead one |
+| A stuck laser in level flight | Its range is the height | A climb or descent of 60 ft at flying speed, however slow |
+| A false laser return that GPS cannot tell from the ground: within 600 ft and twice its own height of what GPS gives, as low on final; or one steadily wrong, from a fouled window or a tilted mount | GPS height over the terrain is rough by tens of feet and blind to what stands on the ground | A second height source. One close return is shown in amber and needs a second shot to stand |
+| A drift of the outside air sensor of a degree a minute, or of a static sensor slower than the two static sensors' difference is learned | Each offset is learned over a minute so that a real difference is not an alarm. The faster drifts in the table above are found | Nothing short of a reference that does not drift |
+| The first airspeed sensor's zero moving in flight | It is found against the second only at rest | Under 73 kt, with the two 100 Pa apart: **INOP** and **AIRSPEED FAIL**. Following the zero in flight is for the parts' measured drift to decide |
+| A check gone silent: the cabin's pressure sensor, or the SDP33 | Each is the check, not the source: the tape is right | **Settings → Systems** shows it amber. The flight display does not say a check is gone |
+| A pitot fault with no GPS fix, or before the wind is known | **IAS DISAGREE** is judged against GPS and the wind | A fix and a turn or two |
+
+MK1-B's own motion sensor and compass are not read by the panel, and no fault is offered for them: a second attitude source is on the project's list, not in this simulator.
+
+With two airspeed sensors apart the pod answers with neither, and the stall alerts have no airspeed (`flt-ms5525-zero` flies 40 s at the stall speed so). That is now said. Whether the pod should instead follow the first sensor's zero in flight is for the parts to say once they are measured.
 
 Four of them, the panel before its fix at the left and after it at the right, in the fault's own flight. All are simulated.
 
@@ -118,9 +138,18 @@ Four of them, the panel before its fix at the left and after it at the right, in
 
 ![The simulator's faults, the GPS tab chosen and one fault set](../screens/simulator-faults.png)
 
-![The showcase's panel and its Faults tab: the first airspeed sensor repeating itself past the second's range](../screens/faults/showcase-ms5525-repeats.png)
+![The showcase's panel on its own Simulator page, opened from the Faults tab, with a laser fault set by a touch on the panel](../screens/faults/showcase-on-the-panel.png)
 
-*The showcase's panel and its **Faults** tab, the app's pane left out: MK1-B's first airspeed sensor repeats itself at 132 kt over the ground, past the second sensor's range, and the tape says **INOP**.*
+*The showcase, the app's pane left out. **Simulator page**, under **On the panel**, opened the panel's own page at the Laser tab; the fault was set by a touch on the panel, and the key in the list beside it lit with it.*
+
+![The showcase's panel on Settings, Systems, showing the simulated MK1-B pod's airspeed sensors with a fault set](../screens/faults/showcase-systems.png)
+
+*The same, on **Systems**: the simulator's MK1-B pod, with the SDP33 reading a quarter low. At 119 kt that is past its range, and the first sensor answers alone.*
+
+| | |
+| --- | --- |
+| ![AIRSPEED FAIL, with its line: no airspeed, no stall warning](../screens/faults/alert-airspeed-fail.png) | ![POD BATTERY, with its line: pod cell low, the laser stops before the pod](../screens/faults/alert-pod-battery.png) |
+| `flt-ms5525-silent`: the pod answers and has no airspeed. | `flt-pod-cell`: the pod's cell under 3.6 V, said before the laser goes. |
 
 ## Real air and real sensors
 
@@ -390,7 +419,7 @@ The choices that shape this system, why, and the check that would catch a regres
 | Decision | Reason | What to check |
 | --- | --- | --- |
 | Set every fault on the simulated sensor, never on the display, and give each a flight that asks for the alert, its time and the recovery. | A fault set on the display shows what the display was told. Set on the sensor it goes through the panel's own processing, and six of the first 37 flown found the panel showing or saying something wrong. | `Flights` `flt-`: each fails with its fix taken out. |
-| Show the faults under tabs by sensor, and let the showcase read the list from the panel. | Forty-one rows do not fit a page, and a second list in the page's own script would drift from the panel's. | `RenderScreens`: every fault has a row under exactly one tab. `web/smoke.js`. |
+| Show the faults under tabs by sensor, and let the showcase read the list from the panel. | Forty-two rows do not fit a page, and a second list in the page's own script would drift from the panel's. | `RenderScreens`: every fault has a row under exactly one tab. `web/smoke.js`. |
 | Model the pod as an MK1-B: two airspeed sensors and a static sensor on shared lines, a cell, a switched laser. | MK1 is retired. On shared lines a blocked static line moves the airspeed as well as the altitude, and a fault of one airspeed sensor is found by the other: neither was so on MK1. | `Flights` `flt-static-blocked`, `abn-static-desc`, `flt-ms5525-stuck`. |
 | Keep each sensor's random draws in the order they had, the new sensors drawing from streams of their own. | With no fault set, every flight flies as it did: 65 of the 66 standard flights are the same frame for frame, and the one that changed is the blocked static line. | `tools/flights.sh diff` against the change before. |
 | A jump, **Jump** or **Near**, ends the approach, the glide and the bars; **Near** goes direct to its airport from the spot started at. | On Paine's ILS, a start near another field kept the approach and its leg, and the director, on **NAV**/**VS**, banked back for the old final and descended to its 770 ft decision altitude. | `Flights` `sys-jump`: after **Near**, no approach, the director off, the leg to the chosen field and under 0.5 NM off it. |

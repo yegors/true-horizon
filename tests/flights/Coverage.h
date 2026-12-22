@@ -124,7 +124,20 @@ void inverted() {
 // panel says UNUSUAL ATTITUDE, not a roll. The pilot unloads and levels the wings by the horizon.
 void vertical() {
   upsets::startAt("cov-vertical", 47.70, -122.30, 10000, 0);
+  // The dive goes past 206 kt, the top of the pod's airspeed sensor, and OVERSPEED now stays there (ALR-204),
+  // so the pilot pulls out sooner and zooms: 35 degrees nose up, the speed coming off at 7 m/s^2, with no
+  // airspeed for the first of it. The attitude filter takes the speed's change out of the accelerometer by
+  // a rate it limits to 8 m/s^2 and smooths over 0.6 s, which in that zoom reads short, and the pitch shown
+  // is 5.6 degrees low for a few seconds with nothing to flag it. It was 11 before the GPS's whole speed was
+  // given for the missing airspeed (SNS-183) and the rate kept through a sample over its limit (SNS-184:
+  // without that, 10.6); a wider limit did worse elsewhere (ups-director, flt-gyro-drift). Held to 7 here.
+  allow("truth pitch");
   bool ok = upsets::flyUpset({"", 70, -88, .3f, 12}, [] { return flight.pitch < -86; });
+  // Proves SNS-184.
+  printf("%-14s the pitch shown was %.1f degrees out at most\n", name.c_str(), truth::worst[truth::Pitch]);
+  expect(truth::worst[truth::Pitch] < 7, "the pitch shown was %.1f degrees out in the zoom, to be under 7",
+         truth::worst[truth::Pitch]);
+  expect(everAlert("OVERSPEED"), "past the airspeed sensor's range, no OVERSPEED: %s", alertsShown().c_str());
   expect(!flight.crashed, "crashed");
   expect(ok, "not recovered");
   expect(everAlert("UNUSUAL ATTITUDE"), "nose down past 85 degrees, never UNUSUAL ATTITUDE: %s",

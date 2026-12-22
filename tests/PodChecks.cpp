@@ -147,6 +147,27 @@ int main() {
     assert(!g.update(3.49f, false) && !g.update(3.55f, false) && g.update(3.6f, false));
     assert(!g.update(NAN, false) && g.update(3.9f, false) && !g.update(3.9f, true));
     assert(CellGuard::runs(3.3f) && !CellGuard::runs(3.29f));
+    // Low, and said so, before the laser goes: under 3.6 V until back over 3.7 V; never on USB; and with no
+    // voltage read it stays as it was.
+    CellGuard low;
+    low.update(3.9f, false);
+    assert(!low.low);
+    // Ten readings running under 3.6 V: nine, or nine and a sag's end, are not it.
+    for (int i = 0; i < 9; i++) low.update(3.59f, false);
+    assert(!low.low);
+    low.update(3.62f, false);
+    for (int i = 0; i < 9; i++) low.update(3.59f, false);
+    assert(!low.low);
+    low.update(3.59f, false);
+    assert(low.low && low.laser);  // Told while the laser is still on.
+    low.update(3.69f, false);
+    assert(low.low);  // Until 3.7 V.
+    low.update(NAN, false);
+    assert(low.low);
+    low.update(3.7f, false);
+    assert(!low.low);
+    for (int i = 0; i < 20; i++) low.update(3.4f, true);
+    assert(!low.low);
   }
   printf("MK1-B pod probes: checksums and identities checked. Its airspeed pair and its cell guard checked.\n");
   return 0;

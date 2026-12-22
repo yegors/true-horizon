@@ -238,6 +238,9 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
 .group:hover { color: var(--ink); border-color: var(--rule2); }
 .group[aria-pressed="true"] { color: var(--ink); border-color: #2f4a63; background: #0e1925; }
 .group.off { color: var(--amber); }
+.see { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 10px; }
+.see span { margin-right: 6px; color: var(--faint); font: 500 11px/1 var(--label); letter-spacing: .14em; text-transform: uppercase; }
+.see .group { flex: 1 0 auto; }
 .group.off::after { content: ""; position: absolute; left: -1px; right: -1px; bottom: -1px; height: 2px; background: var(--amber); }
 .key.wide { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; }
 
@@ -792,9 +795,15 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
             </div>
 
             <div class="pane" role="tabpanel" id="pane-faults" aria-labelledby="tab-faults" hidden>
-              <p class="pane-note">Fail a sensor in flight. The panel flies on with the rest. The pod is the MK1-B.</p>
+              <p class="pane-note">Fail a sensor in flight. The panel flies on with the rest. The pod is the MK1-B. Each fault can also be set on the panel’s own Simulator page.</p>
               <div class="groups" id="fault-groups" role="group" aria-label="Sensor"></div>
               <div class="keys" id="faults"></div>
+              <div class="see" role="group" aria-label="See it on the panel">
+                <span>On the panel</span>
+                <button type="button" class="group" id="see-flight">Flight display</button>
+                <button type="button" class="group" id="see-systems">Systems</button>
+                <button type="button" class="group" id="see-simulator">Simulator page</button>
+              </div>
               <div class="keys">
                 <button type="button" class="key wide" id="restore"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.6v2.6h2.6"/></svg>Restore every sensor</button>
               </div>
@@ -953,7 +962,7 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
           <h3>One instruction, when it counts.</h3>
           <p>Past the limits, a warning is one word with chevrons the way to go. Every sensor is shown live; when one fails, the panel says which and flies on with the next best source.</p>
           <ul class="facts">
-            <li><b id="fault-count">41</b>sensor faults you can fail above</li>
+            <li><b id="fault-count">42</b>sensor faults you can fail above</li>
             <li><b>2</b>independent static sources, pod and cabin</li>
           </ul>
           <p class="state works">Working on the bench</p>
@@ -998,7 +1007,7 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
           <button type="button" role="tab" class="a-tab" id="atab-0" aria-controls="apane-0" aria-selected="true"><b>Terrain</b><span>8</span></button>
           <button type="button" role="tab" class="a-tab" id="atab-1" aria-controls="apane-1" aria-selected="false" tabindex="-1"><b>Attitude and speed</b><span>8</span></button>
           <button type="button" role="tab" class="a-tab" id="atab-2" aria-controls="apane-2" aria-selected="false" tabindex="-1"><b>Approach</b><span>4</span></button>
-          <button type="button" role="tab" class="a-tab" id="atab-3" aria-controls="apane-3" aria-selected="false" tabindex="-1"><b>Sensors</b><span>9</span></button>
+          <button type="button" role="tab" class="a-tab" id="atab-3" aria-controls="apane-3" aria-selected="false" tabindex="-1"><b>Sensors</b><span>11</span></button>
         </div>
         <ul class="a-grid" role="tabpanel" id="apane-0" aria-labelledby="atab-0">
           <li><figure><img src="img/alert-terrain.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">TERRAIN</b><i>Caution</i><q>Caution, terrain. Caution, terrain.</q><span>Ground ahead within the look-ahead’s caution time. The box leads the escape: here a 30° turn right at full power.</span></figcaption></figure></li>
@@ -1029,6 +1038,8 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
         <ul class="a-grid" role="tabpanel" id="apane-3" aria-labelledby="atab-3" hidden>
           <li><figure><img src="img/alert-gps-lost.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">GPS LOST</b><i>Caution</i><q>GPS lost.</q><span>No fix in flight. It says what that costs: here the approach path is withdrawn.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-pod-lost.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">POD LOST</b><i>Caution</i><q>Pod lost.</q><span>No reply from the sensor pod: no airspeed or laser height. Cabin static stands in for the altitude.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-airspeed-fail.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">AIRSPEED FAIL</b><i>Caution</i><q>Airspeed failed.</q><span>The pod answers and has no airspeed to give. It says why, and that the stall warning has gone with it.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-pod-battery.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">POD BATTERY</b><i>Caution</i><q>Pod battery low.</q><span>The MK1-B pod’s cell is under 3.6 V: said before the laser, and then the pod, stop.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-ias-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">IAS DISAGREE</b><i>Caution</i><q>Airspeed disagree.</q><span>The pitot 25 kt from what GPS and the wind say. Fly pitch and power.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-alt-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ALT DISAGREE</b><i>Caution</i><q>Altitude disagree.</q><span>The pod’s and the cabin’s static ports apart; GPS altitude says which to believe.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-att-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ATT DISAGREE</b><i>Caution</i><q>Attitude disagree.</q><span>The attitude and the bank GPS velocity gives grossly apart.</span></figcaption></figure></li>
@@ -1105,7 +1116,7 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
       <ul class="pages">
         <li><figure><img src="img/page-aircraft.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Aircraft.</b> The profile in use and its speeds as the tape draws them, with performance, cruise and airframe from the manual.</figcaption></figure></li>
         <li><figure><img src="img/page-navdata.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Nav data.</b> Every database, where it lives and how old it is. A new set on the card installs into the panel.</figcaption></figure></li>
-        <li><figure><img src="img/page-pod.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Sensor pod.</b> The pod’s own account of itself: its link, each sensor, how long it has been up and how it last started.</figcaption></figure></li>
+        <li><figure><img src="img/page-pod.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Sensor pod.</b> The pod’s own account of itself: its link, each sensor and its cell, how long it has been up and how it last started.</figcaption></figure></li>
         <li><figure><img src="img/page-blackbox.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Blackbox.</b> Every power-up is a session on the card. Mark a moment as it happens; a reset leaves its own report.</figcaption></figure></li>
         <li><figure><img src="img/page-storage.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Storage.</b> What is on the card and how much is free. On the ground the card opens as a USB disk.</figcaption></figure></li>
         <li><figure><img src="img/page-simulator.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b>Simulator.</b> The panel flies itself on the bench: set the power, start again anywhere, fail any sensor.</figcaption></figure></li>
@@ -1677,7 +1688,7 @@ service.push({ name: "Power-on", go: () => { panel.command(code("B"), 0); captio
 // start and the groups' names), read once the panel runs. Each key says what its fault does, in amber once it
 // is set. The link's holes are on unless switched off: the link has them.
 const faults = [], faultGroups = [];
-let faultGroup = 0;
+let faultGroup = 0, shownPanelGroup = -1;
 function readFaults() {
   for (let g = 0; g < panel.get(149); g++) faultGroups.push({ name: cString(panel.text(350 + g)) });
   for (let i = 0; i < panel.get(148); i++) {
@@ -1984,7 +1995,14 @@ function build() {
   faultGroups.forEach((g, i) => {
     g.key = el("button", "group", g.name);
     g.key.type = "button";
-    g.key.addEventListener("click", () => { faultGroup = i; sync(); });
+    g.key.addEventListener("click", () => {
+      faultGroup = i;
+      // With one of the panel's own pages for a group open, it follows to this group's.
+      const page = panel.get(ID.page), tab = panel.get(ID.tab);
+      if (page === PAGE.simulator) { panel.command(code("z"), i); shownPanelGroup = i; }
+      else if (page === PAGE.settings && (tab === 2 || tab === 4)) panel.command(code("y"), panel.get(450 + i));
+      sync();
+    });
     $("fault-groups").append(g.key);
   });
   for (const f of faults) {
@@ -2000,6 +2018,23 @@ function build() {
     f.label = el("small");
     f.key.append(f.label);
   }
+  // The panel's own pages for the chosen group: the flight display, the sensor in Settings, Systems (the
+  // pod's own page for the pod's faults), and the simulator's page with the group's tab open, where the same
+  // faults are set by a touch on the panel.
+  $("see-flight").addEventListener("click", () => { stopTour(); panel.command(code("F"), 0); $("veil").hidden = true; sync(); });
+  $("see-systems").addEventListener("click", () => {
+    stopTour();
+    panel.command(code("y"), panel.get(450 + faultGroup));
+    $("veil").hidden = true;
+    sync();
+  });
+  $("see-simulator").addEventListener("click", () => {
+    stopTour();
+    if (panel.get(ID.live) || !lastScene) place(lastScene || scenes[0]);
+    panel.command(code("z"), faultGroup);
+    $("veil").hidden = true;
+    sync();
+  });
   $("restore").addEventListener("click", () => {
     for (const f of faults) panel.set(f.id, f.normal);
     caption("Every sensor working", "The pod's link still drops a reply now and then, as it does outdoors.", "Faults");
@@ -2026,6 +2061,19 @@ function sync() {
     g.key.setAttribute("aria-pressed", String(i === faultGroup));
     g.key.classList.toggle("off", g.failed);
   });
+  // The group's sensor on the panel: its row in Systems, or the Sensor pod page; and which of the three is open.
+  const row = panel.get(450 + faultGroup), inSystems = s.page === PAGE.settings && s.tab === (row < 0 ? 4 : 2);
+  const seeName = row < 0 ? "Sensor pod" : "Systems";
+  if ($("see-systems").textContent !== seeName) $("see-systems").textContent = seeName;
+  $("see-systems").setAttribute("aria-pressed", String(inSystems));
+  $("see-flight").setAttribute("aria-pressed", String(s.page === PAGE.flight && !s.menu));
+  $("see-simulator").setAttribute("aria-pressed", String(s.page === PAGE.simulator));
+  // A group's tab chosen on the panel's own simulator page is the one chosen here.
+  if (s.page !== PAGE.simulator) shownPanelGroup = -1;  // Its tab is looked at afresh each time the page opens.
+  if (s.page === PAGE.simulator && panel.get(460) !== shownPanelGroup) {
+    shownPanelGroup = panel.get(460);
+    if (shownPanelGroup !== faultGroup) { faultGroup = shownPanelGroup; return sync(); }
+  }
   $("pause").setAttribute("aria-pressed", String(!!panel.get(ID.paused)));
   $("pause").disabled = live;
   $("power").disabled = live;

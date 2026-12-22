@@ -53,6 +53,7 @@ void simJumped(uint32_t now) {
 // from the simulator's place.
 void sourceChanged() {
   airTemp = AirTempFeed{};
+  laserRepeat = LaserRepeat{};
   altitudeTape.reset();
   verticalSpeed.reset();
   altitudeFeed.handover = AltitudeHandover{};
@@ -207,10 +208,25 @@ void updateAirInstruments() {
   liveIas = pod.has(PodLink::Airspeed) ? pod.reply.airspeedCentiKt * .01f : NAN;
   if (hadIas && !isfinite(liveIas)) ++iasDropouts;
   iasState = isfinite(liveIas) ? "LIVE" : pod.unavailable(PodLink::Airspeed);
+  podBoardFresh = pod.fresh();
+  podBoard = podBoardFresh ? pod.reply.board : PodLink::Board{};
   auto laser = pod.reply.diag.laser;
   bool freshReply =
       pod.synchronized && pod.rangeCurrent() && (laser == PodLink::Measured || laser == PodLink::NoReturn);
-  bool measured = pod.has(PodLink::Range) && pod.reply.rangeDm;
+  // A range that repeats while the altimeter moves is not a measurement (LaserRepeat, SNS-178). By the
+  // pressure itself, the pod's first: the altitude shown moves with the altimeter's setting, and setting it
+  // on the ground would have a parked laser taken for stuck.
+  if (pod.rangeCurrent()) {
+    bool podBaro = pod.has(PodLink::Pressure), cabinBaro = freshSample(pressure.at, 1200);
+    laserRepeat.step(pod.session, pod.reply.shotSequence, pod.has(PodLink::Range) ? pod.reply.rangeDm : 0,
+                     podBaro     ? pressureAltitudeFt(pod.reply.pressurePa * .01f)
+                     : cabinBaro ? pressureAltitudeFt(pressure.hPa)
+                                 : NAN,
+                     podBaro ? 1 : cabinBaro ? 2 : 0, positionKeeper.flying, millis());
+  } else if (!pod.fresh()) {
+    laserRepeat = LaserRepeat{};  // No pod, no verdict on its laser.
+  }
+  bool measured = pod.has(PodLink::Range) && pod.reply.rangeDm && !laserRepeat.stuck;
   bool attitudeReady = freshSample(cabin.poseAt, 160) && gesture == Idle;
   laserHeight = aglTracker.update(millis(), pod.session, pod.reply.shotSequence, pod.shotAt,
                                   PodLink::rangeLifetime(pod.reply.periodMs), freshReply, measured,
@@ -329,7 +345,10 @@ void feedAttitudeSpeed() {
   if (isfinite(liveIas) && liveIas >= 20) {
     knots = isfinite(airTemp.ratio) ? airTemp.tasKt(liveIas) : liveIas;
   } else if (gps.hasFix()) {
-    knots = gps.knots;
+    // The GPS's whole speed, down or up as well as along (SNS-183): its speed over the ground alone is next
+    // to nothing in a steep dive, and with the airspeed gone past the sensor's range there, the pull out was
+    // taken for no turn at all and the horizon read 11 degrees out through it (Flights cov-vertical).
+    knots = hypotf(gps.knots, gps.climbFpm / 101.27f);
   } else if (isfinite(liveIas)) {
     knots = liveIas;
   }
@@ -413,6 +432,7 @@ constexpr SimFaultName simFaultNames[] = {
     {"SDP33 airspeed", "Goes silent", FaultsSpeed},
     {"SDP33 airspeed", "Reads a quarter low", FaultsSpeed},
     {"Pod cell", "Runs down", FaultsPod},
+    {"Pod cell monitor", "Goes silent", FaultsPod},
 };
 constexpr int simFaultCount = sizeof(simFaultNames) / sizeof(simFaultNames[0]);
 constexpr int simFaultHoles = 8;  // Link holes: the one that is on as the simulator starts.
@@ -424,7 +444,8 @@ inline bool* simFault(int i) {
                  &f.gpsWalk,        &f.gpsJump,       &f.gpsFrozen,       &f.gpsHigh,        &f.cabinFrozen, &f.cabinDrift,
                  &f.podStaticSilent, &f.podStaticDrift, &f.pitotLeak,     &f.pitotBlocked,   &f.pitotStuck,  &f.pitotSilent,
                  &f.oatSilent,      &f.oatWarm,       &f.laserNoEcho,     &f.laserStuck,     &f.laserFalse,  &f.podRestart,
-                 &f.podBus,         &f.pitotZero,     &f.secondSilent,    &f.secondLow,      &f.cell};
+                 &f.podBus,         &f.pitotZero,     &f.secondSilent,    &f.secondLow,      &f.cell,
+                 &f.cellMonitor};
   static_assert(sizeof(all) / sizeof(all[0]) == simFaultCount, "a fault's name without its switch");
   return i >= 0 && i < simFaultCount ? all[i] : nullptr;
 }

@@ -55,6 +55,10 @@ struct Spec {
   bool cover = false;                // The second airspeed sensor must take over in the climb, inside its range.
   float slowKt = 0;                  // Slowed to this after the climb, the fault still on: 50 s more.
   int alertTimes = 0;                // How many times the alert must come in all, 0 unjudged.
+  const char* first = nullptr;       // An alert that must come before that one, and within how many seconds.
+  float firstWithin = 0;
+  const char* line = nullptr;        // The line under an alert that must be read while the fault is on.
+  int firstTimes = 0;                // How many times `first` must come in all, 0 unjudged.
 };
 
 float seenAt, backAt, goneAt, worstPitchSeen;
@@ -133,6 +137,20 @@ void run(const Spec& f) {
     float at = alertAfter(f.alert, onAt);
     expect(at - onAt <= f.alertWithin, "%s %.1f s after the fault, to be within %.0f s", f.alert, at - onAt,
            f.alertWithin);
+  }
+  if (f.first) {
+    float at = alertAfter(f.first, onAt);
+    expect(at - onAt <= f.firstWithin, "%s %.1f s after the fault, to be within %.0f s", f.first, at - onAt,
+           f.firstWithin);
+    if (f.alert) expect(at < alertAfter(f.alert, onAt), "%s did not come before %s", f.first, f.alert);
+  }
+  if (f.firstTimes)
+    expect(abnormal::onsets(f.first) == f.firstTimes, "%s came %d times, not %d", f.first, abnormal::onsets(f.first),
+           f.firstTimes);
+  if (f.line) {
+    bool read = false;
+    for (auto& e : events) read |= e.kind == "DETAIL" && e.s >= onAt && e.what == f.line;
+    expect(read, "no alert's line read: %s", f.line);
   }
   if (f.shows)
     expect(seenAt - onAt <= f.showsWithin, "shown %.1f s after the fault, to be within %.0f s", seenAt - onAt,
@@ -313,40 +331,50 @@ void pitotBlocked() {
 }
 // Proves SNS-176.
 // The first airspeed sensor repeats itself: taken for silent after 5 s (AirspeedPair). Past the second's
-// range there is then no airspeed, flagged; inside it, in the climb, the second's.
+// range there is then no airspeed, flagged and said (AIRSPEED FAIL); inside it, in the climb, the second's.
+// Proves ALR-200.
 void ms5525Stuck() {
-  run({.name = "flt-ms5525-stuck", .which = &SimFaults::pitotStuck, .shows = noAirspeed, .showsWithin = 8,
-   .back = airspeed, .backWithin = 3, .cover = true});
+  run({.name = "flt-ms5525-stuck", .which = &SimFaults::pitotStuck, .alert = "AIRSPEED FAIL", .alertWithin = 10,
+   .shows = noAirspeed, .showsWithin = 8, .back = airspeed, .backWithin = 3, .cover = true, .alertTimes = 1});
 }
+// Proves ALR-199.
 void ms5525Silent() {
-  run({.name = "flt-ms5525-silent", .which = &SimFaults::pitotSilent, .shows = noAirspeed, .showsWithin = 3,
-   .back = airspeed, .backWithin = 3, .cover = true});
+  run({.name = "flt-ms5525-silent", .which = &SimFaults::pitotSilent, .alert = "AIRSPEED FAIL", .alertWithin = 5,
+   .shows = noAirspeed, .showsWithin = 3, .back = airspeed, .backWithin = 3, .cover = true, .alertTimes = 1,
+   .line = "No airspeed " DOT " no stall warning"});
 }
+// Proves ALR-199.
 // Its zero 100 Pa out: 3 kt at 100 and 4 in the climb, inside what the two may differ by, and nothing says
 // so. Slowed to 62 kt the same 100 Pa is past it (30 Pa and 8 %): the two are apart, and the pod answers with
 // neither until they agree again. The second sensor finds a zero only at rest (PodChecks). What that costs
 // is in this flight too: slowed to this aircraft's stall speed, 66 kt, with no airspeed there is no AIRSPEED LOW
-// and no STALL for 40 s, and both come when the airspeed is back. Nothing is spoken of an airspeed lost.
+// and no STALL for 40 s, and both come when the airspeed is back. AIRSPEED FAIL says so when the airspeed
+// goes: "Airspeed sensors disagree, no stall warning". Before it was said, the tape's INOP was all there was.
 void ms5525Zero() {
-  run({.name = "flt-ms5525-zero", .which = &SimFaults::pitotZero, .shows = noAirspeed, .showsWithin = 180,
-   .back = airspeed, .backWithin = 8, .slowKt = 62});
+  run({.name = "flt-ms5525-zero", .which = &SimFaults::pitotZero, .alert = "AIRSPEED FAIL", .alertWithin = 180,
+   .shows = noAirspeed, .showsWithin = 180, .back = airspeed, .backWithin = 8, .slowKt = 62, .alertTimes = 1,
+   .line = "Airspeed sensors disagree " DOT " no stall warning"});
 }
 // The second sensor silent: the first alone, as it was past the second's range.
 void sdp33Silent() {
   run({.name = "flt-sdp33-silent", .which = &SimFaults::secondSilent, .quiet = true});
 }
-// The second reads a quarter low: in its range the two are apart, and neither is answered with.
+// The second reads a quarter low: by its own reading it is in range at 100 kt (1,215 Pa of the 1,620), so the
+// two are apart at once, and neither is answered with.
 void sdp33Low() {
-  run({.name = "flt-sdp33-low", .which = &SimFaults::secondLow, .shows = noAirspeed, .showsWithin = 110,
-   .back = airspeed, .backWithin = 12});
+  run({.name = "flt-sdp33-low", .which = &SimFaults::secondLow, .alert = "AIRSPEED FAIL", .alertWithin = 6,
+   .shows = noAirspeed, .showsWithin = 5, .back = airspeed, .backWithin = 12, .alertTimes = 1});
 }
 void oatSilent() {
   run({.name = "flt-oat-silent", .which = &SimFaults::oatSilent, .shows = standInAir, .showsWithin = 5, .back = probeAir,
    .backWithin = 5});
 }
-// 20 degrees warm: nothing to compare it to in flight.
+// Proves SNS-179.
+// 20 degrees warm at once: the pod's box beside it did not warm with it, so after 3 s of that it is doubted
+// and the box stands in, corrected, until the two agree again. Wrong for those 3 s, and right from then.
 void oatWarm() {
-  run({.name = "flt-oat-warm", .which = &SimFaults::oatWarm});
+  run({.name = "flt-oat-warm", .which = &SimFaults::oatWarm, .shows = standInAir, .showsWithin = 5, .back = probeAir,
+   .backWithin = 5, .quiet = true});
 }
 
 // ---- Laser ----------------------------------------------------------------------------------------
@@ -358,9 +386,13 @@ void laserNoecho() {
   run({.name = "flt-laser-noecho", .which = &SimFaults::laserNoEcho, .low = true, .shows = gpsHeight, .showsWithin = 5,
    .back = laserHeight, .backWithin = 5});
 }
-// Held at its last range: within what GPS can tell from the ground, it is shown.
+// Proves SNS-178.
+// Held at its last range. Level, that is the height, and nothing can tell. In the climb the altimeter moves
+// and the range does not: 60 ft on it is taken for a laser that has failed, and GPS height stands in, amber.
+// The climb starts 40 s after the fault.
 void laserStuck() {
-  run({.name = "flt-laser-stuck", .which = &SimFaults::laserStuck, .low = true, .wrong = {"truth agl"}});
+  run({.name = "flt-laser-stuck", .which = &SimFaults::laserStuck, .low = true, .shows = gpsHeight, .showsWithin = 55,
+   .back = laserHeight, .backWithin = 3, .quiet = true});
 }
 // Proves SNS-174.
 // A return from 1 ft away at 800 ft: not believed, GPS stands in, never on the ground.
@@ -380,15 +412,67 @@ void podRestart() {
    .back = airspeed, .backWithin = 1, .clearsItself = true});
 }
 void podBus() {
-  run({.name = "flt-pod-bus", .which = &SimFaults::podBus, .shows = [] { return noAirspeed() && cabinStandsIn(); },
-   .showsWithin = 5, .back = [] { return airspeed() && podStatic(); }, .backWithin = 5});
+  run({.name = "flt-pod-bus", .which = &SimFaults::podBus, .alert = "AIRSPEED FAIL", .alertWithin = 7,
+   .shows = [] { return noAirspeed() && cabinStandsIn(); }, .showsWithin = 5,
+   .back = [] { return airspeed() && podStatic(); }, .backWithin = 5});
 }
 // Proves SNS-177.
-// The cell runs down: the laser is switched off at 3.5 V (20 s), the pod stops at 3.3 V (30 s) and POD LOST
-// is said; with the cell back the pod starts as from power on.
+// Proves ALR-202, ALR-203.
+// The cell runs down: under 3.6 V (15 s) the pod says so and POD BATTERY is said, the laser is switched off
+// at 3.5 V (20 s), the pod stops at 3.3 V (30 s) and POD LOST is said; with the cell back the pod starts as
+// from power on.
 void podCell() {
   run({.name = "flt-pod-cell", .which = &SimFaults::cell, .low = true, .alert = "POD LOST", .alertWithin = 36,
-   .shows = gpsHeight, .showsWithin = 24, .back = [] { return airspeed() && laserHeight(); }, .backWithin = 12});
+   .shows = gpsHeight, .showsWithin = 24, .back = [] { return airspeed() && laserHeight(); }, .backWithin = 12,
+   .first = "POD BATTERY", .firstWithin = 18, .line = "Pod cell low " DOT " the laser stops before the pod",
+   .firstTimes = 1});
+}
+// The cell's monitor alone silent: with no voltage read the pod switches its laser off, which is the rule
+// (CellGuard), and GPS height stands in. The pod itself runs on.
+void podMonitor() {
+  run({.name = "flt-pod-monitor", .which = &SimFaults::cellMonitor, .low = true, .shows = gpsHeight, .showsWithin = 5,
+   .back = laserHeight, .backWithin = 5, .never = {"POD LOST", "POD BATTERY", "AIRSPEED FAIL"}});
+}
+// Proves ALR-200, ALR-203.
+// Said once. The first airspeed sensor silent at 100 kt and the link lost for 2.2 s, twice: AIRSPEED FAIL once,
+// though the tape goes from INOP to POD LOST and back each time. With the airspeed back for 10 s and gone
+// again, it is said again. Then a cell running down whose monitor misses 3 s of readings once it is low:
+// POD BATTERY once.
+void saidOnce() {
+  abnormal::startAt("flt-said-once", 47.600, -122.255, 800, 0);
+  pilot.task = Pilot::Stunt;
+  pilot.stunt = truthPilot;
+  targetHdg = flight.heading, targetAltFt = 800, trimPitch = flight.pitch, targetKt = 0;
+  fly(20);
+  expect(alertsShown() == "none", "an alert before the fault: %s", alertsShown().c_str());
+  simSensors.faults.pitotSilent = true;
+  fly(12);
+  for (int hole = 0; hole < 2; hole++) {
+    simSensors.faults.link = true;
+    fly(2.2f);
+    simSensors.faults.link = false;
+    fly(14);
+  }
+  expect(abnormal::onsets("AIRSPEED FAIL") == 1, "AIRSPEED FAIL said %d times through two holes in the link",
+         abnormal::onsets("AIRSPEED FAIL"));
+  simSensors.faults.pitotSilent = false;
+  fly(10);
+  simSensors.faults.pitotSilent = true;
+  fly(8);
+  expect(abnormal::onsets("AIRSPEED FAIL") == 2, "AIRSPEED FAIL said %d times for two losses of the airspeed",
+         abnormal::onsets("AIRSPEED FAIL"));
+  simSensors.faults.pitotSilent = false;
+  fly(10);
+  simSensors.faults.cell = true;
+  fly(17);  // Low at 15 s, said 1.5 s after.
+  simSensors.faults.cellMonitor = true;
+  fly(3);
+  simSensors.faults.cellMonitor = false;
+  fly(8);
+  expect(abnormal::onsets("POD BATTERY") == 1, "POD BATTERY said %d times, the monitor silent for 3 s meanwhile",
+         abnormal::onsets("POD BATTERY"));
+  simSensors.faults.cell = false;
+  printf("%-18s alerts: %s\n", name.c_str(), alertsShown().c_str());
 }
 }  // namespace faults
 template <class Add>
@@ -434,4 +518,6 @@ void faultFlights(Add add) {
   add("flt-pod-restart", podRestart);
   add("flt-pod-bus", podBus);
   add("flt-pod-cell", podCell);
+  add("flt-pod-monitor", podMonitor);
+  add("flt-said-once", saidOnce);
 }

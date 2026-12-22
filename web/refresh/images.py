@@ -64,6 +64,8 @@ PICTURES = [
     (".build/flights-png/pae-go-around-alert-missed-approach.png", "alert-missed-approach", 800),
     (".build/flights-png/abn-jam-final-alert-gps-lost.png", "alert-gps-lost", 800),
     (".build/flights-png/abn-link-final-alert-pod-lost.png", "alert-pod-lost", 800),
+    (".build/flights-png/flt-ms5525-silent-alert-airspeed-fail.png", "alert-airspeed-fail", 800),
+    (".build/flights-png/flt-pod-cell-alert-pod-battery.png", "alert-pod-battery", 800),
     (".build/flights-png/abn-pitot-climb-alert-ias-disagree.png", "alert-ias-disagree", 800),
     (".build/flights-png/abn-static-desc-alert-alt-disagree.png", "alert-alt-disagree", 800),
     (".build/flights-png/cov-att-disagree-alert-att-disagree.png", "alert-att-disagree", 800),

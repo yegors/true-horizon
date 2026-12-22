@@ -102,6 +102,8 @@ struct SimFaults {
                             // switched off (CellGuard).
   bool cell = false;        // Its cell runs down, 0.02 V a second from 3.9 V: the laser is switched off at
                             // 3.5 V, and the pod stops at 3.3 V. Off, the cell is full again and the pod starts.
+  bool cellMonitor = false; // Its cell's monitor alone stops answering: with no voltage read, the pod switches
+                            // the laser off, and has nothing to say of its cell.
 };
 
 // The sensors' imperfections beyond their noise, as a panel in a piston aircraft meets them. All off
@@ -857,8 +859,16 @@ struct SimSensors {
     float second = NAN;
     if (!bus && !faults.secondSilent)
       second = constrain(line * (faults.secondLow ? 1 - secondLowShare : 1) + pairNoise.normal() * .3f, -1500.f, 1500.f);
-    // The one pressure the pod answers with (AirspeedPair, PodAir.h).
-    measured = pair.update(t, firstAnswers && c >= 1638 && c <= 14746 ? measured : NAN, second);
+    // The one pressure the pod answers with (AirspeedPair, PodAir.h), and each sensor's own beside it.
+    float first = firstAnswers && c >= 1638 && c <= 14746 ? measured : NAN;
+    measured = pair.update(t, first, second);
+    // Past the top of its range (the counts run down as the pressure rises): it says so, and how much that is.
+    bool over = firstAnswers && c < 1638;
+    latest.board.flags = over ? PodLink::FirstOverRange : 0;
+    latest.board.firstPa = over ? (pitotZero - 1638) * pitotPaPerCount : first;
+    latest.board.secondPa = second;
+    latest.board.zeroPa = pair.zero;
+    latest.board.airState = uint8_t(pair.state);
     bool usable = isfinite(measured);
     pitotTape.update(t, bus, usable, measured);
     if (pitotTape.current(t)) {
@@ -968,7 +978,15 @@ struct SimSensors {
     bool wasDead = podDead;
     podDead = !CellGuard::runs(cellV);
     if (wasDead && !podDead) restartPod(now, true);
-    bool laserOn = !podDead && cellGuard.update(faults.podBus ? NAN : cellV, false) && !faults.laser;
+    bool cellRead = !faults.podBus && !faults.cellMonitor;  // The power monitor is on the sensors' bus.
+    bool laserPower = !podDead && cellGuard.update(cellRead ? cellV : NAN, false);
+    bool laserOn = laserPower && !faults.laser;
+    // What the pod says of itself (PodLink::Board): an MK1-B, its cell as read, its laser's switch.
+    latest.board.hardware = PodLink::Mk1B;
+    latest.board.power = uint8_t((laserPower ? PodLink::LaserPowered : 0) | (cellRead ? PodLink::CellRead : 0) |
+                                 (cellGuard.low ? PodLink::CellLow : 0));  // Kept through a reading missed.
+    latest.board.cellMv = cellRead ? uint16_t(lroundf(cellV * 1000)) : 0;
+    latest.board.cellMa = cellRead ? int16_t(laserPower ? 310 : 120) : 0;  // The computer and radio; the laser on top.
     if (faults.podRestart && !restartingPod) restartPod(now);
     if (!faults.podRestart) restartingPod = false;
     if (int32_t(now - nextPodSample) > 2000) nextPodSample = nextShot = nextExchange = now;

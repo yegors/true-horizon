@@ -20,7 +20,7 @@
 // A fault of the plumbing (a blocked pitot, a leak before the tee, a blocked static line) is the same at both
 // and is not found here: the panel's IAS DISAGREE, against GPS and the wind, is what finds those.
 struct AirspeedPair {
-  enum State : uint8_t { None, Both, FirstAlone, SecondAlone, Apart };
+  enum State : uint8_t { None, Both, FirstAlone, SecondAlone, Apart };  // PodLink::AirState over the link.
   static constexpr float secondRangePa = 1400, rangeBandPa = 50;  // In range under 1,400 Pa, out over 1,450.
   static constexpr float apartPa = 30, apartShare = .08f;
   static constexpr uint32_t apartMs = 2000, agreeMs = 5000;
@@ -105,10 +105,20 @@ struct AirspeedPair {
 // under load.
 struct CellGuard {
   static constexpr float laserOffV = 3.5f, laserOnV = 3.6f, deadV = 3.3f;
-  bool laser = false;
+  // Low, and said to the panel (PodLink::CellLow), before the laser goes: under 3.6 V, until it is back
+  // over 3.7 V. A lithium cell is at 3.6 V with a tenth or two of its charge left.
+  // Ten readings running under it, so the sag of one moment under the laser's load is not a low cell.
+  static constexpr float lowV = 3.6f, lowClearV = 3.7f;
+  static constexpr unsigned lowReadings = 10;
+  bool laser = false, low = false;
+  unsigned under = 0;
   // The cell's voltage as the INA228 read it, NAN when it did not answer.
   bool update(float cellV, bool usb) {
     laser = isfinite(cellV) && !usb && cellV >= (laser ? laserOffV : laserOnV);
+    if (isfinite(cellV)) {
+      under = !usb && cellV < lowV ? (under < lowReadings ? under + 1 : under) : 0;
+      low = !usb && (low ? cellV < lowClearV : under >= lowReadings);
+    }
     return laser;
   }
   static bool runs(float cellV) { return cellV >= deadV; }

@@ -617,6 +617,10 @@ void noticeAttitude(uint32_t now, float dt, AlertInputs& a) {
     n.shownMs += step;
   a.attDisagree = positionKeeper.flying && gpsAttitude.disagree && n.shownMs < GpsAttitude::sayMs;
 }
+// The pod answering with no airspeed (AIRSPEED FAIL), and its cell low (POD BATTERY), are told the same way.
+// An airspeed lost with the pod alive was INOP on the tape and nothing more: the stall alerts have no
+// airspeed then, and in Flights flt-ms5525-zero the aircraft flew 40 s at its stall speed with nothing said.
+// A cell running down was not told at all: the laser went out, then POD LOST (flt-pod-cell).
 // The attitude sensor or the pod gone quiet in flight. Each was shown and never said: the outside view
 // went to its ATTITUDE flag, or the speed tape and the height box to POD LOST, with nothing heard, and a
 // pilot looking out or at a page met it late. Told once, as GPS LOST is: a caution for 8 s on screen, owed
@@ -625,9 +629,15 @@ void noticeAttitude(uint32_t now, float dt, AlertInputs& a) {
 // neither is said.
 struct SensorNotice {
   static constexpr uint32_t sayMs = 8000, holdMs = 1500;
-  uint32_t attitudeSince = 0, podSince = 0;
-  bool attitudeGone = false, podGone = false;
-  OwedAlert attitudeTold, podTold;
+  // The airspeed's and the battery's are said again only after 5 s of the thing being well: an airspeed
+  // that is live, a cell read and not low. Neither a link lost in between nor a reading missed is that. Told
+  // again whenever the condition was not so for a frame, AIRSPEED FAIL was said three times through two
+  // holes in the link, and POD BATTERY again after the monitor missed a reading.
+  static constexpr uint32_t wellMs = 5000;
+  uint32_t airspeedWell = 0, batteryWell = 0;
+  uint32_t attitudeSince = 0, podSince = 0, airspeedSince = 0, batterySince = 0;
+  bool attitudeGone = false, podGone = false, airspeedGone = false, batteryLow = false;
+  OwedAlert attitudeTold, podTold, airspeedTold, batteryTold;
 };
 SensorNotice sensorNotice;
 void noticeSensors(uint32_t now, AlertInputs& a) {
@@ -642,12 +652,39 @@ void noticeSensors(uint32_t now, AlertInputs& a) {
       if (now - since >= SensorNotice::holdMs) gone = true, told.begin();
     }
   };
+  auto watchKept = [&](bool missing, bool well, uint32_t& since, uint32_t& wellSince, bool& gone, OwedAlert& told) {
+    if (!well)
+      wellSince = 0;
+    else if (!wellSince)
+      wellSince = stamp;
+    else if (now - wellSince >= SensorNotice::wellMs)
+      since = 0, gone = told.owed = false;
+    if (gone) return;
+    if (!missing)
+      since = 0;
+    else {
+      if (!since) since = stamp;
+      if (now - since >= SensorNotice::holdMs) gone = true, told.begin();
+    }
+  };
   watch(!shown.att && !shown.attAligning && !booting, n.attitudeSince, n.attitudeGone, n.attitudeTold);
   watch(!strcmp(iasState, "POD LOST"), n.podSince, n.podGone, n.podTold);
+  // INOP is the pod answering, with an airspeed sensor it has had before and nothing from it now
+  // (PodStatus::unavailable): not a pod still starting, and not a link lost, which is POD LOST's.
+  watchKept(!strcmp(iasState, "INOP"), !strcmp(iasState, "LIVE"), n.airspeedSince, n.airspeedWell, n.airspeedGone,
+            n.airspeedTold);
+  // The pod's word that its cell is low; well again only on a voltage that was read.
+  bool mk1b = podBoardFresh && podBoard.mk1b();
+  watchKept(mk1b && (podBoard.power & PodLink::CellLow), mk1b && podBoard.cellRead() && !(podBoard.power & PodLink::CellLow),
+            n.batterySince, n.batteryWell, n.batteryLow, n.batteryTold);
   n.attitudeTold.step("ATTITUDE FAIL", alerts.text, SensorNotice::sayMs, now);
   n.podTold.step("POD LOST", alerts.text, SensorNotice::sayMs, now);
+  n.airspeedTold.step("AIRSPEED FAIL", alerts.text, SensorNotice::sayMs, now);
+  n.batteryTold.step("POD BATTERY", alerts.text, SensorNotice::sayMs, now);
   a.attitudeFail = positionKeeper.flying && n.attitudeTold.owed;
   a.podLost = positionKeeper.flying && n.podTold.owed;
+  a.airspeedFail = positionKeeper.flying && n.airspeedTold.owed;
+  a.podBattery = positionKeeper.flying && n.batteryTold.owed;
 }
 // Whether the terrain alerts can work (TerrainNotice, PanelAlerts.h), with GPS altitude checked against
 // the altimeter (GpsAltitudeCheck). The look-ahead's answer reaches the alerts only when it can: never from
@@ -917,6 +954,20 @@ void stepPanel(uint32_t now) {
   // way round. ATT DISAGREE is said instead, and its chip stays.
   bool attitudeDoubted = positionKeeper.flying && gpsAttitude.disagree;
   a.ias = s.ias ? s.iasKt : NAN;
+  // Held a second past the pod's word, until the tape has an airspeed again: coming back down through the
+  // top of the range the sensor reads at once and the tape takes three readings, and OVERSPEED went for
+  // 0.2 s between the two.
+  {
+    static float least = NAN;
+    static uint32_t leastAt = 0;
+    float said = podBoardFresh ? podBoard.atLeastKt() : NAN;
+    // Believed only with GPS to bear it out, within 60 kt of wind: a sensor stuck at the top of its range, or
+    // a pod that is wrong, would otherwise be a standing OVERSPEED with nothing to end it.
+    if (isfinite(said) && !(gps.hasFix() && hypotf(gps.knots, gps.climbFpm / 101.27f) >= said - 60)) said = NAN;
+    if (isfinite(said)) least = said, leastAt = millis();
+    if (s.ias || uint32_t(millis() - leastAt) >= 1000) least = NAN;
+    a.iasAtLeast = least;
+  }
   // Airborne or not, by the speeds and the height the display is showing. Not for 3 s after a simulator
   // jump or reset (simJumped makes it unknown): the pitot and GPS speeds still read the place left, and
   // a jump from the runway would read as standing at the new place, then as a lift-off from there.

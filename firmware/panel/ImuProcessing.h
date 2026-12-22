@@ -95,6 +95,11 @@ struct ImuProcessor {
   struct RateOf {
     float rate = 0, from = 0;
     uint32_t at = 0;
+    // A sample that changed faster than `maxSpeedRate` is not a rate to be used, and not none either
+    // (SNS-184): the rate is kept as it was. It was put to nothing, and took over a second to come back to
+    // what it had been, so the speed coming off in the zoom out of a dive, 7 m/s^2 with a sample over the
+    // limit now and then, was left in the accelerometer as gravity, and the horizon read the nose 11 degrees
+    // low for as long as the zoom went on (Flights cov-vertical: 5 with it kept).
     // The rate of `v`, updated at most every quarter second.
     void step(float v, uint32_t now) {
       if (!isfinite(v) || !at || now - at > 1500) {
@@ -103,10 +108,7 @@ struct ImuProcessor {
       }
       if (now - at < 250) return;
       float seconds = (now - at) * .001f, raw = (v - from) / seconds;
-      if (fabsf(raw) > maxSpeedRate)
-        rate = 0;
-      else
-        rate += (1 - expf(-seconds / .6f)) * (raw - rate);
+      if (fabsf(raw) <= maxSpeedRate) rate += (1 - expf(-seconds / .6f)) * (raw - rate);
       from = v, at = now;
     }
   };
