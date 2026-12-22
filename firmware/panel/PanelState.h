@@ -117,6 +117,29 @@ struct StaticNotice {
   OwedAlert told;
 };
 StaticNotice staticNotice;
+// The attitude sensor or the pod gone quiet in flight. Each was shown and never said: the outside view
+// went to its ATTITUDE flag, or the speed tape and the height box to POD LOST, with nothing heard, and a
+// pilot looking out or at a page met it late. Told once, as GPS LOST is: a caution for 8 s on screen, owed
+// however long a higher alert keeps it waiting. 1.5 s gone first, so a dropped report or two is not a
+// failure; at power-on the attitude is aligning and the pod linking, not failed, and on the ground
+// neither is said.
+// The pod answering with no airspeed (AIRSPEED FAIL), and its cell low (POD BATTERY), are told the same way.
+// An airspeed lost with the pod alive was INOP on the tape and nothing more: the stall alerts have no
+// airspeed then, and in Flights flt-ms5525-zero the aircraft flew 40 s at its stall speed with nothing said.
+// A cell running down was not told at all: the laser went out, then POD LOST (flt-pod-cell).
+struct SensorNotice {
+  static constexpr uint32_t sayMs = 8000, holdMs = 1500;
+  // The airspeed's and the battery's are said again only after 5 s of the thing being well: an airspeed
+  // that is live, a cell read and not low. Neither a link lost in between nor a reading missed is that. Told
+  // again whenever the condition was not so for a frame, AIRSPEED FAIL was said three times through two
+  // holes in the link, and POD BATTERY again after the monitor missed a reading.
+  static constexpr uint32_t wellMs = 5000;
+  uint32_t airspeedWell = 0, batteryWell = 0;
+  uint32_t attitudeSince = 0, podSince = 0, airspeedSince = 0, batterySince = 0;
+  bool attitudeGone = false, podGone = false, airspeedGone = false, batteryLow = false;
+  OwedAlert attitudeTold, podTold, airspeedTold, batteryTold;
+};
+SensorNotice sensorNotice;
 // The attitude against one worked out from GPS velocity alone (GpsAttitude.h). A gross disagreement
 // held 5 s is said once in flight, ATT DISAGREE (a caution for 8 s), and the chip on the outside view
 // says it until the two have agreed again for 3 s or the aircraft is on the ground.
@@ -238,7 +261,7 @@ inline float altitudeOffset(int hundredths) {
 FlightPlan plan{};
 ActiveLeg leg;
 NorthReference north;
-constexpr unsigned recentCapacity = 5;
+constexpr unsigned recentCapacity = 15;  // Three pages of Recent. Five before 2026-12-22: a shorter list stored is kept.
 Waypoint recents[recentCapacity]{};
 unsigned recentCount = 0;
 

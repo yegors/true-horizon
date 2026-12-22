@@ -60,6 +60,7 @@ void sourceChanged() {
   staticVote = StaticVote{};
   staticPair = StaticPair{};
   staticNotice = StaticNotice{};
+  sensorNotice = SensorNotice{};  // Nor is a simulated pod's low cell or lost airspeed told of the paired pod (ALR-205).
   gpsAttitude.reset();
   positionKeeper = PositionKeeper{};
   headingFusion.restart();

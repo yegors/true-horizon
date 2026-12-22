@@ -277,6 +277,117 @@ inline unsigned searchWaypoints(const char* query, SearchHit* out, unsigned capa
   return count;
 }
 
+// ---- Places near a point, of any kind --------------------------------------------------------
+// Which kinds a list shows: a bit for each WaypointKind. A typed position (UserPoint) is in no database, so only
+// the recent places and the plan can hold one.
+enum PlaceShow : uint8_t {
+  ShowUser = 1 << UserPoint,
+  ShowAirports = 1 << AirportPoint,
+  ShowNavaids = 1 << NavaidPoint,
+  ShowFixes = 1 << FixPoint,
+  ShowEverything = ShowUser | ShowAirports | ShowNavaids | ShowFixes
+};
+inline bool kindShown(uint8_t show, uint8_t kind) {
+  return kind <= FixPoint && (show >> kind & 1);
+}
+// The nearest places of the kinds `show` asks for, nearest first, as search hits (rank 0). Aerodromes are the
+// land ones, as the Nearest list has always given (nearestAirports). Navaids are read whole, a few thousand; the
+// fixes are tens of thousands in order of ident, so each is first judged by its latitude alone, an integer
+// compare, and measured only when that leaves it in reach of the list. Returns the number written.
+inline unsigned nearestPlaces(double latitude, double longitude, uint8_t show, SearchHit* out, unsigned capacity) {
+  unsigned count = 0;
+  if (!capacity) return 0;
+  auto offer = [&](uint8_t kind, uint32_t index, float nm) {
+    if (count == capacity && nm >= out[count - 1].nauticalMiles) return;
+    unsigned at = count < capacity ? count++ : capacity - 1;
+    for (; at > 0 && out[at - 1].nauticalMiles > nm; at--) out[at] = out[at - 1];
+    out[at] = SearchHit{kind, 0, index, nm};
+  };
+  if (show & ShowAirports) {
+    constexpr unsigned most = 40;
+    NearAirport near[most];
+    unsigned n = nearestAirports(latitude, longitude, near, capacity < most ? capacity : most, 0, true);
+    for (unsigned i = 0; i < n; i++) offer(AirportPoint, near[i].index, near[i].nauticalMiles);
+  }
+  if (show & ShowNavaids)
+    for (unsigned i = 0; i < navdata::navaidCount; i++) {
+      const navdata::Navaid& n = navdata::navaids[i];
+      offer(NavaidPoint, i, roughNm(latitude, longitude, n.latitude, n.longitude));
+    }
+  if (show & ShowFixes) {
+    // A degree of latitude is 60 NM; the 24-bit latitude has 16777215 steps over 180 degrees.
+    constexpr double stepsPerNm = 16777215.0 / 180 / 60;
+    const int32_t here = int32_t(lround((latitude + 90) / 180 * 16777215));
+    for (unsigned i = 0; i < navdata::fixCount; i++) {
+      const navdata::Fix& f = navdata::fixes[i];
+      int32_t lat = f.latitude[0] | f.latitude[1] << 8 | f.latitude[2] << 16;
+      if (count == capacity && fabs(double(lat - here)) > out[count - 1].nauticalMiles * stepsPerNm) continue;
+      offer(FixPoint, i, roughNm(latitude, longitude, fixLatitude(f), fixLongitude(f)));
+    }
+  }
+  return count;
+}
+// The database record behind a navaid waypoint, or -1. The table is in order of ident; a stored waypoint keeps
+// only its name, so its frequency and kind are found again here.
+inline int findNavaid(const Waypoint& w) {
+  if (w.kind != NavaidPoint) return -1;
+  unsigned lo = 0, hi = navdata::navaidCount;
+  while (lo < hi) {
+    unsigned mid = (lo + hi) / 2;
+    if (strcmp(navdata::navaids[mid].ident, w.ident) < 0)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+  for (unsigned i = lo; i < navdata::navaidCount && !strcmp(navdata::navaids[i].ident, w.ident); i++)
+    if (fabs(navdata::navaids[i].latitude - w.latitude) < .05 && fabs(navdata::navaids[i].longitude - w.longitude) < .05)
+      return int(i);
+  return -1;
+}
+// A navaid's name without its kind: navaidWaypoint writes "TORONTO VOR-DME", the list puts the kind beside it.
+inline const char* navaidPlaceName(unsigned index) {
+  return navdata::navaidNames + navdata::navaids[index].name;
+}
+// Where a place is from the nearest VOR a pilot can tune (VOR, VOR-DME or VORTAC; not an NDB, a DME alone or a
+// military TACAN), as a fix is charted: the station, the true bearing from it and the distance. Within 100 NM,
+// else index -1.
+struct VorReference {
+  int index = -1;
+  float trueBearing = NAN, nauticalMiles = NAN;
+};
+inline VorReference vorReference(double latitude, double longitude) {
+  VorReference r;
+  float best = 100;
+  for (unsigned i = 0; i < navdata::navaidCount; i++) {
+    const navdata::Navaid& n = navdata::navaids[i];
+    if (n.kind < 1 || n.kind > 3) continue;
+    float nm = roughNm(latitude, longitude, n.latitude, n.longitude);
+    if (nm < best) best = nm, r.index = int(i);
+  }
+  if (r.index < 0) return r;
+  const navdata::Navaid& n = navdata::navaids[r.index];
+  DirectLeg d = directLeg(n.latitude, n.longitude, latitude, longitude);
+  r.trueBearing = float(d.trueBearing);
+  r.nauticalMiles = float(d.nauticalMiles);
+  return r;
+}
+// "N43°40.6' W079°37.8'": degrees and decimal minutes, as a GPS and a chart give a position. `deg` is the
+// degree sign in the panel's fonts.
+inline void formatPosition(char* out, size_t size, double latitude, double longitude, const char* deg) {
+  auto part = [](double v, int& degrees, double& minutes) {
+    double a = fabs(v);
+    degrees = int(a);
+    minutes = (a - degrees) * 60;
+    if (minutes >= 59.95) degrees++, minutes = 0;  // So that 59.97' is never written 60.0'.
+  };
+  int latD, lonD;
+  double latM, lonM;
+  part(latitude, latD, latM);
+  part(longitude, lonD, lonM);
+  snprintf(out, size, "%c%02d%s%04.1f' %c%03d%s%04.1f'", latitude < 0 ? 'S' : 'N', latD, deg, latM, longitude < 0 ? 'W' : 'E',
+           lonD, deg, lonM);
+}
+
 // ---- Lists ----------------------------------------------------------------------------------
 // Most recent first, without duplicates. Returns the new count.
 inline unsigned rememberWaypoint(Waypoint* list, unsigned count, unsigned capacity, const Waypoint& w) {
@@ -296,6 +407,23 @@ struct FlightPlan {
     if (count >= planCapacity || (count && sameWaypoint(points[count - 1], w))) return false;
     points[count++] = w;
     return true;
+  }
+  // Puts a waypoint in at `index`, the ones from there on moving down. Not when full, nor beside itself.
+  bool insert(unsigned index, const Waypoint& w) {
+    if (count >= planCapacity || index > count) return false;
+    if ((index && sameWaypoint(points[index - 1], w)) || (index < count && sameWaypoint(points[index], w))) return false;
+    for (unsigned i = count; i > index; i--) points[i] = points[i - 1];
+    points[index] = w;
+    count++;
+    return true;
+  }
+  // The way home: the same waypoints, last first.
+  void reverse() {
+    for (unsigned i = 0, j = count ? count - 1u : 0; i < j; i++, j--) {
+      Waypoint held = points[i];
+      points[i] = points[j];
+      points[j] = held;
+    }
   }
   void remove(unsigned index) {
     if (index >= count) return;

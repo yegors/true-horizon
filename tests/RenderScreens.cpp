@@ -322,7 +322,7 @@ void tap(int x, int y) {
   touchDown(x, y, millis());
   // On a target's head, strip or tape, as a finger taps it: held 60 ms (touchUp's tapLeastMs). Elsewhere no
   // time passes.
-  if (directorDrag != NoDrag) hostMillis += 60;
+  if (directorDrag != NoDrag || dmapDragging) hostMillis += 60;
   touchUp();
 }
 // The control of the page as it is drawn now that does `action` (with `arg`, when one is given): the
@@ -1276,11 +1276,27 @@ void simulatorScenes() {
   assert(page == SimulatorPage && targetFor(PauseSim, -1) < 0 && targetFor(LowReset, -1) >= 0);
   flight.crashed = false;
   // Stop gives the display back to the cabin's sensors, and the page becomes the way to start.
+  // Proves ALR-205.
+  // A simulated pod's cell low and its airspeed gone, on the ground, so owed and not yet said: neither is owed
+  // of the paired pod, which would have had POD BATTERY said of it at 45 kt.
   simulatorFlight();
+  const PodLink::Board boardWas = podBoard;
+  const char* const iasWas = iasState;
+  positionKeeper.flying = false;
+  podBoard = PodLink::Board{}, podBoardFresh = true;
+  podBoard.hardware = PodLink::Mk1B, podBoard.power = PodLink::CellRead | PodLink::CellLow, podBoard.cellMv = 3550;
+  iasState = "INOP";
+  AlertInputs owed;
+  noticeSensors(millis(), owed);
+  noticeSensors(millis() + SensorNotice::holdMs, owed);
+  assert(sensorNotice.batteryTold.owed && sensorNotice.airspeedTold.owed && !owed.podBattery && !owed.airspeedFail);
+  podBoard = boardWas, iasState = iasWas;
   page = SimulatorPage;
   paint();
   press(UseLive);
   assert(live && page == SimulatorPage);
+  assert(!sensorNotice.batteryTold.owed && !sensorNotice.batteryLow);
+  assert(!sensorNotice.airspeedTold.owed && !sensorNotice.airspeedGone);
   paint();
   assert(targetFor(SimStart, 0) >= 0 && targetFor(UseLive, -1) < 0);
   page = Instrument;
@@ -2403,6 +2419,111 @@ void directScenes() {
   assert(navNow.valid && fabsf(navNow.crossTrackNm) < .05f && fabsf(navNow.alongNm - leg.lengthNm) < .05f);
   save("flight-direct-active");
 
+  // The kinds of place Nearest shows. It opens on the aerodromes alone. A kind tapped is added or taken away; from
+  // All, a kind tapped is that kind alone; taking away the last kind shown shows them all again.
+  {
+    Waypoint flownTo = leg.to;
+    unsigned recentBefore = recentCount;
+    navBar();
+    assert(page == Direct && directTab == NearestList && nearestShow == ShowAirports);
+    paint();
+    press(DirectShow, NavaidPoint);
+    assert(nearestShow == (ShowAirports | ShowNavaids));
+    paint();
+    press(DirectShow, AirportPoint);
+    assert(nearestShow == ShowNavaids && nearbyCount == nearbyCapacity && hasChosen);
+    for (unsigned i = 0; i < nearbyCount; i++) assert(nearby[i].kind == NavaidPoint);
+    for (unsigned i = 1; i < nearbyCount; i++) assert(nearby[i].nauticalMiles >= nearby[i - 1].nauticalMiles);
+    // The navaid's row: its mark, its frequency with the unit, its kind; the card the same and where it is.
+    std::vector<std::string> seen = textsDrawn();
+    int toronto = findNavaid(directRow(0));
+    assert(toronto >= 0 && wasDrawn(seen, navaidFrequency(navdata::navaids[toronto])) && wasDrawn(seen, "Navaids"));
+    save("direct-nearest-navaids");
+    press(DirectShow, FixPoint);  // A second kind is added to the first.
+    assert(nearestShow == (ShowNavaids | ShowFixes));
+    paint();
+    press(DirectShow, FixPoint);
+    press(DirectShow, NavaidPoint);  // The last one taken away: everything again.
+    assert(nearestShow == (ShowAirports | ShowNavaids | ShowFixes));
+    paint();
+    press(DirectShow, FixPoint);  // From All: the fixes alone.
+    assert(nearestShow == ShowFixes);
+    paint();
+    press(DirectShow, 4);
+    assert(nearestShow == (ShowAirports | ShowNavaids | ShowFixes));
+    bool kinds[4] = {};
+    for (unsigned i = 0; i < nearbyCount; i++) kinds[nearby[i].kind] = true;
+    assert(kinds[AirportPoint] && kinds[FixPoint] && !kinds[UserPoint]);
+    // A fix in the list is placed from its VOR, as charted.
+    for (unsigned i = 0; i < nearbyCount; i++)
+      if (nearby[i].kind == FixPoint) {
+        Waypoint f = hitWaypoint(nearby[i]);
+        VorReference r = vorReference(f.latitude, f.longitude);
+        assert(r.index >= 0 && r.nauticalMiles < 100 && *referenceWords(f));
+        break;
+      }
+    paint();
+    save("direct-nearest-all");
+    // The same places on the map: north up, the aircraft among them, a tap on a mark selects it.
+    press(DirectView, 1);
+    assert(directMapShown && dmap.fitted);
+    paint();
+    assert(dmapCount == nearbyCount && targetFor(DirectMapPick) < 0 && targetFor(DirectMapZoom, 1) >= 0);
+    save("direct-nearest-map");
+    // A tap on a mark picks the nearest within a fingertip, as the finger lifts.
+    int picked = -1;
+    for (unsigned i = 0; i < dmapCount && picked < 0; i++) {
+      const DirectMapMark& k = dmapMarks[i];
+      if (k.selected || k.x < dmapL + 4 || k.x > dmapR - 4 || k.y < dmapT + 4 || k.y > dmapB - 4) continue;
+      if (directMapMarkAt(int(k.x), int(k.y)) != int(i)) continue;
+      tap(int(k.x), int(k.y));
+      picked = int(i);
+    }
+    assert(picked >= 0 && hasChosen && sameWaypoint(chosen, directRow(unsigned(picked))));
+    paint();
+    // A drag that begins on a mark moves the map and picks nothing; a brush picks nothing either.
+    {
+      const DirectMapMark& k = dmapMarks[picked];
+      Waypoint was = chosen;
+      double west = dmap.longitude;
+      int x = int(k.x), y = int(k.y);
+      touchDown(x, y, millis());
+      touchMove(x - 40, y);
+      hostMillis += 60;
+      touchUp();
+      assert(dmap.longitude > west && !dmap.fitted && sameWaypoint(chosen, was));
+      press(DirectMapFit);
+      paint();
+      int other = picked == 0 ? 1 : 0;
+      touchDown(int(dmapMarks[other].x), int(dmapMarks[other].y), millis());
+      touchUp();  // Held no time at all.
+      assert(sameWaypoint(chosen, was));
+    }
+    // Ranged in, then dragged: it no longer holds the list, and Fit brings it back.
+    float fittedPpn = dmap.ppn;
+    press(DirectMapZoom, 1);
+    assert(!dmap.fitted && fabsf(dmap.ppn - 2 * fittedPpn) < 1e-3f);
+    paint();
+    double before = dmap.longitude;
+    touchDown(200, 300, millis());
+    touchMove(260, 300);
+    touchUp();
+    assert(dmap.longitude < before);
+    paint();
+    press(DirectMapFit);
+    assert(dmap.fitted);
+    paint();
+    assert(fabsf(dmap.ppn - fittedPpn) < 1e-3f);
+    press(DirectView, 0);
+    paint();
+    press(DirectShow, AirportPoint);  // From All: the aerodromes alone, as it opened.
+    assert(nearestShow == ShowAirports && !directMapShown);
+    paint();
+    press(CloseDirect);
+    assert(leg.active && sameWaypoint(leg.to, flownTo) && recentCount == recentBefore);
+    show();
+  }
+
   // Search: the field at the top opens the keyboard. Before anything is typed it lists the
   // recent waypoints.
   navBar();
@@ -2534,15 +2655,128 @@ void directScenes() {
   assert(planSelected == 2 && hasChosen && !strcmp(chosen.ident, "BULGE"));
   paint();
   save("direct-plan-selected");
+  // The plan on the map: its legs, each waypoint's mark and ident, BULGE ringed, a tap on another selects it.
+  press(DirectView, 1);
+  paint();
+  assert(dmapCount == 4 && dmapMarks[2].selected && dmapMarks[1].mark == PlaceVor && dmapMarks[2].mark == PlaceFix);
+  for (unsigned i = 0; i < 4; i++) assert(dmapMarks[i].x > dmapL && dmapMarks[i].x < dmapR && dmapMarks[i].y > dmapT && dmapMarks[i].y < dmapB);
+  save("direct-plan-map");
+  tap(int(dmapMarks[3].x), int(dmapMarks[3].y));
+  assert(planSelected == 3 && !strcmp(chosen.ident, "CYOO"));
+  paint();
+  save("direct-plan-map-airport");
+  press(DirectView, 0);
+  paint();
+  press(DirectRow, 2);
+  assert(planSelected == 2 && !strcmp(chosen.ident, "BULGE"));
+  paint();
   press(PlanMove, 0);  // Up the list
   assert(planSelected == 1 && !strcmp(plan.points[1].ident, "BULGE") && !strcmp(plan.points[2].ident, "YYZ"));
   paint();
   press(PlanMove, 1);  // Down it
   assert(planSelected == 2 && !strcmp(plan.points[2].ident, "BULGE"));
   paint();
+  // Insert: the next place chosen goes in before BULGE, and the one after it after that one.
+  press(PlanInsert);
+  assert(directTab == SearchList && planInsertAt == 2);
+  type("CYYZ");
+  paint();
+  save("direct-plan-insert");
+  press(AddToPlan);
+  assert(plan.count == 5 && !strcmp(plan.points[2].ident, "CYYZ") && !strcmp(plan.points[3].ident, "BULGE") && planInsertAt == 3);
+  paint();
+  press(DirectTab, PlanList);  // Back at the plan, the insertion is done.
+  assert(planInsertAt == -1);
+  paint();
+  press(DirectRow, 2);
+  paint();
+  press(PlanRemove);
+  assert(plan.count == 4 && !strcmp(plan.points[2].ident, "BULGE"));
+  paint();
+  press(DirectRow, 2);
+  assert(planSelected == 2 && !strcmp(chosen.ident, "BULGE"));
+  paint();
   press(PlanRemove);  // Remove
   assert(plan.count == 3 && planSelected == -1 && !strcmp(plan.points[2].ident, "CYOO"));
   paint();
+  press(PlanReverse);  // The way home, and back again.
+  assert(!strcmp(plan.points[0].ident, "CYOO") && !strcmp(plan.points[2].ident, "CYTZ"));
+  paint();
+  press(PlanReverse);
+  assert(!strcmp(plan.points[0].ident, "CYTZ") && !strcmp(plan.points[2].ident, "CYOO"));
+  paint();
+  {
+    // The leg flown, as the plan is edited about it. Flying YYZ to CYOO: reversed, that leg is not in the plan,
+    // so it is a direct-to CYOO from here, the plan carried on from CYOO, now its first waypoint. Put back, the
+    // direct-to stands. A waypoint put in before the one flown to does the same; one moved elsewhere changes nothing.
+    ActiveLeg kept = leg;
+    flyPlanLeg(2);
+    planEdited();
+    assert(leg.active && !leg.direct && leg.planIndex == 2);
+    press(PlanReverse);
+    assert(leg.active && leg.direct && leg.planIndex == 0 && !strcmp(leg.to.ident, "CYOO") &&
+           fabs(leg.fromLatitude - shown.placeLatitude) < 1e-9);
+    paint();
+    press(PlanReverse);
+    assert(leg.direct && leg.planIndex == 2 && !strcmp(leg.to.ident, "CYOO"));
+    flyPlanLeg(2);
+    assert(plan.insert(2, coordinateWaypoint(43.7, -79.0)));
+    planEdited();
+    assert(leg.direct && leg.planIndex == 3 && !strcmp(leg.to.ident, "CYOO"));
+    plan.remove(2);
+    flyPlanLeg(2);
+    assert(plan.insert(0, coordinateWaypoint(43.5, -79.9)));  // Before the leg's start: the leg is still YYZ-CYOO.
+    planEdited();
+    assert(!leg.direct && leg.planIndex == 3);
+    plan.remove(0);
+    planEdited();
+    assert(!leg.direct && leg.planIndex == 2);
+    // Insert is not lit for the waypoint already either side of where it would go in.
+    if (planSelected != 1) press(DirectRow, 1);
+    assert(planSelected == 1);
+    press(PlanInsert);
+    chosen = plan.points[1];
+    hasChosen = true;
+    drawPage();
+    assert(planInsertAt == 1 && targetFor(AddToPlan) < 0);
+    chosen = plan.points[0];
+    drawPage();
+    assert(targetFor(AddToPlan) < 0);
+    chosen = plan.points[2];
+    drawPage();
+    assert(targetFor(AddToPlan) >= 0);
+    press(DirectTab, PlanList);
+    assert(planInsertAt == -1 && plan.count == 3);
+    leg = kept;
+    planEdited();
+    paint();
+  }
+  {
+    // The map's range across 180 and near the pole: places either side of the date line together, and a typed
+    // position at the pole draws a map at 85 degrees, not one of endless lines.
+    FlightPlan kept = plan;
+    ActiveLeg keptLeg = leg;
+    leg = ActiveLeg{};
+    plan = FlightPlan{};
+    plan.add(coordinateWaypoint(52.0, 179.5));
+    plan.add(coordinateWaypoint(52.0, -179.5));
+    press(DirectView, 1);
+    paint();
+    assert(dmapCount == 2 && fabs(fabs(dmap.longitude) - 180) < .01 && dmap.ppn > 1 &&
+           fabsf(dmapMarks[0].x - dmapMarks[1].x) < 400);
+    plan = FlightPlan{};
+    plan.add(coordinateWaypoint(89.999, 10));
+    fitDirectMap();
+    paint();
+    assert(dmap.latitude <= 85.0 && dmapCount == 1);
+    press(DirectView, 0);
+    plan = kept;
+    leg = keptLeg;
+    planEdited();
+    planSelected = -1;  // As the plan was: nothing selected.
+    hasChosen = false;
+    paint();
+  }
   press(PlanClear);  // Clear plan asks first
   assert(confirmPlanClear && plan.count == 3);
   paint();
@@ -5464,6 +5698,52 @@ void navigationChecks() {
   assert(!strcmp(out, "--"));
   formatArrival(out, sizeof(out), 23, 50, 30, 20);
   assert(!strcmp(out, "00:10"));
+  // The nearest places of any kind: in order, of the kinds asked for and no other, the island first of the
+  // aerodromes, and over Toronto the Toronto VOR among the navaids.
+  SearchHit places[30];
+  unsigned placeCount = nearestPlaces(43.6275, -79.3962, ShowAirports, places, 30);
+  assert(placeCount == 30 && places[0].kind == AirportPoint && !strcmp(navdata::airports[places[0].index].ident, "CYTZ"));
+  placeCount = nearestPlaces(43.6275, -79.3962, ShowNavaids | ShowFixes, places, 30);
+  assert(placeCount == 30);
+  bool kindSeen[4] = {};
+  for (unsigned i = 0; i < placeCount; i++) {
+    kindSeen[places[i].kind] = true;
+    assert(i == 0 || places[i].nauticalMiles >= places[i - 1].nauticalMiles);
+  }
+  assert(!kindSeen[AirportPoint] && kindSeen[NavaidPoint] && kindSeen[FixPoint]);
+  // The fixes judged by latitude first lose none: the same as measuring every one.
+  placeCount = nearestPlaces(43.6275, -79.3962, ShowFixes, places, 10);
+  float tenth = 1e9f;
+  {
+    std::vector<float> all;
+    for (unsigned i = 0; i < navdata::fixCount; i++) {
+      const navdata::Fix& f = navdata::fixes[i];
+      all.push_back(roughNm(43.6275, -79.3962, fixLatitude(f), fixLongitude(f)));
+    }
+    std::sort(all.begin(), all.end());
+    tenth = all[9];
+  }
+  assert(placeCount == 10 && fabsf(places[9].nauticalMiles - tenth) < 1e-3f);
+  assert(nearestPlaces(43.6275, -79.3962, 0, places, 30) == 0);
+  // A navaid waypoint finds its record again by ident and place; a moved one does not.
+  Waypoint vor{};
+  for (unsigned i = 0; i < navdata::navaidCount; i++)
+    if (!strcmp(navdata::navaids[i].ident, "YYZ")) vor = navaidWaypoint(i);
+  int vorIndex = findNavaid(vor);
+  assert(vorIndex >= 0 && !strcmp(navdata::navaids[vorIndex].ident, "YYZ") && navdata::navaids[vorIndex].kind >= 1);
+  vor.latitude += 1;
+  assert(findNavaid(vor) < 0 && findNavaid(coordinateWaypoint(43.6, -79.6)) < 0);
+  // A place is charted from its nearest VOR within 100 NM: 0.6 NM north of YYZ, from YYZ on 000 true.
+  VorReference fromYyz = vorReference(navdata::navaids[vorIndex].latitude + .01, navdata::navaids[vorIndex].longitude);
+  assert(fromYyz.index == vorIndex && fabsf(fromYyz.nauticalMiles - .6f) < .01f &&
+         (fromYyz.trueBearing < 1 || fromYyz.trueBearing > 359));
+  assert(vorReference(0, -30).index < 0);  // Mid-Atlantic: nothing within 100 NM.
+  // Degrees and decimal minutes, as a GPS gives them: never 60.0'.
+  char position[32];
+  formatPosition(position, sizeof(position), 43.6772, -79.6306, DEG);
+  assert(!strcmp(position, "N43" DEG "40.6' W079" DEG "37.8'"));
+  formatPosition(position, sizeof(position), -33.99999, 151.0, DEG);
+  assert(!strcmp(position, "S34" DEG "00.0' E151" DEG "00.0'"));
   Waypoint list[3]{};
   unsigned count = 0;
   Waypoint a = coordinateWaypoint(1, 1), b = coordinateWaypoint(2, 2), c = coordinateWaypoint(3, 3), d = coordinateWaypoint(4, 4);

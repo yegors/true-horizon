@@ -46,7 +46,8 @@ const char* const actionNames[] = {
     "EndTerrainInhibit", "ToggleDriving", "EndDriving", "CompassSwing", "CompassFit", "CompassClear",
     "DirectNearest", "OpenCallSign", "CallSignKey", "CallSignBackspace", "CallSignClear", "CallSignDone",
     "CallSignCancel", "SelectAircraft", "AircraftSection", "AircraftStrip", "SetHeightCall",
-    "TapNotice", "PutAway", "OpenAlertLog", "AlertLogPage", "CloseAlertLog", "TimerTap", "FaultGroup"
+    "TapNotice", "PutAway", "OpenAlertLog", "AlertLogPage", "CloseAlertLog", "TimerTap", "DirectShow", "DirectView",
+    "DirectMapPick", "DirectMapZoom", "DirectMapFit", "DirectMapTouch", "PlanReverse", "PlanInsert", "FaultGroup"
 };
 // clang-format on
 static_assert(sizeof(actionNames) / sizeof(*actionNames) == FaultGroup + 1, "an Action without its name");
