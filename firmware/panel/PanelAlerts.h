@@ -611,6 +611,11 @@ struct AlertInputs {
   bool attDisagree = false;
   // The attitude sensor or the pod gone quiet in flight, owed until seen (noticeSensors, PanelActions.h).
   bool attitudeFail = false, podLost = false;
+  // The pod answering with no airspeed, and the pod's cell low, in flight, owed the same way.
+  bool airspeedFail = false, podBattery = false;
+  // With no airspeed because the pod's sensor is past the top of its range: the least the airspeed can be,
+  // knots (PodLink::Board::atLeastKt). NAN otherwise.
+  float iasAtLeast = NAN;
   // Load factor in g: the accelerometer's total, in coordinated flight the load along the aircraft's vertical
   // axis. NAN without an accelerometer. It raises the stall speed AIRSPEED LOW is judged by.
   float loadG = NAN;
@@ -950,7 +955,9 @@ struct PanelAlerts {
     // touched 130 a dozen times; VNE by the airspeed itself.
     float steadyIas = isfinite(steadyKt) && isfinite(in.ias) ? steadyKt : in.ias;
     fast = !iasDisagree && in.cautionKt > 0 && steadyIas > in.cautionKt - (fast ? 2 : 0);
-    overspeed = !iasDisagree && in.neverExceedKt > 0 && in.ias >= in.neverExceedKt - (overspeed ? 2 : 0);
+    // With the sensor past the top of its range there is no airspeed, and the aircraft is at least that fast.
+    float fastest = isfinite(in.ias) ? in.ias : in.iasAtLeast;
+    overspeed = !iasDisagree && in.neverExceedKt > 0 && fastest >= in.neverExceedKt - (overspeed ? 2 : 0);
     offAltitude = isfinite(in.holdErrorFt) && fabsf(in.holdErrorFt) > (offAltitude ? 150 : 200);
     // A step-down fix's altitude is the least for the final until the fix is passed. Below it by 100 ft for
     // 2 s, until back within 50 ft: down early to the next one or to the MDA, which is how a non-precision
@@ -1043,8 +1050,12 @@ struct PanelAlerts {
         text = "ATT DISAGREE";
       else if (iasDisagree && iasToldMs < iasTellMs)
         text = "IAS DISAGREE";
+      else if (in.airspeedFail)
+        text = "AIRSPEED FAIL";
       else if (in.podLost)
         text = "POD LOST";
+      else if (in.podBattery)
+        text = "POD BATTERY";
       else if (high)
         text = "PITCH HIGH";
       else if (bank)
@@ -1667,8 +1678,10 @@ constexpr AlertSpec alertSpecs[] = {
     {"ATTITUDE FAIL", PanelAlerts::Caution, AlertSpec::Notice, true, "ATTITUDE flag over the outside view"},
     {"ATT DISAGREE", PanelAlerts::Caution, AlertSpec::Notice, true, "ATT DISAGREE chip"},
     {"IAS DISAGREE", PanelAlerts::Caution, AlertSpec::Notice, true, "IAS DISAGREE under the speed tape"},
+    {"AIRSPEED FAIL", PanelAlerts::Caution, AlertSpec::Notice, true, "INOP on the speed tape"},
     {"POD LOST", PanelAlerts::Caution, AlertSpec::Notice, true,
      "POD LOST on the speed tape and the height box"},
+    {"POD BATTERY", PanelAlerts::Caution, AlertSpec::Notice, true, "Pod battery, amber, in Settings, Systems"},
     {"PITCH HIGH", PanelAlerts::Caution, AlertSpec::Condition, false, nullptr},
     {"BANK ANGLE", PanelAlerts::Caution, AlertSpec::Condition, false, nullptr},
     {"PITCH LOW", PanelAlerts::Caution, AlertSpec::Condition, false, nullptr},

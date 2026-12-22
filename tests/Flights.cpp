@@ -47,10 +47,10 @@ const char* const actionNames[] = {
     "DirectNearest", "OpenCallSign", "CallSignKey", "CallSignBackspace", "CallSignClear", "CallSignDone",
     "CallSignCancel", "SelectAircraft", "AircraftSection", "AircraftStrip", "SetHeightCall",
     "TapNotice", "PutAway", "OpenAlertLog", "AlertLogPage", "CloseAlertLog", "TimerTap", "DirectShow", "DirectView",
-    "DirectMapPick", "DirectMapZoom", "DirectMapFit", "DirectMapTouch", "PlanReverse", "PlanInsert"
+    "DirectMapPick", "DirectMapZoom", "DirectMapFit", "DirectMapTouch", "PlanReverse", "PlanInsert", "FaultGroup"
 };
 // clang-format on
-static_assert(sizeof(actionNames) / sizeof(*actionNames) == PlanInsert + 1, "an Action without its name");
+static_assert(sizeof(actionNames) / sizeof(*actionNames) == FaultGroup + 1, "an Action without its name");
 #include <functional>
 #include <set>
 #include <cstdarg>
@@ -1032,6 +1032,7 @@ void textSeen(const char* s) {
 #include "flights/Arrivals.h"
 #include "flights/Enroute.h"
 #include "flights/Abnormal.h"
+#include "flights/Faults.h"
 #include "flights/Systems.h"
 #include "flights/Upsets.h"
 #include "flights/Standards.h"
@@ -1147,6 +1148,7 @@ int main(int argc, char** argv) {
   departureFlights([&](const char* n, void (*f)()) { all.push_back({n, f}); });
   arrivalFlights([&](const char* n, void (*f)()) { all.push_back({n, f}); });
   enrouteFlights([&](const char* n, void (*f)()) { all.push_back({n, f}); });
+  faultFlights([&](const char* n, void (*f)()) { all.push_back({n, f}); });
   abnormalFlights([&](const char* n, void (*f)()) { all.push_back({n, f}); });
   systemsFlights([&](const char* n, void (*f)()) { all.push_back({n, f}); });
   upsetFlights([&](const char* n, void (*f)()) { all.push_back({n, f}); });

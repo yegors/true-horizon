@@ -1079,6 +1079,23 @@ void alertChecks() {
     in.ias = 171;  // Two knots of hysteresis.
     a.update(in, 700);
     CHECK(is(a.text, "OVERSPEED"));
+    // Proves ALR-204.
+    // No airspeed, because the sensor is past the top of its range at 206 kt: at least that fast, and the
+    // warning stays. Not for a range that ends under VNE, nor with no airspeed for any other reason.
+    in.ias = NAN, in.iasAtLeast = 206;
+    a.update(in, 750);
+    CHECK(is(a.text, "OVERSPEED") && a.level == PanelAlerts::Warning);
+    in.iasAtLeast = 150;
+    a.update(in, 760);
+    CHECK(!is(a.text, "OVERSPEED"));
+    in.iasAtLeast = NAN;
+    a.update(in, 770);
+    CHECK(!is(a.text, "OVERSPEED"));
+    in.ias = 173;
+    a.update(in, 780);
+    CHECK(is(a.text, "OVERSPEED"));
+    in.ias = 171;
+    a.update(in, 790);
     in.ias = 120;
     a.update(in, 800);
     CHECK(!a.text);
@@ -2422,7 +2439,7 @@ void alertChecks() {
   // once however long it stays. A caution that lasts as long as its cause is said again every 10 s.
   {
     // Proves ALR-030, ALR-059, ALR-062, ALR-067, ALR-082, ALR-087, ALR-091, ALR-093.
-    // Proves ALR-095, ALR-099, ALR-110, ALR-112.
+    // Proves ALR-095, ALR-099, ALR-110, ALR-112, ALR-198, ALR-201.
     struct Raised {
       const char* text;
       PanelAlerts::Level level;
@@ -2434,6 +2451,8 @@ void alertChecks() {
         {"ATTITUDE FAIL", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.attitudeFail = true; }},
         {"ATT DISAGREE", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.attDisagree = true; }},
         {"POD LOST", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.podLost = true; }},
+        {"AIRSPEED FAIL", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.airspeedFail = true; }},
+        {"POD BATTERY", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.podBattery = true; }},
         {"ALT DISAGREE", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.altDisagree = true; }},
         {"GPS INTERFERENCE", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.gpsInterference = true; }},
         {"TERRAIN FAIL", PanelAlerts::Caution, 1, [](AlertInputs& in) { in.terrainFailed = true; }},
@@ -3477,7 +3496,116 @@ std::vector<uint8_t> frameOf(const Pvt& p) {
   f[98] = a, f[99] = b;
   return f;
 }
+// Proves SNS-173.
+// Each fix against the last and its own velocity (GpsPositionCheck, CabinGps.h).
+void gpsPositionChecks() {
+  struct Flown {
+    GpsPositionCheck check;
+    double latitude = 47.5, longitude = -122.3;
+    uint32_t epoch = 86400000;
+    bool everDoubted = false;
+    // One fix, 0.2 s on: moved by the velocity, then `north` metres more that the velocity does not explain.
+    void fix(float knots, float track, float north = 0, bool held = false, float accuracy = 1.5f) {
+      const double k = 0.017453292519943295;
+      double metres = knots * .514444 * .2;
+      if (!held) {
+        latitude += (metres * cos(track * k) + north) / 111320.0;
+        longitude += metres * sin(track * k) / (111320.0 * cos(latitude * k));
+      }
+      epoch = (epoch + 200) % 604800000;
+      check.step(int32_t(lround(latitude * 1e7)), int32_t(lround(longitude * 1e7)), knots, track, epoch, accuracy);
+      everDoubted |= check.doubted;
+    }
+  };
+  // Straight at 250 kt for a minute, then a turn at 6 degrees a second, twice a standard turn: never doubted.
+  Flown fast;
+  for (int i = 0; i < 300; i++) fast.fix(250, 60);
+  for (int i = 0; i < 300; i++) fast.fix(250, fmodf(60 + i * 1.2f, 360));
+  CHECK(!fast.everDoubted);
+  // Across the end of the GPS week.
+  Flown week;
+  week.epoch = 604800000 - 1000;
+  for (int i = 0; i < 20; i++) week.fix(120, 90);
+  CHECK(!week.everDoubted);
+  // A jump of 300 m: doubted at that fix, as a jump. Used again after 5 s of fixes that agree, and not before.
+  Flown jump;
+  for (int i = 0; i < 50; i++) jump.fix(100, 0);
+  jump.fix(100, 0, 300);
+  CHECK(jump.check.doubted && jump.check.jumped);
+  for (int i = 0; i < 24; i++) jump.fix(100, 0);
+  CHECK(jump.check.doubted);
+  jump.fix(100, 0);
+  CHECK(!jump.check.doubted);
+  // Within the budget: 100 m and twice the receiver's own accuracy. 150 m at 30 m of accuracy is not a jump;
+  // at 1.5 m it is.
+  Flown poor, good;
+  for (int i = 0; i < 10; i++) poor.fix(100, 0, 0, false, 30), good.fix(100, 0);
+  poor.fix(100, 0, 150, false, 30);
+  good.fix(100, 0, 150);
+  CHECK(!poor.check.doubted && good.check.doubted);
+  // The first fix after one is found again is the rough one: 90 m of accuracy, then 10 m and 150 m off it.
+  // By the worse of the two, not a jump.
+  Flown found;
+  found.fix(100, 0, 0, false, 90);
+  found.fix(100, 0, 150, false, 10);
+  CHECK(!found.check.doubted);
+  // Eastwards across 180 degrees: the short way round is 10 m, not the whole globe.
+  Flown dateline;
+  dateline.latitude = 52, dateline.longitude = 179.9995;
+  for (int i = 0; i < 40; i++) {
+    dateline.fix(100, 90);
+    if (dateline.longitude > 180) dateline.longitude -= 360;
+  }
+  CHECK(dateline.longitude < 0 && !dateline.everDoubted);
+  // The same position while the velocity says 100 kt: doubted at the eighth fix, as not moving, and used
+  // again 5 s after it moves. A second jump while doubted starts the 5 s again.
+  Flown frozen;
+  for (int i = 0; i < 10; i++) frozen.fix(100, 0);
+  for (int i = 0; i < 7; i++) frozen.fix(100, 0, 0, true);
+  CHECK(!frozen.check.doubted);
+  frozen.fix(100, 0, 0, true);
+  CHECK(frozen.check.doubted && !frozen.check.jumped);
+  for (int i = 0; i < 20; i++) frozen.fix(100, 0);
+  frozen.fix(100, 0, 300);
+  for (int i = 0; i < 24; i++) frozen.fix(100, 0);
+  CHECK(frozen.check.doubted);
+  frozen.fix(100, 0);
+  CHECK(!frozen.check.doubted);
+  // Parked, and at a walk: the same position is the truth.
+  Flown parked;
+  for (int i = 0; i < 300; i++) parked.fix(i < 150 ? 0 : 4, 0, 0, true);
+  CHECK(!parked.everDoubted);
+  // No fix for 3 s, the aircraft 150 m on: the next fix has nothing to be set against, and is not a jump.
+  Flown outage;
+  for (int i = 0; i < 10; i++) outage.fix(100, 0);
+  outage.check.lost();
+  outage.epoch += 3000;
+  outage.latitude += 150 / 111320.0;
+  outage.fix(100, 0);
+  CHECK(!outage.check.doubted);
+  // Fixes over a second apart are not compared either (a receiver that skipped some).
+  outage.epoch += 1500;
+  outage.fix(100, 0, 300);
+  CHECK(!outage.check.doubted);
+  // The simulator's own move of the aircraft: the two fixes that follow are taken as they come.
+  Flown moved;
+  for (int i = 0; i < 10; i++) moved.fix(100, 0);
+  moved.check.moved();
+  moved.fix(100, 0, 5000);
+  moved.fix(100, 0, 5000);
+  CHECK(!moved.check.doubted);
+  moved.fix(100, 0, 5000);
+  CHECK(moved.check.doubted);
+  // A fix the panel will not use is not a fix: hasFix() says so with the receiver's own flags good.
+  CabinGps gps;
+  hostMillis = 5000;
+  gps.updated = hostMillis, gps.packets = 1, gps.valid = true;
+  CHECK(gps.hasFix());
+  gps.position.doubted = true;
+  CHECK(!gps.hasFix());
+}
 void gpsChecks() {
+  gpsPositionChecks();
   UbxReceiver receiver;
   CabinGps gps;
   auto feed = [&](const std::vector<uint8_t>& bytes) {

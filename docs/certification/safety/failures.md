@@ -22,13 +22,14 @@ The BNO085, read by its own task on the panel. The panel takes its raw gyro and 
 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
-| Silent or unplugged | No reports arrive | The attitude's age limit; the sensor's task reopens the link and wakes the sensor | Horizon gone 0.5 s after the last report; the alert 1.5 s later | Amber **ATTITUDE** over the view; **ATTITUDE FAIL** said once in flight | `RenderScreens` (horizon gone); `Flights` `gnd-attitude-fail` (by hand); `abn-att-climb` (by hand) flies it but checks only that the flight ends safely |
+| Silent or unplugged | No reports arrive | The attitude's age limit; the sensor's task reopens the link and wakes the sensor | Horizon gone 0.5 s after the last report; the alert 1.5 s later | Amber **ATTITUDE** over the view; **ATTITUDE FAIL** said once in flight | `RenderScreens` (horizon gone); `Flights` `gnd-attitude-fail` (by hand); `abn-att-climb` (by hand) flies it but checks only that the flight ends safely; `Flights` `flt-att-silent` (the alert within 3 s, the horizon back within 4 s of the sensor) |
 | Silent, and the alert is not said | As above, but on the ground, while the start-up checks run (up to 25 s), or after a restart in the air with no airspeed and no fix, when the panel does not know it is flying | The banner only | 0.5 s | Amber **ATTITUDE**, no voice | `Flights` `gnd-attitude-parked` (by hand) for the ground. None for a restart in the air |
-| Repeats itself: the link is alive and the numbers do not change | The horizon stops | Nothing at the sensor: a report is checked for its shape, not for change. **ATT DISAGREE** once the aircraft turns | 6 s into a turn in the test; never in straight flight | The horizon stays; an **ATT DISAGREE** chip beside it | `AhrsChecks` and `RenderScreens` freeze the bank after the filter. None at the sensor's own messages |
-| The gyro reads zero, or one axis sticks | The attitude follows the accelerometer alone and leans in every turn; the turn rate reads zero | **ATT DISAGREE** only | As above | As above | None |
-| A gyro error larger than the filter can learn | The bank or pitch drifts | **ATT DISAGREE**, for bank | 19 s at 1° a second in the test | As above | `RenderScreens` (a 1° a second drift); `AhrsChecks` (a 0.3° a second bias is learned). None for a pitch drift in level flight |
+| Repeats itself: the link is alive and the numbers do not change | The horizon stops | Both its accelerometer and its gyro the same 100 reports running: its reports are dropped from then, and it is the silent case ([sensors](../../systems/sensors.md#what-the-instruments-read)) | 1 s to be found, the horizon gone 0.5 s later, the alert 1.5 s after that | Amber **ATTITUDE**; **ATTITUDE FAIL** said once in flight | `AhrsChecks` (the sensor's own reports repeated); `Flights` `flt-att-frozen` |
+| The gyro reads zero, or one axis sticks | The attitude follows the accelerometer alone and leans in every turn; the turn rate reads zero | **ATT DISAGREE** only | As above | As above | `Flights` `flt-gyro-zero`, `flt-gyro-axis`: **ATT DISAGREE** within 15 s of the turn (6 s as flown). The pitch lags a climb by the filter's 8 s with nothing said |
+| A gyro error larger than the filter can learn | The bank or pitch drifts, and with a large error runs away | The gyro beyond correction: the accelerometer refused for 4 s in all while it reads one g, report by report and on a 2 s average, with a speed GPS bears out; or the learned bias held at its limit for 3 s. The attitude is withdrawn. **ATT DISAGREE** for a bank error under that | 5 s from a pitch rate error the turn's push shows (over 1.3° a second at 100 kt); 19 s at 1° a second of bank in the test | Amber **ATTITUDE** and **ATTITUDE FAIL**; or the **ATT DISAGREE** chip | `RenderScreens` (a 1° a second drift); `AhrsChecks` (a 0.3° a second bias is learned; 4° a second is beyond correction in 4.8 s; a turn flown, a turn with a wrong speed, and a nose nodding or swinging with a good gyro are not); `Flights` `flt-gyro-drift` (a pitch rate growing to 4° a second: no **PITCH DOWN** or **STALL**, the horizon gone within 14 s of the start, the pitch up to 13° out before it) |
+| No airspeed in a steep dive, and its pull out | The pitch reads low in the zoom | The filter is given the GPS's whole speed for the missing airspeed, and keeps the speed's rate through a sample over 8 m/s². The rate still reads short of a real 7 m/s² | A few seconds | A pitch up to 6° low, unflagged. It was 11° | `RenderScreens` (the speed given); `Flights` `cov-vertical` (under 7°) |
 | Bad bytes on the wire | A report of the wrong shape is dropped and counted; a value that is not a number is refused | The parser | At once | Nothing, or the silent case if it goes on | None. This link carries no checksum |
-| The sensor restarts in flight | Everything it had is cleared | The reset message | Banner at once; the filter settles in 2 s | **ATTITUDE**, then **ATTITUDE ALIGNING** if the aircraft is turning. That notice has no time limit when no speed arrives | None. `gnd-reboot` (by hand) restarts the whole panel, not the sensor alone |
+| The sensor restarts in flight | Everything it had is cleared | The reset message | Banner at once; the filter settles in 2 s | **ATTITUDE**, then **ATTITUDE ALIGNING** if the aircraft is turning. That notice has no time limit when no speed arrives | `Flights` `flt-att-restart` (0.3 s without it, no alert); `AhrsChecks` (after a gap of 0.5 to 2 s the attitude is kept and settled fast, in a 45° turn too; after a longer one it is found afresh) |
 
 ### Compass
 
@@ -39,7 +40,7 @@ The same chip's magnetometer. The heading is tagged by how good its source is.
 | Reports stop | No magnetic source | The age limit | 0.5 s | The heading tagged **REL**, or amber dashes with the gyro gone too | `InstrumentChecks` (heading sources missing) |
 | The cabin's own magnetism: a field too strong or too weak | Both magnetic sources are dropped | The field's size | At once | **REL** | `InstrumentChecks` (sources disagreeing) |
 | The chip's heading and the raw field's bearing far apart | The heading is not trusted | The comparison between them | At once | **REL** | `InstrumentChecks` |
-| Wrong by less than that, with good quality reported | A wrong heading with no tag; the learned wind is wrong with it | Nothing. The heading is not compared with the GPS track | Never | A heading that looks good | None |
+| Wrong by less than that, with good quality reported | A wrong heading with no tag; the learned wind is wrong with it | **HDG DISAGREE** against the GPS track, once a turn has told the heading from the wind ([the compass and the track apart](../../systems/sensors.md#on-the-panel)) | Up to 100 s in the test: only a turn tells it | A heading that looks good, then the **HDG DISAGREE** chip | `Flights` `flt-compass` (20°) |
 
 There is no heading alert: the tag is the only notice.
 
@@ -49,9 +50,9 @@ The BMP580 on the panel's own bus, read by the drawing loop. It stands in for th
 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
-| Silent while the pod's static is on the tape | The static comparison stops. True airspeed goes, and with it the learned wind and the airspeed check | The age limit. The sensor is found and set up again | 1.2 s | Nothing on the flight display. **ALT DISAGREE** and **IAS DISAGREE** can no longer come | None. The simulator has a switch for it that no test sets |
+| Silent while the pod's static is on the tape | The static comparison stops. True airspeed goes, and with it the learned wind and the airspeed check | The age limit. The sensor is found and set up again | 1.2 s | Nothing on the flight display. **ALT DISAGREE** and **IAS DISAGREE** can no longer come | `Flights` `flt-cabin-silent`: nothing shown changes, and nothing says the check is gone |
 | Silent while it is the tape's source | No altitude | The age limit | 1.2 s | The tape dashed with amber **INOP**, the vertical speed dashed. Nothing is said | `InstrumentChecks` (both sources gone) |
-| Frozen or drifting, with the pod's static healthy | The two sources part | The static comparison, then GPS altitude's change to say which is stuck ([the rule](../../systems/alerting.md#where-each-comes-from)) | 5 s after they part; the choice once GPS altitude has moved | **ALT DISAGREE** on the tape and as a caution | `InstrumentChecks` blocks one source. None in a flight for this sensor |
+| Frozen or drifting, with the pod's static healthy | The two sources part | The static comparison, then GPS altitude's change to say which is stuck ([the rule](../../systems/alerting.md#where-each-comes-from)) | 5 s after they part; the choice once GPS altitude has moved | **ALT DISAGREE** on the tape and as a caution | `InstrumentChecks` blocks one source. None in a flight for this sensor. `Flights` `flt-cabin-frozen` (**ALT DISAGREE** in the climb), `flt-cabin-drift` (within 80 s at 4 Pa a second) |
 | A drift slow enough to be learned as the offset between the two | Nothing | Nothing | Never | Nothing | None |
 | Frozen while it is the only source | The tape stops | Nothing at the sensor. **CHECK ALTIMETER** later, which blames the setting | 30 s or more | A live-looking tape that does not move | None |
 | A pressure outside what the air can be | The sample is dropped and the sensor set up again | The range check | At once | Nothing | None found |
@@ -72,16 +73,16 @@ One u-blox receiver. It gives position, track, groundspeed, GPS altitude, the ti
 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
-| Silent | No solutions | The fix's age limit; the panel then searches the receiver's speeds again | 2.5 s | In flight: the **DR** chip, the bar's "DR ± NM", **GPS LOST** said once. Groundspeed and track dashed. An approach path withdrawn after 5 s | `GuidanceChecks` (silence is no fix); `Flights` `std-gps-cruise`, `abn-gps-final` |
-| No fix, or a 2D fix | The receiver says so | Its own flags | At once | As above; GPS altitude and everything that needs it withdrawn | `GuidanceChecks`; `RenderScreens` |
+| Silent | No solutions | The fix's age limit; the panel then searches the receiver's speeds again | 2.5 s | In flight: the **DR** chip, the bar's "DR ± NM", **GPS LOST** said once. Groundspeed and track dashed. An approach path withdrawn after 5 s | `GuidanceChecks` (silence is no fix); `Flights` `std-gps-cruise`, `abn-gps-final`, `flt-gps-silent` |
+| No fix, or a 2D fix | The receiver says so | Its own flags | At once | As above; GPS altitude and everything that needs it withdrawn | `GuidanceChecks`; `RenderScreens`; `Flights` `flt-gps-2d` (**TERRAIN N/A** within 12 s) |
 | A damaged, cut short or oversize message | Dropped | The message's checksum and length | At once | Nothing, or the silent case if it goes on | `GuidanceChecks` |
 | Repeats one solution | Not taken as new | The solution's own time must advance | 2.5 s | As silent | `GuidanceChecks` |
-| New times, one frozen position and velocity | Taken as live. The attitude check sees the velocity repeat and stops judging, with nothing said | Nothing | Never | A map and legs that stand still | `AhrsChecks` (the attitude check stops). None for the position |
+| New times, one frozen position and velocity | Taken as live. The attitude check sees the velocity repeat and stops judging, with nothing said | The position check: the same position eight fixes running while the velocity is 10 kt or more is not a fix ([position](../../systems/sensors.md#position)) | 1.6 s | **GPS LOST**; the position dead reckoned and marked so | `GuidanceChecks`; `Flights` `flt-gps-frozen`; `AhrsChecks` (the attitude check stops) |
 | Jammed, and the receiver says so | The flag | The receiver's report, held | 3 s | **GPS INTERFERENCE**, a chip, **TERRAIN N/A**. The position stays in use | `RenderScreens`; `Flights` `abn-jam-final`, `abn-jam-valley` (both by hand) |
-| Spoofed, and the receiver says so | The same flag | The same path | 3 s | **GPS INTERFERENCE** | `GuidanceChecks` reads the flag. None for the alert |
-| Wrong altitude with no flag | GPS altitude and the altimeter part | [GPS altitude against the altimeter](../../systems/terrain-awareness.md#gps-altitude-against-the-altimeter) | 30 s | **TERRAIN N/A**, or **CHECK ALTIMETER** | `RenderScreens` (900 ft high); `GuidanceChecks` |
-| Wrong position with no flag | Everything drawn from the position moves with it | Nothing | Never | A map that looks right | None |
-| The receiver restarts | No fix while it searches | Its flags | At once | **NO FIX**, then the satellites it is searching with; dead reckoning in flight | None. **Could not tell** whether a restarted receiver keeps its settings, and so whether its interference reports come back |
+| Spoofed, and the receiver says so | The same flag | The same path | 3 s | **GPS INTERFERENCE** | `GuidanceChecks` reads the flag; `Flights` `flt-gps-spoof` (**GPS INTERFERENCE** within 4 s; the position led away is still used) |
+| Wrong altitude with no flag | GPS altitude and the altimeter part | [GPS altitude against the altimeter](../../systems/terrain-awareness.md#gps-altitude-against-the-altimeter) | 30 s | **TERRAIN N/A**, or **CHECK ALTIMETER** | `RenderScreens` (900 ft high); `GuidanceChecks`; `Flights` `flt-gps-high` (400 ft: **TERRAIN N/A** within 12 s) |
+| Wrong position with no flag | Everything drawn from the position moves with it | A jump of over 100 m and twice the receiver's accuracy between two fixes, beyond what its velocity explains: not a fix until fixes have agreed for 5 s. Nothing for a position led away smoothly with its velocity | At the jump | **GPS LOST** at the jump; the place it then stays at is taken after 5 s. Nothing for a slow walk-off | `GuidanceChecks`; `Flights` `flt-gps-jump` (2 NM), `flt-gps-walk` (40 kt, not found) |
+| The receiver restarts | No fix while it searches | Its flags | At once | **NO FIX**, then the satellites it is searching with; dead reckoning in flight | `Flights` `flt-gps-restart` (**GPS LOST** within 4 s, the fix back used). **Could not tell** whether a restarted receiver keeps its settings, and so whether its interference reports go on |
 | A wrong date, marked good | Accepted when the year is 2024 or later | Nothing | Never | A wrong airspace expiry and a wrong year for the magnetic model | None |
 
 GPS is also the referee for three other checks. The static vote, the altimeter check and the airspeed check do not look at the jamming or spoofing flag; the attitude check does. [Common causes](common-cause.md#what-the-checks-share)
@@ -94,22 +95,23 @@ The pod's pressure sensor, a BMP585.
 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
-| Silent, with the link alive | The pod marks its pressure old | The pressure's age, on the pod and again on the panel | 1 s | The cabin sensor takes the tape without a step; **CABIN STATIC** 3 s after. The pod must be good for 2 s to take it back | `InstrumentChecks`. None in a flight |
-| A blocked port, or a sensor that repeats itself | The two static sources part | As the cabin sensor's frozen row | 5 s after they part | **ALT DISAGREE**; the good source takes the tape | `Flights` `abn-static-desc` (no time checked); `RenderScreens` (under 20 s); `InstrumentChecks` |
+| Silent, with the link alive | The pod marks its pressure old | The pressure's age, on the pod and again on the panel | 1 s | The cabin sensor takes the tape without a step; **CABIN STATIC** 3 s after. The pod must be good for 2 s to take it back | `InstrumentChecks`; `Flights` `flt-static-silent` (the cabin sensor on the tape within 4 s) |
+| A blocked port, or a sensor that repeats itself | The two static sources part | As the cabin sensor's frozen row | 5 s after they part | **ALT DISAGREE**; the good source takes the tape | `Flights` `abn-static-desc` (no time checked); `RenderScreens` (under 20 s); `InstrumentChecks`; `Flights` `flt-static-blocked`, `flt-static-drift` (**ALT DISAGREE** within 60 s at 5 Pa a second) |
 | A pressure outside what the air can be | Refused on the pod and again on the panel | The range checks | At once | As silent | `InstrumentChecks` |
 
 ### Pitot
 
-The pod's differential pressure sensor, an MS4525DO. [Airspeed](../../systems/sensors.md#airspeed)
+The pod's differential pressure sensors. MK1 carried one, an MS4525DO, and its firmware is what runs on a pod today. MK1-B carries two on the one pitot and static line, an MS5525DSO and an SDP33: its firmware reads neither yet, and the rows that name MK1-B are as the simulator's pod and `PodAir.h` have them. [Airspeed](../../systems/sensors.md#airspeed)
 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
 | A read fails, or the sensor says its reading is old | The last reading is held, then dropped | The reading's age, on the pod and on the panel | Held 0.65 s on the pod; gone from the tape at 1.5 s | The airspeed dashed. The speed alerts stand down 2 s later | `InstrumentChecks` |
-| The sensor reports a fault | Marked failed | Its status | At once | **INOP** | None found |
-| Iced or blocked | The airspeed stops following the aircraft | [The airspeed check](../../systems/alerting.md#where-each-comes-from) against GPS and the learned wind | Under 12 s in the test | **IAS DISAGREE**; the speed alerts held back | `Flights` `abn-pitot-climb`; `RenderScreens` |
-| Wrong by less than the check's limit: a leak, a bad zero | A wrong airspeed | Nothing | Never | An airspeed that looks good | None |
-| Repeats one pressure with a good status | The airspeed stops | Nothing at the sensor; the airspeed check once the speed has changed enough | As iced, or never | As iced, or nothing | None |
+| The sensor reports a fault | Marked failed | Its status | At once | **INOP** | `Flights` `flt-ms5525-silent` for one that stops answering |
+| Iced or blocked | The airspeed stops following the aircraft | [The airspeed check](../../systems/alerting.md#where-each-comes-from) against GPS and the learned wind | Under 12 s in the test, iced. Blocked with its drain, only once the aircraft climbs | **IAS DISAGREE**; the speed alerts held back | `Flights` `abn-pitot-climb`; `RenderScreens`; `Flights` `flt-pitot-iced` (within 30 s), `flt-pitot-blocked` (in the climb) |
+| Wrong by less than the check's limit: a leak, a bad zero | A wrong airspeed | Nothing | Never | An airspeed that looks good | `Flights` `flt-pitot-leak` (10 kt low, not found), `flt-ms5525-zero` (a zero 100 Pa out: 3 kt at 100 kt and not found; under 73 kt the pod's two sensors are apart and the tape says **INOP**, with no stall alert meanwhile; `PodChecks` for the zero found at rest) |
+| Repeats one pressure with a good status | The airspeed stops | On an MK1-B, the pod: a first sensor the same for 5 s is taken for silent, and its second sensor answers in its range (to 93 kt). Not run on the pod yet ([airspeed](../../systems/sensors.md#airspeed)) | 5 s | **INOP** on the tape past the second sensor's range; its airspeed inside it | `PodChecks`; `Flights` `flt-ms5525-stuck` |
 | Zeroed in moving air | A wrong zero, kept across power cycles | Refused with a GPS fix that shows movement, and by the pod when the samples are unsteady or far from the factory zero. **Allowed with no GPS fix** | At once | The zero refused, or a wrong airspeed | `InstrumentChecks` (the zero's states). None for a zero in wind without GPS |
+| Past the top of its range, 206 kt | No airspeed, in a dive | An MK1-B pod says its sensor is over its range, and how much that is ([sensors](../../systems/sensors.md#the-pod-link)), believed only with GPS speed within 60 kt of it: a sensor stuck at its top would otherwise be a standing **OVERSPEED**. An MK1 pod says nothing | At once | **INOP** on the tape; **OVERSPEED** stays, as the aircraft is at least that fast; **AIRSPEED FAIL** with "Past the airspeed sensor's range · over 206 kt" when nothing more urgent is up | `InstrumentChecks`, `GuidanceChecks`; `Flights` `cov-vertical`, `cov-inverted` |
 
 The panel has no limit on how large an airspeed it will show.
 
@@ -122,8 +124,8 @@ The pod's range finder, an LR1200E2. [Laser height](../../systems/sensors.md#las
 | Silent | No shots | The pod clears the range and starts the laser again | 1.7 s | **INOP**; GPS height in amber after 1 s | `RenderScreens` (no height within 3 s); `Flights` `abn-laser-final`, which checks the landing only |
 | No return: water, height, a steep bank | The laser says so | Its own answer; the bank limit | At once | **NO ECHO** or **TILT LIM**; GPS height | `InstrumentChecks`; `Flights` `rl-water` (by hand) |
 | A damaged message from the laser | Dropped | The message's checksum, on the pod | At once | As silent if it goes on | None found |
-| Repeats one range in new shots | The height stops changing | Nothing | Never | A steady height | None |
-| A false close return | A low height | One close return is shown in amber and needs a second to stand | One shot | An amber height. If it stands: [H-AGL-3](hazards.md#height-above-ground) | `InstrumentChecks` (the amber flag). None for what it does to the alerts |
+| Repeats one range in new shots | The height stops changing | The same range in 20 shots while the pressure altitude has been 60 ft away for a second: taken for failed ([sensors](../../systems/sensors.md#what-the-instruments-read)). Level, nothing: the range is the height | 60 ft of climb or descent at flying speed | GPS height in the box, amber | `InstrumentChecks` (parked, level, climbing); `Flights` `flt-laser-stuck` |
+| A false close return | A low height | One close return is shown in amber and needs a second to stand. A return GPS puts over 600 ft and twice its height above the ground is not believed: GPS height stands in, amber | One shot | An amber height. If it stands: [H-AGL-3](hazards.md#height-above-ground) | `InstrumentChecks` (the amber flag; the return not believed); `Flights` `flt-laser-false` (never on the ground in flight) |
 | Wrong but steady: a fouled window, a tilted mount | A wrong height | Nothing: the laser is not compared with GPS height, and wins whenever it measures | Never | A height that looks good | None |
 
 ### Outside air sensor
@@ -132,8 +134,8 @@ The pod's SHT41. [Outside air temperature](../../systems/sensors.md#outside-air-
 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
-| Absent, silent, a failed checksum, or out of range | No temperature | The checksum, the range and the age | 3 s | Nothing: true airspeed falls back to a standard day with no flag | `AhrsChecks` (standard-day airspeed); `InstrumentChecks` (checksum, 90 °C, humidity over 100 %) |
-| Wrong but in range | A wrong true airspeed, and so a wrong wind | Nothing | Never | Nothing | None |
+| Absent, silent, a failed checksum, or out of range | No temperature | The checksum, the range and the age | 3 s | Nothing: true airspeed falls back to a standard day with no flag | `AhrsChecks` (standard-day airspeed); `InstrumentChecks` (checksum, 90 °C, humidity over 100 %); `Flights` `flt-oat-silent` |
+| Wrong but in range | A wrong true airspeed, and so a wrong wind | Against the pod's box beside it: 8 °C from the offset learned, for 3 s, is doubted, and the box stands in. A drift of a degree a minute is learned and not found | 4 s in the test | **OAT POD BOX**, amber | `AhrsChecks`; `Flights` `flt-oat-warm` (20 °C at once) |
 
 ### The pod's processor and power
 
@@ -141,11 +143,11 @@ An ESP32 module in today's pod. Three tasks: one reads the sensors, one reads th
 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
-| The sensor bus sticks | Static, airspeed and outside air stop together: they share one bus | Their ages | 1 s | The cabin sensor takes the tape; the airspeed dashed | By hand: `b!` on the pod's USB port |
+| The sensor bus sticks | Static, airspeed and outside air stop together: they share one bus | Their ages | 1 s | The cabin sensor takes the tape; the airspeed dashed | By hand: `b!` on the pod's USB port; `Flights` `flt-pod-bus` |
 | A disturbed write changes a setting of the barometer | Its pressure reads wrong, or not at all. On the bench it read 225 hPa | Its settings, read back with every sample; the sensor is then reset | One sample | Nothing, or the cabin sensor takes the tape if it goes on | `InstrumentChecks` (the comparison). By hand: `b!` |
 | A task hangs | Its readings stop, or the pod stops answering | The readings' ages, or the link's silence. The sampling loop and the radio task are watched: one that does not come round in 8 s restarts the pod. The laser's task is not watched; its serial port is opened again when it stays silent | 1 to 3.5 s; the restart within 8 s | As the failed readings, or as the link lost | By hand: `w!` on the pod's USB port |
-| The pod restarts | A new session begins | The reply's start-up number changes | **Could not tell** how long the pod takes to answer again; then up to 3 s of **WAIT** | The link lost, then back. The flight display does not tell a restart from a rejoin. The log does: each reply says what started the pod and how many starts nobody asked for | `InstrumentChecks` (the pitot zero is not sent again). None for a restart in flight |
-| Power lost, or the battery runs down | The pod goes silent | The link's silence | 3 s | **POD LOST**. The reply carries no battery level or voltage, so there is no warning before | None |
+| The pod restarts | A new session begins | The reply's start-up number changes | **Could not tell** how long the pod takes to answer again; then up to 3 s of **WAIT** | The link lost, then back. The flight display does not tell a restart from a rejoin. The log does: each reply says what started the pod and how many starts nobody asked for | `InstrumentChecks` (the pitot zero is not sent again). None for a restart in flight. `Flights` `flt-pod-restart` |
+| Power lost, or the battery runs down | The pod goes silent | An MK1-B says its cell is low under 3.6 V, switches its laser off under 3.5 V and stops at 3.3 V; then the link's silence. An MK1 pod sends no voltage | 1.5 s from the pod's word | **POD BATTERY**, then the laser's height gone, then **POD LOST**. Power lost at once is **POD LOST** alone | `PodChecks` (the switch and the low flag); `InstrumentChecks` (the reply); `Flights` `flt-pod-cell` |
 
 ### The pod link
 
@@ -154,7 +156,7 @@ A private Wi-Fi network between panel and pod: the panel asks, the pod answers. 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
 | A fade of a second | No new replies | Each reading's age | Under 1.5 s | The airspeed held; the altitude from the cabin sensor without a label; the laser's height expires | `InstrumentChecks` (holes of 0.7, 1.5 and 3 s never blank the tape). Every flight flies with holes in the link |
-| Lost | No replies | The link's silence | Airspeed dashed at 1.5 s; **POD LOST** about 3 s; **CABIN STATIC** about 4 s | **POD LOST**, said once in flight, "No airspeed or laser height". The panel tries to rejoin for ever | `Flights` `gnd-pod-lost` (by hand); `abn-link-final`, which does not check the alert; `RenderScreens` |
+| Lost | No replies | The link's silence | Airspeed dashed at 1.5 s; **POD LOST** about 3 s; **CABIN STATIC** about 4 s | **POD LOST**, said once in flight, "No airspeed or laser height". The panel tries to rejoin for ever | `Flights` `gnd-pod-lost` (by hand); `abn-link-final`, which does not check the alert; `RenderScreens`; `flt-pod-link` (**POD LOST** within 5 s) |
 | A reply of the wrong version, with a value out of range or an unknown flag | Refused whole | The reply's checks | At once | **LINK ERR**, then as lost | `InstrumentChecks` |
 | A reply of the wrong size | Refused | The size check | At once | **LINK ERR** | None |
 | An old reply sent again | Refused: each request carries a random number the reply must echo | That number | At once | Nothing | None |
@@ -315,62 +317,50 @@ Three limits on this:
 
 The work order for new fault-injection tests, most serious first within each group. Each needs either a new switch in the simulator's [fault list](../../systems/simulator.md#faults) or a damaged file fed to a reader.
 
+Since December 2026 each simulator fault has a flight of its own (`flt-`, [the faults](../../systems/simulator.md#faults)), so the list is shorter by the attitude sensor repeating itself, a stuck and a silent gyro, a pitch drift, the sensor restarting, a heading 20° out, the cabin and pod static sensors silent, frozen and drifting, a pitot 10 kt out, the laser's false and repeated returns, the outside air wrong, a position jumping, walking off and standing still, the spoofing flag, and the pod restarting and its bus stuck. Several of those flights record that nothing finds the fault: they are the limits in the tables above, not tests passed.
+
 **Attitude and heading**
 
-1. The attitude sensor repeating itself at its own messages, in straight flight and in a turn
-2. A gyro axis stuck, and the gyro reading zero
-3. A slow pitch drift in level flight
-4. The attitude sensor restarting alone in flight
-5. A panel restart in the air with no airspeed and no fix: **ATTITUDE FAIL** is never said
-6. A heading wrong by 20° with good quality reported
+1. A panel restart in the air with no airspeed and no fix: **ATTITUDE FAIL** is never said
 
 **Air data**
 
-7. The cabin pressure sensor silent, frozen and drifting, flown (the simulator's switch exists and no test sets it)
-8. The pod's static silent with the link alive, flown
-9. A pitot wrong by 10 kt
-10. A pitot zeroed in wind with no GPS fix
-11. A laser false close return held, and what it does to the stall and terrain alerts
-12. A laser that repeats one range
-13. The outside air sensor wrong but in range
+2. A pitot zeroed in wind with no GPS fix
+3. What a laser return that GPS cannot tell from the ground (within 600 ft and half the height) does to the stall and terrain alerts
 
 **GPS**
 
-14. A position wrong with no flag: a slow walk-off and a jump
-15. New times with a frozen position
-16. The spoofing flag through to **GPS INTERFERENCE**
-17. A jammed receiver while the static vote, the altimeter check and the airspeed check are deciding
-18. A wrong date marked good
+4. A jammed receiver while the static vote, the altimeter check and the airspeed check are deciding
+5. A wrong date marked good
 
 **The pod and its link**
 
-19. The pod restarting in flight
-20. A reply of the wrong size, a replayed reply, a forged reply
-21. The pod's sensor bus stuck
+6. A reply of the wrong size, a replayed reply, a forged reply
+7. MK1-B's own firmware: its two airspeed sensors and its cell guard run only in the simulator's pod and `PodChecks`
 
 **The panel**
 
-22. Each task halted in turn, the drawing loop first ([readiness](../readiness.md) C-4)
-23. A crash in flight on the bench, timed to the attitude's return; `gnd-reboot` moved into the desktop checks
-24. Memory refused at each place it is asked for, and memory running low in flight
-25. The card pulled in flight
-26. A damaged terrain block, a missing terrain file, a missing obstacle file
-27. A damaged approach pack and an out-of-date one; an expired airspace store
-28. The screen not refreshed; the backlight failed; the touch controller absent at power-on
-29. A stuck touch and a touch nobody made
-30. The sound output failed at power-on, and the sound task halted
-31. The cell running low in flight; the voltage sagging
-32. The shared bus stuck
-33. The simulator and USB disk mode chosen in flight
-34. Every source stopped in turn with its figure watched off the screen
+8. Each task halted in turn, the drawing loop first ([readiness](../readiness.md) C-4)
+9. A crash in flight on the bench, timed to the attitude's return; `gnd-reboot` moved into the desktop checks
+10. Memory refused at each place it is asked for, and memory running low in flight
+11. The card pulled in flight
+12. A damaged terrain block, a missing terrain file, a missing obstacle file
+13. A damaged approach pack and an out-of-date one; an expired airspace store
+14. The screen not refreshed; the backlight failed; the touch controller absent at power-on
+15. A stuck touch and a touch nobody made
+16. The sound output failed at power-on, and the sound task halted
+17. The cell running low in flight; the voltage sagging
+18. The shared bus stuck
+19. The simulator and USB disk mode chosen in flight
+20. Every source stopped in turn with its figure watched off the screen
 
 **Flights that inject a fault and check too little**
 
-35. `abn-att-climb`: checks only that the flight ends safely
-36. `abn-laser-final`: checks only the landing
-37. `abn-link-final`: does not check **POD LOST**
-38. `abn-static-desc`: no time limit on **ALT DISAGREE**
-39. By hand only, so not run on every change: `gnd-attitude-fail`, `gnd-pod-lost`, `gnd-reboot`, `abn-jam-final`, `abn-jam-valley`, `abn-baro-app-100`, `abn-baro-app-300`, `abn-engine-mtn`
+21. `abn-att-climb`: checks only that the flight ends safely (`flt-att-silent` checks the alert)
+22. `abn-laser-final`: checks only the landing
+23. `abn-link-final`: does not check **POD LOST** (`flt-pod-link` does)
+24. `abn-static-desc`: no time limit on **ALT DISAGREE**
+25. By hand only, so not run on every change: `gnd-attitude-fail`, `gnd-pod-lost`, `gnd-reboot`, `abn-jam-final`, `abn-jam-valley`, `abn-baro-app-100`, `abn-baro-app-300`, `abn-engine-mtn`
 
 ## What could not be told from the code
 

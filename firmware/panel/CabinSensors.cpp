@@ -353,7 +353,8 @@ void imuTask(void*) {
           logNote("PANEL IMU attitude back %lu ms after the last report", (unsigned long)(now - lostAt));
           lostAt = 0;
         }
-        if (!configuredAt || ((!reportsSent || !pose || !mag) && now - configuredAt >= 700)) {
+        // An attitude withheld for a gyro beyond correction (SNS-171) is not a stream to ask for again.
+        if (!configuredAt || ((!reportsSent || !(pose || sample.gyroBeyond) || !mag) && now - configuredAt >= 700)) {
           configuredAt = now;
           reportsSent = enableImuReports();
           if (reportsSent && !start.reportsAt) start.reportsAt = now;
@@ -426,8 +427,8 @@ void requestCompassSave() {
 void setMagnetometerSelfCalibration(bool on) {
   wantMagCalibration = on;
 }
-void setAttitudeSpeed(float metresPerSecond, float checkMetresPerSecond, float pathDeg) {
-  processor.setSpeed(metresPerSecond, millis(), checkMetresPerSecond, pathDeg);
+void setAttitudeSpeed(float metresPerSecond, float checkMetresPerSecond, float pathDeg, float gpsMetresPerSecond) {
+  processor.setSpeed(metresPerSecond, millis(), checkMetresPerSecond, pathDeg, gpsMetresPerSecond);
 }
 void applyCabinMount(const Mount& mount) {
   processor.setMount(mount);

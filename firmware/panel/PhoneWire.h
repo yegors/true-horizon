@@ -815,7 +815,7 @@ struct Status {
   Header header;
   uint32_t panelMs;  // ms
   uint16_t settings;  // Setting
-  uint16_t simFaults;  // One bit per simulator fault, in the Simulator page's order
+  uint16_t simFaults;  // One bit for each of the first 16 simulator faults, by its number (AirFeed.h, simFaultNames)
   float profile[14];  // The aircraft profile, in AircraftProfile's order: stall, caution, never exceed, glide, glide ratio, climb, descent, arrive ft, landing ft, approach, flaps stall, flaps limit, rotate, Vy
   uint8_t brightness;  // %
   uint8_t soundLevel;  // 0 off to 3

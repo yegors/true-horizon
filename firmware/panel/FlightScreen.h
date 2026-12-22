@@ -2983,6 +2983,14 @@ const char* alertDetailNow() {
   }
   if (is("ATTITUDE FAIL")) return "No attitude data " DOT " fly the standby";
   if (is("POD LOST")) return "No airspeed or laser height";
+  if (is("AIRSPEED FAIL")) {
+    float least = podBoardFresh ? podBoard.atLeastKt() : NAN;
+    if (isfinite(least)) return fmt("Past the airspeed sensor's range " DOT " over %ld kt", lroundf(floorf(least)));
+    return podBoard.airState == PodLink::AirApart ? "Airspeed sensors disagree " DOT " no stall warning"
+                                                  : "No airspeed " DOT " no stall warning";
+  }
+  // No voltage here: a line's figures are flight figures (alerting.md, Its line). It is in Settings, Systems.
+  if (is("POD BATTERY")) return "Pod cell low " DOT " the laser stops before the pod";
   if (is("ATT DISAGREE")) {
     const GpsAttitude& g = gpsAttitude;
     if (isfinite(g.bankError) && isfinite(g.bank)) {

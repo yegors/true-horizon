@@ -225,6 +225,7 @@ enum Action : uint8_t {
   DirectMapTouch,        // Drag direct-to's map.
   PlanReverse,           // The plan, last waypoint first.
   PlanInsert,            // The next waypoint chosen goes in before the selected one.
+  FaultGroup,            // arg: the sensor whose faults the Simulator page shows (SimFaultGroup).
 };
 struct Target {
   int16_t x, y, w, h;

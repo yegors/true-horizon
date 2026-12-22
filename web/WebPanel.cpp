@@ -242,10 +242,21 @@ void feedBench(uint32_t now, float dt) {
       double down = laserDownFraction(b.roll, b.pitch);
       double slantDm = down > .05 ? b.agl * .3048 / down * 10 : 0;
       if (b.podStatic && t >= b.podStaticAt) r.sensors |= PodLink::Pressure;
+      // The bench's pod is an MK1-B too (PodLink::Board): its two airspeed sensors agreeing, the second out
+      // of its range past 1,400 Pa, and a full cell with the laser's switch on.
+      float q = .5f * 1.225f * sq(b.ias * .514444f);
+      r.board.hardware = PodLink::Mk1B;
+      r.board.power = PodLink::LaserPowered | PodLink::CellRead;
+      r.board.cellMv = 3920;
+      r.board.cellMa = 310;
+      r.board.zeroPa = 0;
+      r.board.firstPa = b.pitot ? q : NAN;
+      r.board.secondPa = b.pitot ? fminf(q, 1500) : NAN;
+      r.board.airState = !b.pitot ? PodLink::AirNone : q < AirspeedPair::secondRangePa ? PodLink::AirBoth : PodLink::AirFirstAlone;
       if (b.pitot) {
         r.sensors |= PodLink::Airspeed;
         r.airspeedCentiKt = int(lroundf(b.ias * 100));
-        r.differentialPa = .5f * 1.225f * sq(b.ias * .514444f);
+        r.differentialPa = q;
       } else
         r.diag.airBytes[0] = 3 << 6;  // The sensor's own fault flag.
       r.diag.laser = b.laser == 2 ? PodLink::Measured : b.laser == 1 ? PodLink::NoReturn : PodLink::InvalidFrame;
@@ -261,7 +272,7 @@ void feedBench(uint32_t now, float dt) {
 double cabinDownAt(uint32_t) {
   return laserDownFraction(bench.roll, bench.pitch);
 }
-void setAttitudeSpeed(float, float, float) {}
+void setAttitudeSpeed(float, float, float, float) {}
 
 // Every source reporting, as it is once the panel has been on for a while.
 void settleBench(uint32_t now) {
@@ -642,6 +653,17 @@ EXPORT("command") void command(int c, int arg) {
       act(SelectTab, c - '1');
       break;
     case '7': act(OpenSimulator, 0); break;  // The simulator's page, where its settings group was.
+    // For the page's Faults tab: the panel's own page for a group of faults. The simulator's page with that
+    // group's tab chosen, and the sensor in Settings, Systems that the group is set on (SimFaultSystem).
+    case 'z':
+      act(OpenSimulator, 0);
+      act(FaultGroup, arg);
+      break;
+    case 'y':
+      page = Settings;
+      act(SelectTab, arg >= 0 ? SystemsTab : PodTab);  // As a touch on the rail: what the last group held is closed.
+      if (arg >= 0) act(OpenSystemRow, arg);
+      break;
     case '8':
       page = Settings;
       act(SelectTab, PhoneTab);
@@ -737,8 +759,19 @@ enum Value {
   ApproachFlown, ApproachAltitude, ApproachViewNow, ApproachMissed, ApproachTabNow,
   SimLatitude = 130, SimLongitude, SimFeet, SimHeading, SimSpeed, SimPower, Ground, Impact, Terrain, Leg,
   LegLatitude, LegLongitude, EscapeBank, EscapePitch,
-  SimFault = 150,  // 150 and on: the simulator's sensor faults, in the Simulator tab's order (AirFeed.h).
+  // The simulator's sensor faults (AirFeed.h, simFaultNames), for the page to list as the panel does: how
+  // many and in how many groups; then by a fault's number, 150 and on whether it is set, 250 and on its group,
+  // 350 and on its setting as the simulator starts. text() gives their names.
+  SimFaultCount = 148, SimFaultGroups,
+  SimFault = 150, SimFaultGroupOf = 250, SimFaultStarts = 350, SimFaultEnd = 450,
+  // Where the panel itself shows a group's sensor: its row in Settings, Systems, or -1 for the Sensor pod page.
+  // And which group's tab the simulator's page has open.
+  SimFaultSystem = 450, SimFaultTab = 460,
 };
+// A group's sensor in Settings, Systems. The pod's faults are the pod's own page.
+constexpr int simFaultSystemRow[simFaultGroupCount] = {attitudeRow, gpsRow, podStaticRow, pitotRow, laserRow, -1};
+static_assert(SimFaultSystem + simFaultGroupCount <= SimFaultTab, "more groups than the page's numbers hold");
+static_assert(simFaultCount <= SimFaultGroupOf - SimFault, "more faults than the page's numbers hold");
 EXPORT("set") void set(int id, float v) {
   Bench& b = bench;
   switch (id) {
@@ -766,7 +799,8 @@ EXPORT("set") void set(int id, float v) {
     case SimPitch: flight.commandPitch = constrain(v, -40.f, 40.f); break;
     case SimPower: setPower(constrain(v, 0.f, 1.f)); break;
     default:
-      if (bool* fault = simFault(id - SimFault)) *fault = v != 0;
+      if (id >= SimFault && id < SimFaultGroupOf)
+        if (bool* fault = simFault(id - SimFault)) *fault = v != 0;
   }
 }
 EXPORT("get") double get(int id) {
@@ -832,13 +866,24 @@ EXPORT("get") double get(int id) {
     case EscapeBank: return director.escaping() ? director.bankTarget : NAN;
     case EscapePitch: return director.escaping() ? director.pitchTarget : NAN;
   }
-  if (bool* fault = simFault(id - SimFault)) return *fault;
+  if (id == SimFaultCount) return simFaultCount;
+  if (id >= SimFaultSystem && id < SimFaultSystem + simFaultGroupCount) return simFaultSystemRow[id - SimFaultSystem];
+  if (id == SimFaultTab) return simFaultGroup;
+  if (id == SimFaultGroups) return simFaultGroupCount;
+  if (id >= SimFaultStarts && id < SimFaultStarts + simFaultCount) return simFaultNormal(id - SimFaultStarts);
+  if (id >= SimFaultGroupOf && id < SimFaultGroupOf + simFaultCount) return simFaultNames[id - SimFaultGroupOf].group;
+  if (id >= SimFault && id < SimFaultGroupOf)
+    if (bool* fault = simFault(id - SimFault)) return *fault;
   return NAN;
 }
 // 0: the alert on the display, 1: what the voice last said.
 EXPORT("text") const char* text(int id) {
   if (id == 0) return alerts.text ? alerts.text : "";
   if (id == 1) return speech.clip ? speech.clip->spoken : "";
+  // A fault's name (150 and on), what it does (250 and on), and a group's name (350 and on).
+  if (id >= SimFault && id < SimFault + simFaultCount) return simFaultNames[id - SimFault].name;
+  if (id >= SimFaultGroupOf && id < SimFaultGroupOf + simFaultCount) return simFaultNames[id - SimFaultGroupOf].what;
+  if (id >= SimFaultStarts && id < SimFaultStarts + simFaultGroupCount) return simFaultGroupNames[id - SimFaultStarts];
   return "";
 }
 

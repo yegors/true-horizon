@@ -17,7 +17,8 @@
 //   approach <airport> "<approach>" "<join>" flown on the director to the minimums (then `land`)
 //   land                                     the runway by eye from here: a flare and a landing
 //   fail <fault> | fix <fault>               attitude gps jammed cabin-static link pitot pod-static laser
-//   holes
+//                                            holes, and the rest of SimFaults by the names in fault() below
+//                                            (gyro-drift, gps-jump, ms5525-stuck, sdp33-low, pod-cell ...)
 //                                            engine
 //   fly <seconds> [until <what>]             final | minimums | wheels | stopped | alert <TEXT> | agl > <ft>
 //   |
@@ -64,6 +65,39 @@ bool* fault(const std::string& what) {
   if (what == "pod-static") return &f.podStatic;
   if (what == "laser") return &f.laser;
   if (what == "holes") return &f.holes;
+  if (what == "attitude-frozen") return &f.attitudeFrozen;
+  if (what == "gyro-zero") return &f.gyroZero;
+  if (what == "gyro-axis") return &f.gyroAxis;
+  if (what == "gyro-drift") return &f.gyroDrift;
+  if (what == "attitude-restart") return &f.attitudeRestart;
+  if (what == "compass") return &f.compass;
+  if (what == "gps-spoof") return &f.gpsSpoof;
+  if (what == "gps-restart") return &f.gpsRestart;
+  if (what == "gps-2d") return &f.gps2d;
+  if (what == "gps-walk") return &f.gpsWalk;
+  if (what == "gps-jump") return &f.gpsJump;
+  if (what == "gps-frozen") return &f.gpsFrozen;
+  if (what == "gps-high") return &f.gpsHigh;
+  if (what == "cabin-frozen") return &f.cabinFrozen;
+  if (what == "cabin-drift") return &f.cabinDrift;
+  if (what == "static-silent") return &f.podStaticSilent;
+  if (what == "static-drift") return &f.podStaticDrift;
+  if (what == "pitot-leak") return &f.pitotLeak;
+  if (what == "pitot-blocked") return &f.pitotBlocked;
+  if (what == "ms5525-stuck") return &f.pitotStuck;
+  if (what == "ms5525-silent") return &f.pitotSilent;
+  if (what == "ms5525-zero") return &f.pitotZero;
+  if (what == "sdp33-silent") return &f.secondSilent;
+  if (what == "sdp33-low") return &f.secondLow;
+  if (what == "oat-silent") return &f.oatSilent;
+  if (what == "oat-warm") return &f.oatWarm;
+  if (what == "laser-no-echo") return &f.laserNoEcho;
+  if (what == "laser-stuck") return &f.laserStuck;
+  if (what == "laser-false") return &f.laserFalse;
+  if (what == "pod-restart") return &f.podRestart;
+  if (what == "pod-bus") return &f.podBus;
+  if (what == "pod-cell") return &f.cell;
+  if (what == "pod-monitor") return &f.cellMonitor;
   return nullptr;
 }
 bool alertUp(const std::string& text) {

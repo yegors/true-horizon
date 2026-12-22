@@ -19,7 +19,7 @@ constexpr uint16_t port = 42085;
 
 // One protocol version. Flash the pod and the cabin together; a pod running any
 // other version is reported as incompatible (or does not answer at all).
-constexpr uint8_t version = 6;
+constexpr uint8_t version = 7;
 constexpr uint32_t magic = 0x35434e47;  // "PANEL"
 
 // AirTemp: the SHT41 out in the air, temperature and relative humidity (version 6).
@@ -82,6 +82,46 @@ inline const char* stepName(LoopStep step) {
   return step < 8 ? names[step] : "none";
 }
 
+// What an MK1-B pod has that MK1 had not (version 7): a cell with a power monitor in its lead, a switch
+// between the cell and the laser, and two airspeed sensors on the one pitot line (PodAir.h). The reply's
+// airspeed is the one the pod answers with; this says which of the two it is and what each reads, so the
+// panel can say why there is none, and the cell's voltage, so it can say the pod is about to stop before it
+// does. With version 6 a cell running down showed only as the laser going out and then POD LOST.
+// An MK1 pod sends this block as zeros: `hardware` Mk1, nothing else in it read.
+enum Hardware : uint8_t { Mk1 = 0, Mk1B = 1 };
+enum PowerBit : uint8_t {
+  OnUsb = 1,         // Powered from USB: the laser is never switched on.
+  LaserPowered = 2,  // The laser's switch is on.
+  CellRead = 4,      // The power monitor answered: cellMv and cellMa are readings.
+  CellLow = 8,       // The cell is under CellGuard::lowV: the laser goes next, then the pod.
+};
+// The first airspeed sensor is at the top of its range (6,895 Pa, 206 kt): it has no airspeed to give, and
+// the aircraft is going at least that fast. `firstPa` is then that top. Without this the airspeed was simply
+// gone past 206 kt, and OVERSPEED with it, in the dive that most needs it said.
+enum BoardFlag : uint8_t { FirstOverRange = 1 };
+// AirspeedPair::State, as it goes over the link.
+enum AirState : uint8_t { AirNone, AirBoth, AirFirstAlone, AirSecondAlone, AirApart };
+struct Board {
+  uint8_t hardware;  // Hardware.
+  uint8_t airState;  // AirState: which of the two airspeed sensors the reply's airspeed is from.
+  uint8_t power;     // PowerBit.
+  uint8_t flags;     // BoardFlag.
+  uint16_t cellMv;   // The cell at the power monitor, mV.
+  int16_t cellMa;    // Out of the cell, mA; into it when negative.
+  float firstPa;     // The first airspeed sensor's own pressure (MS5525DSO), NAN when it has none.
+  float secondPa;    // The second's (SDP33), NAN when it has none.
+  float zeroPa;      // The first's zero as found against the second.
+  bool mk1b() const { return hardware == Mk1B; }
+  bool cellRead() const { return mk1b() && (power & CellRead); }
+  // At least this fast, knots of indicated airspeed, when the first sensor is past its range; else NAN.
+  float atLeastKt() const {
+    if (!mk1b() || !(flags & FirstOverRange) || !(firstPa > 0)) return __builtin_nanf("");
+    return __builtin_sqrtf(2 * firstPa / 1.225f) / .514444f;
+  }
+  float cellVolts() const { return cellMv * .001f; }
+};
+static_assert(sizeof(Board) == 20, "Unexpected board size");
+
 // Every *Ms field is a pod millis() timestamp. The cabin converts them with PodClock.
 struct Reply {
   Request request;            // Echo of the request being answered.
@@ -111,13 +151,21 @@ struct Reply {
   uint16_t humidityCentiPct;
   Diagnostics diag;
   Health health;
+  Board board;
 };
-static_assert(sizeof(Reply) == 112, "Unexpected reply size");
+static_assert(sizeof(Reply) == 132, "Unexpected reply size");
 
 inline bool valid(const Reply& r) {
   if (r.version != version || (r.sensors & ~allSensors) || r.zeroState > ZeroStorage) return false;
   const Diagnostics& d = r.diag;
   if (d.laserCount > 8 || d.airCount > 4 || d.laser > InvalidFrame || d.angleState > AngleValid) return false;
+  const Board& b = r.board;
+  if (b.hardware > Mk1B || b.airState > AirApart || (b.power & ~(OnUsb | LaserPowered | CellRead | CellLow)) ||
+      (b.flags & ~FirstOverRange))
+    return false;
+  if (b.cellRead() && (b.cellMv < 2000 || b.cellMv > 5000)) return false;  // No cell reads outside this.
+  // Past its range, the top of the range is a pressure a pitot sensor has: 1 to 20 kPa (78 to 350 kt).
+  if ((b.flags & FirstOverRange) && !(b.firstPa >= 1000 && b.firstPa <= 20000)) return false;
   if ((r.sensors & AirTemp) && (r.airTempCentiC < -4500 || r.airTempCentiC > 8500 || r.humidityCentiPct > 10000))
     return false;
   if (!(r.sensors & Pressure)) return true;

@@ -603,7 +603,7 @@ MESSAGES = {
     "Status": ("1 a second", "Signed. Bits in `settings` say what is in.", [
         ("panelMs", "u32", "ms", ""),
         ("settings", "u16", "Setting", ""),
-        ("simFaults", "u16", "", "One bit per simulator fault, in the Simulator page's order"),
+        ("simFaults", "u16", "", "One bit for each of the first 16 simulator faults, by its number (AirFeed.h, simFaultNames)"),
         ("profile", "f32[14]", "", "The aircraft profile, in AircraftProfile's order: stall, caution, never exceed, glide, glide ratio, climb, descent, arrive ft, landing ft, approach, flaps stall, flaps limit, rotate, Vy"),
         ("brightness", "u8", "%", ""),
         ("soundLevel", "u8", "", "0 off to 3"),

@@ -11,9 +11,11 @@ int calibrationRow = 0;  // The calibration told in full on Calibrate.
 constexpr int calibrationRows = 5;
 // The Systems list, in two groups: what is in the panel itself, then what is out on the sensor pod (podFirstRow
 // on), in the order the Sensor pod page lists them.
+// The pod's are an MK1-B's (hardware/breakout-build): two airspeed sensors on the one pitot line, and a cell
+// with a power monitor. An MK1 pod has neither the second sensor nor the monitor, and says so.
 enum SystemsRow : int {
   attitudeRow, compassRow, cabinPressureRow, lightRow, gpsRow, batteryRow, terrainRow,
-  pitotRow, podStaticRow, airRow, laserRow, systemRows
+  pitotRow, secondAirRow, podStaticRow, airRow, laserRow, podPowerRow, systemRows
 };
 constexpr int podFirstRow = pitotRow;
 bool confirmInhibit = false;  // The Terrain row's INHIBIT key, tapped once.
@@ -39,13 +41,20 @@ const char* celsiusText(float c, bool unit = true) {
 const char* airTempSourceText() {
   switch (airTemp.source) {
     case AirTempSource::Probe: return "SHT41";
-    case AirTempSource::PodChip: return airTemp.chipLearned ? "Pod box, corrected" : "Pod box";
+    case AirTempSource::PodChip:
+      return airTemp.probeDoubted ? "Pod box: SHT41 doubted" : airTemp.chipLearned ? "Pod box, corrected" : "Pod box";
     case AirTempSource::Cabin: return airTemp.cabinLearned ? "Cabin, corrected" : "Cabin";
     default: return "Nothing";
   }
 }
 static_assert(railTop + tabCount * railPitch <= H, "the rail fits the page");
 
+// The pod the instruments read (sourcePod, AirFeed.h): the paired one, or the simulator's while it flies. The
+// pages that say what the pod reads show that one. They showed the paired pod always, so with the simulator
+// flying a failed airspeed sensor, Systems said the real pod's was receiving, or that there was none.
+const PodStatus& shownPod() {
+  return live ? framePod : simSensors.pod;
+}
 void settingsShell(const char* title, const char* subtitle, int room = closeX) {
   targetCount = 0;
   backdrop();
@@ -865,8 +874,14 @@ const char* hexBytes(const uint8_t* bytes, unsigned count) {
   for (unsigned i = 0; i < count && i < 8; i++) snprintf(out + 3 * i, sizeof(out) - 3 * i, "%02X ", bytes[i]);
   return out;
 }
+// An MK1-B's laser is behind a switch the pod holds off on USB, on a low cell and with no cell reading.
+const char* laserSwitch(const PodLink::Board& b) {
+  if (b.power & PodLink::LaserPowered) return "On";
+  return b.power & PodLink::OnUsb ? "Off: on USB" : !b.cellRead() ? "Off: no cell reading" : "Off: cell low";
+}
 const char* laserState(const PodStatus& p) {
   if (!p.fresh()) return "Pod offline";
+  if (p.reply.board.mk1b() && !(p.reply.board.power & PodLink::LaserPowered)) return "Switched off";
   if (p.reply.diag.laser == PodLink::InvalidFrame) return "Invalid reply";
   if (!p.rangeCurrent()) return "No fresh reply";
   if (p.has(PodLink::Range)) return "Ranging";
@@ -880,6 +895,21 @@ const char* pitotState(const PodStatus& p) {
   if (!(d.airBytes[0] >> 6) && !p.pitotDecoded()) return "Stale sample";
   const char* status[] = {"Receiving", "Command mode", "Stale sample", "Sensor fault"};
   return status[d.airBytes[0] >> 6];
+}
+// Which of an MK1-B's two airspeed sensors answers, in a few words (PodLink::AirState).
+const char* airPairState(const PodStatus& p) {
+  if (!p.fresh()) return "Pod offline";
+  const PodLink::Board& b = p.reply.board;
+  switch (b.airState) {
+    case PodLink::AirBoth: return "Both agree";
+    case PodLink::AirFirstAlone: return isfinite(b.secondPa) ? "MS5525 alone: past the SDP33's range" : "MS5525 alone: SDP33 silent";
+    case PodLink::AirSecondAlone: return "SDP33 answers: MS5525 silent";
+    case PodLink::AirApart: return "Neither: the two disagree";
+    default: return "Neither answers";
+  }
+}
+const char* pascals(float pa) {
+  return isfinite(pa) ? fmt("%s%s Pa", lroundf(pa) < 0 ? MINUS : "", thousands(labs(lroundf(pa)))) : DASH DASH;
 }
 const char* vector3(const float* a, uint32_t at, int digits) {
   return freshSample(at, 550) ? fmt("%.*f  %.*f  %.*f", digits, a[0], digits, a[1], digits, a[2]) : "No feed";
@@ -897,6 +927,18 @@ struct SystemLine {
   const char *name, *part, *value, *status;
   uint16_t colour;
 };
+// Whether the pod shown is an MK1-B: by its own word while it answers, and by its last word while it does
+// not, as `knownSensors` is for its sensors. A pod that had dropped out read as an MK1, its airspeed row
+// renamed and its two own rows gone amber for a pod that never had them. Forgotten with the pairing.
+bool shownMk1b(const PodStatus& pod) {
+  static bool known[2] = {false, false};
+  bool& k = known[live ? 0 : 1];
+  if (!*pod.paired)
+    k = false;
+  else if (pod.fresh())
+    k = pod.reply.board.mk1b();
+  return k;
+}
 SystemLine systemLine(int row, const PodStatus& pod) {
   bool pose = freshSample(cabin.poseAt, 500), bar = freshSample(pressure.at, 1200), lit = freshSample(light.at, 1000);
   auto podPart = [&](PodLink::Sensor sensor, const char* name, const char* part, const char* value,
@@ -941,12 +983,56 @@ SystemLine systemLine(int row, const PodStatus& pod) {
     case podStaticRow:
       return podPart(PodLink::Pressure, "Pod static", "BMP585 " DOT " on the pitot-static line",
                      fmt("%.2f hPa", pod.reply.pressurePa * .01f), "Receiving");
-    case laserRow:
-      return podPart(PodLink::Range, "Laser", "LR1200E2 " DOT " range finder, straight down",
-                     fmt("%.1f m", pod.reply.rangeDm * .1f), "Ranging");
-    case pitotRow:
-      return podPart(PodLink::Airspeed, "Pitot", "ASPD-4525 " DOT " differential pressure",
-                     fmt("%.1f kt", pod.reply.airspeedCentiKt * .01f), "Receiving");
+    case laserRow: {
+      SystemLine line = podPart(PodLink::Range, "Laser", "LR1200E2 " DOT " range finder, straight down",
+                                fmt("%.1f m", pod.reply.rangeDm * .1f), "Ranging");
+      // What the list says is what the height box does: a laser taken for stuck (LaserRepeat), or held off
+      // by the pod's switch, is not one that is ranging.
+      if (pod.fresh() && laserRepeat.stuck) line.status = "Repeats one range", line.colour = amber;
+      if (pod.fresh() && pod.reply.board.mk1b() && !(pod.reply.board.power & PodLink::LaserPowered))
+        line.value = "Off", line.status = "Switched off", line.colour = amber;
+      return line;
+    }
+    case pitotRow: {
+      const PodLink::Board& b = pod.reply.board;
+      if (!shownMk1b(pod))
+        return podPart(PodLink::Airspeed, "Pitot", "ASPD-4525 " DOT " differential pressure",
+                       fmt("%.1f kt", pod.reply.airspeedCentiKt * .01f), "Receiving");
+      if (!pod.fresh())
+        return {"Airspeed", "MS5525DSO " DOT " pitot, the whole range", podWord(pod.unavailable(PodLink::Airspeed)), "No data", amber};
+      // The MK1-B's first airspeed sensor, and the airspeed the pod answers with, which may be the second's.
+      // Its word is the pod's verdict on it (airState), not whether it sends a figure: one that repeats itself
+      // sends one, and is not used.
+      bool has = pod.has(PodLink::Airspeed), own = isfinite(b.firstPa), apart = b.airState == PodLink::AirApart;
+      bool used = b.airState == PodLink::AirBoth || b.airState == PodLink::AirFirstAlone;
+      bool over = b.flags & PodLink::FirstOverRange;
+      return {"Airspeed", "MS5525DSO " DOT " pitot, the whole range",
+              has ? fmt("%.1f kt", pod.reply.airspeedCentiKt * .01f) : podWord(pod.unavailable(PodLink::Airspeed)),
+              apart ? "Disagrees with SDP33" : over ? "Past its range" : used ? "Receiving" : own ? "Repeats itself" : "No data",
+              used && !over ? good : amber};
+    }
+    case secondAirRow: {
+      const PodLink::Board& b = pod.reply.board;
+      if (!shownMk1b(pod)) return {"Airspeed check", "SDP33 " DOT " pitot, to 96 kt", "None fitted", "Not installed", faint};
+      if (!pod.fresh()) return {"Airspeed check", "SDP33 " DOT " pitot, to 96 kt", podWord(pod.unavailable(PodLink::Airspeed)), "No data", amber};
+      bool own = isfinite(b.secondPa), apart = b.airState == PodLink::AirApart;
+      bool past = own && fabsf(b.secondPa) >= AirspeedPair::secondRangePa;
+      return {"Airspeed check", "SDP33 " DOT " pitot, to 96 kt", own ? pascals(b.secondPa) : "No data",
+              apart                                      ? "Disagrees with MS5525"
+              : b.airState == PodLink::AirSecondAlone    ? "Answers for MS5525"
+              : past                                     ? "Past its range"
+              : own                                      ? "Receiving"
+                                                         : "No data",
+              apart || !own || b.airState == PodLink::AirSecondAlone ? amber : good};
+    }
+    case podPowerRow: {
+      const PodLink::Board& b = pod.reply.board;
+      if (!shownMk1b(pod)) return {"Pod battery", "INA228 " DOT " cell monitor, laser switch", "None fitted", "Not installed", faint};
+      if (!pod.fresh()) return {"Pod battery", "INA228 " DOT " cell monitor, laser switch", podWord(pod.unavailable(PodLink::Pressure)), "No data", amber};
+      bool read = b.cellRead(), low = b.power & PodLink::CellLow;
+      return {"Pod battery", "INA228 " DOT " cell monitor, laser switch", read ? fmt("%.2f V", b.cellVolts()) : "No data",
+              !read ? "No data" : low ? "Low" : b.power & PodLink::OnUsb ? "On USB" : "Good", read && !low ? good : amber};
+    }
     case airRow: {
       // The SHT41 out in the air on the pod, or what stands in for it (AirTempFeed, Ahrs.h): the pod's box,
       // corrected by what it read beside the SHT41, or the cabin's. A stand-in's figure is amber.
@@ -954,6 +1040,7 @@ SystemLine systemLine(int row, const PodStatus& pod) {
       bool fitted = pod.knownSensors & PodLink::AirTemp;
       return {"Outside air", "SHT41 " DOT " temperature and humidity", any ? celsiusText(outsideAirC) : "No figure",
               probe                                          ? "Receiving"
+              : airTemp.probeDoubted                         ? "Doubted: pod box stands in"
               : airTemp.source == AirTempSource::PodChip     ? "Pod box stands in"
               : airTemp.source == AirTempSource::Cabin       ? "Cabin stands in"
               : fitted                                       ? "No data"
@@ -1045,14 +1132,19 @@ void drawGpsDetail() {
   figure(176, "L1 + L5", sky && fix ? fmt("%u satellites", gps.dualUsed()) : DASH DASH, sky && fix ? ink : faint);
   figure(218, "ACCURACY", fix ? fmt(PLUSMINUS "%.1f m " DOT " DOP %.1f", gps.horizontalAccuracyM, gps.pdop) : DASH DASH,
          fix ? ink : faint);
+  // A position the panel will not use (GpsPositionCheck, CabinGps.h) is said here, where the receiver's own
+  // flags are: there is no fix for the lines above to describe.
   const char* integrity = gps.spoofed() ? "Spoofing indicated"
                           : gps.jammed() ? "Jamming indicated"
-                          : !fix          ? DASH DASH
+                          : gps.fresh() && gps.valid && gps.position.doubted
+                              ? (gps.position.jumped ? "Position jumped" : "Position not moving")
+                          : !fix ? DASH DASH
                           : gps.corrected && gps.authenticated ? "SBAS " DOT " OSNMA"
                           : gps.corrected     ? "SBAS"
                           : gps.authenticated ? "OSNMA"
                                               : "Unaugmented";
-  figure(260, "INTEGRITY", integrity, gps.jammed() || gps.spoofed() ? amber : fix ? ink : faint);
+  figure(260, "INTEGRITY", integrity,
+         gps.jammed() || gps.spoofed() || (gps.fresh() && gps.valid && gps.position.doubted) ? amber : fix ? ink : faint);
   // A legend for the dots, under the sky.
   circle(systemsDetailL + 6, 284, 4, ice);
   label(systemsDetailL + 14, 288, "USED", faint);
@@ -1088,7 +1180,7 @@ void detailHead(const char* name, const char* status, uint16_t statusColour, con
 }
 void systemsTab() {
   settingsShell("Systems", "");
-  const PodStatus& pod = framePod;
+  const PodStatus& pod = shownPod();
   vline(systemsSplit, railTop, H);
   // Where each comes from: the panel, or the pod out in the air (its link is the Sensor pod page's).
   for (int group = 0; group < 2; group++) {
@@ -1230,8 +1322,9 @@ void systemsTab() {
       if (detailed && d.angleState == PodLink::AngleValid) angle = fmt("Raw 0x%X", (d.angleHigh << 8) | d.angleLow);
       if (detailed && d.angleState == PodLink::AngleFailed) angle = fmt("Failed 0x%X", d.angleStatus);
       if (detailed && d.angleState == PodLink::NoAngleReply) angle = "No valid reply";
-      row("State", laserState(pod));
+      row("State", detailed && laserRepeat.stuck ? "Repeats one range" : laserState(pod), detailed && laserRepeat.stuck ? amber : ink);
       row("Range", pod.has(PodLink::Range) ? fmt("%.1f m", r.rangeDm * .1f) : DASH DASH);
+      if (detailed && r.board.mk1b()) row("Power switch", laserSwitch(r.board), r.board.power & PodLink::LaserPowered ? ink : amber);
       row("UART reply", detailed ? hexBytes(d.laserBytes, d.laserCount) : DASH DASH);
       row("Reply period", detailed && r.periodMs ? fmt("%u ms", r.periodMs) : DASH DASH);
       row("Angle query", angle);
@@ -1251,7 +1344,53 @@ void systemsTab() {
       row("Registers 04-0A", read ? hexBytes(b.raw + 4, 7) : DASH DASH);
       break;
     }
+    case secondAirRow: {
+      // The MK1-B's second airspeed sensor: exact near nothing, and out of range past 1,500 Pa. It is what
+      // the first is checked against, what finds the first's zero at rest, and what answers when the first
+      // is silent (AirspeedPair, PodAir.h).
+      const PodLink::Board& b = r.board;
+      bool mk1b = detailed && b.mk1b();
+      row("State", !detailed ? "Pod offline" : mk1b ? airPairState(pod) : "None fitted");
+      row("SDP33 reads", mk1b ? pascals(b.secondPa) : DASH DASH);
+      row("MS5525 reads", mk1b ? pascals(b.firstPa) : DASH DASH);
+      row("Apart by", mk1b && isfinite(b.firstPa) && isfinite(b.secondPa) && fabsf(b.secondPa) < AirspeedPair::secondRangePa
+                          ? pascals(b.firstPa - b.zeroPa - b.secondPa)
+                          : DASH DASH,
+          mk1b && b.airState == PodLink::AirApart ? amber : ink);
+      row("Apart is over", mk1b && isfinite(b.secondPa) ? pascals(AirspeedPair::apartPa + AirspeedPair::apartShare * fabsf(b.secondPa)) : DASH DASH);
+      row("In range to", fmt("%ld Pa " DOT " 93 kt", lroundf(AirspeedPair::secondRangePa)));
+      break;
+    }
+    case podPowerRow: {
+      // The MK1-B's cell as its power monitor reads it, and the switch between the cell and the laser
+      // (CellGuard, PodAir.h).
+      const PodLink::Board& b = r.board;
+      bool mk1b = detailed && b.mk1b(), read = mk1b && b.cellRead();
+      row("Cell", read ? fmt("%.2f V", b.cellVolts()) : !detailed ? "Pod offline" : mk1b ? "No reading" : "None fitted",
+          read && (b.power & PodLink::CellLow) ? amber : ink);
+      row("Current", read ? fmt("%d mA", int(b.cellMa)) : DASH DASH);
+      row("Power from", !mk1b ? DASH DASH : b.power & PodLink::OnUsb ? "USB" : "The cell");
+      row("Laser switch", mk1b ? laserSwitch(b) : DASH DASH,
+          mk1b && !(b.power & PodLink::LaserPowered) ? amber : ink);
+      row("Low under", fmt("%.1f V " DOT " said in flight", CellGuard::lowV));
+      row("Laser off under", fmt("%.1f V", CellGuard::laserOffV));
+      row("Pod off under", fmt("%.1f V", CellGuard::deadV));
+      break;
+    }
     default: {  // pitotRow
+      const PodLink::Board& b = r.board;
+      if (detailed && b.mk1b()) {
+        // An MK1-B: the airspeed the pod answers with, which of its two sensors that is, and the first's own.
+        row("State", airPairState(pod), b.airState == PodLink::AirBoth || b.airState == PodLink::AirFirstAlone ? ink : amber);
+        row("Airspeed", pod.has(PodLink::Airspeed) ? fmt("%.1f kt", r.airspeedCentiKt * .01f) : DASH DASH);
+        row("Answered with", isfinite(r.differentialPa) ? pascals(r.differentialPa) : DASH DASH);
+        row("MS5525 reads", b.flags & PodLink::FirstOverRange ? fmt("Over %s", pascals(b.firstPa)) : pascals(b.firstPa),
+            b.flags & PodLink::FirstOverRange ? amber : ink);
+        row("Its zero, by the SDP33", pascals(b.zeroPa));
+        row("SDP33 reads", pascals(b.secondPa));
+        row("Dropouts", fmt("%lu", (unsigned long)iasDropouts));
+        break;
+      }
       bool decoded = pod.pitotDecoded();
       row("State", pitotState(pod));
       row("Airspeed", pod.has(PodLink::Airspeed) ? fmt("%.1f kt", r.airspeedCentiKt * .01f) : DASH DASH);
@@ -1626,7 +1765,7 @@ void calibrateTab() {
 // ---- Sensor pod -----------------------------------------------------------------------------
 void podTab() {
   settingsShell("Sensor pod", "");
-  const PodStatus& pod = framePod;
+  const PodStatus& pod = shownPod();
   const auto& r = pod.reply;
   constexpr int nameH = 64, top = railTop;
   if (!*pod.paired) {
@@ -1651,7 +1790,7 @@ void podTab() {
   // each works, and the key that forgets it. What they read is in Systems, where a tap on one opens it.
   bool up = pod.fresh();
   iconRadio(setL + 12, top + 28, up ? ice : dim);
-  textMid(k22, setL + 40, top + nameH / 2, pod.paired, ink);
+  textMid(k22, setL + 40, top + nameH / 2, live ? pod.paired : "Simulated pod", ink);
   const char* link = podStorageError    ? "Storage unavailable"
                      : !pod.ready       ? "Radio starting"
                      : up               ? "Receiving"
@@ -1698,7 +1837,7 @@ void podTab() {
       told && h.busRecoveries ? amber : ink);
   // Its sensors, in the Systems list's order, each with the word Systems gives it: working, no data, or never
   // seen on this pod. Each row opens the sensor in Systems.
-  constexpr int sensorX = setMid + 16, sensorRowH = 44;
+  constexpr int sensorX = setMid + 16, sensorRowH = 40;
   label(sensorX, low + 26, "SENSORS");
   for (int i = podFirstRow; i < systemRows; i++) {
     SystemLine line = systemLine(i, pod);
@@ -1713,6 +1852,12 @@ void podTab() {
   // Pairing: one pod at a time. Forgetting it takes a second tap, and a touch on anything else between forgets
   // the first.
   constexpr int keyX = sensorX, keyW = setR - keyX, keyY = H - 16 - 44;
+  if (!live) {
+    // The simulator's pod is not one to forget: the key is the paired pod's, and it is not shown here.
+    text(b13, keyX, keyY - 14, "The simulator's pod, an MK1-B.", dim);
+    key(keyX, keyY, keyW, 44, "Forget pod", ForgetPod, 0, Disabled);
+    return;
+  }
   text(b13, keyX, keyY - 14, "Reconnects whenever it has power.", dim);
   key(keyX, keyY, keyW, 44, confirmForget ? "Confirm forget" : "Forget pod", ForgetPod, 0, confirmForget ? Danger : Plain);
 }

@@ -730,7 +730,8 @@ inline void fillStatus(wire::Status& t, uint32_t now) {
                (airMap && airMap->store ? Setting::AirspaceStore : 0) | (*pod.paired ? Setting::PodPaired : 0) |
                (pod.fresh() ? Setting::PodFresh : 0) | (booting ? Setting::Booting : 0) | (flight.crashed ? Setting::SimCrashed : 0) |
                (showAirspaceView ? Setting::AirspaceView : 0);
-  for (int i = 0; i < simFaultCount; i++)
+  // The first 16 only: the field has a bit for each of those (PhoneWire.h).
+  for (int i = 0; i < simFaultCount && i < 16; i++)
     if (*simFault(i)) t.simFaults |= uint16_t(1u << i);
   static_assert(sizeof(AircraftProfile) == sizeof(t.profile), "the profile is sent whole");
   memcpy(t.profile, &aircraft, sizeof(t.profile));

@@ -95,6 +95,11 @@ struct ImuProcessor {
   struct RateOf {
     float rate = 0, from = 0;
     uint32_t at = 0;
+    // A sample that changed faster than `maxSpeedRate` is not a rate to be used, and not none either
+    // (SNS-184): the rate is kept as it was. It was put to nothing, and took over a second to come back to
+    // what it had been, so the speed coming off in the zoom out of a dive, 7 m/s^2 with a sample over the
+    // limit now and then, was left in the accelerometer as gravity, and the horizon read the nose 11 degrees
+    // low for as long as the zoom went on (Flights cov-vertical: 5 with it kept).
     // The rate of `v`, updated at most every quarter second.
     void step(float v, uint32_t now) {
       if (!isfinite(v) || !at || now - at > 1500) {
@@ -103,16 +108,15 @@ struct ImuProcessor {
       }
       if (now - at < 250) return;
       float seconds = (now - at) * .001f, raw = (v - from) / seconds;
-      if (fabsf(raw) > maxSpeedRate)
-        rate = 0;
-      else
-        rate += (1 - expf(-seconds / .6f)) * (raw - rate);
+      if (fabsf(raw) <= maxSpeedRate) rate += (1 - expf(-seconds / .6f)) * (raw - rate);
       from = v, at = now;
     }
   };
   // `pathDeg`: the flight path's angle to the horizon, from the GPS's velocity; NAN without one. Past
   // `offNoseDeg` from the pitch, the speed is not along the nose, whatever its size (offNose).
-  void setSpeed(float metresPerSecond, uint32_t now, float checkMetresPerSecond = NAN, float pathDeg = NAN) {
+  // `gpsMetresPerSecond`: the GPS's own speed, over the ground and up or down; NAN without a fix.
+  void setSpeed(float metresPerSecond, uint32_t now, float checkMetresPerSecond = NAN, float pathDeg = NAN,
+                float gpsMetresPerSecond = NAN) {
     bool usable = isfinite(metresPerSecond) && metresPerSecond >= 0 && metresPerSecond < 150;
     bool checked = usable && isfinite(checkMetresPerSecond);
     if (checked != rateChecked) rate = RateOf{};  // A new source: start again.
@@ -122,6 +126,12 @@ struct ImuProcessor {
     speedMps = usable ? metresPerSecond : 0;
     speedRate = usable ? rate.rate : 0;
     speedAt = usable ? now : 0;
+    // Borne out (AttitudeFilter::beyond): within a sixth, or 8 m/s, of the airspeed GPS and the wind give.
+    // Before a wind is known, within a fifth of the GPS's own speed: a wind of over a fifth of the airspeed
+    // leaves it not borne out, and a speed has to be a quarter wrong to have a 25 degree turn refused.
+    speedBorneOut = checked ? fabsf(metresPerSecond - checkMetresPerSecond) <= fmaxf(8, checkMetresPerSecond / 6)
+                            : usable && isfinite(gpsMetresPerSecond) &&
+                                  fabsf(metresPerSecond - gpsMetresPerSecond) <= metresPerSecond / 5;
     path = pathDeg;
     pathAt = isfinite(pathDeg) ? now : 0;
     lock.exit();
@@ -153,7 +163,11 @@ struct ImuProcessor {
     yawZeroSet = false;
     turnCount = 0;
     attitude.reset();
-    accelUs = gyroUs = 0;
+    accelUs = gyroUs = propagatedUs = 0;
+    propagatedAt = 0;
+    // The repeats are kept: a sensor still repeating itself after it is started again has nothing to show
+    // (SNS-170), and a hundred of its reports would otherwise be taken and shown each time round.
+    wasBeyond = false;
     rate = RateOf{};
     lock.enter();
     speedRate = 0;
@@ -164,9 +178,26 @@ struct ImuProcessor {
     lock.exit();
   }
 
+  // A sensor that repeats itself (SNS-170). Its accelerometer and its gyro have noise of a few steps of
+  // their reports each, so the same three figures twice running is already rare, and a hundred times running
+  // from both at once is a sensor that has stopped measuring: its link alive and its numbers still. From
+  // then every report of its is dropped, until one of the two differs, so the attitude, the heading and the
+  // load age out as they do when it is silent, and the task takes its stream for lost and starts it again
+  // (imuStreamLost). It showed a horizon and a heading that did not move: through a 90 degree turn, with ATT
+  // DISAGREE after 6 s, and through a climb with nothing said (Flights flt-att-frozen).
+  static constexpr unsigned repeatsStuck = 100;  // A second of each, at 100 reports a second.
+  bool repeating() const { return accelRepeats >= repeatsStuck && gyroRepeats >= repeatsStuck; }
+  static void countRepeat(float last[3], unsigned& repeats, float x, float y, float z) {
+    bool same = x == last[0] && y == last[1] && z == last[2];
+    repeats = !same ? 0 : repeats < repeatsStuck ? repeats + 1 : repeats;
+    last[0] = x, last[1] = y, last[2] = z;
+  }
+
   void accelerometer(float x, float y, float z, uint64_t us, uint32_t now) {
     float g = sqrtf(x * x + y * y + z * z) / 9.80665f;
     if (!isfinite(g)) return;
+    countRepeat(lastAccelReport, accelRepeats, x, y, z);
+    if (repeating()) return;
     accelSensor[0] = x;
     accelSensor[1] = y;
     accelSensor[2] = z;
@@ -192,7 +223,7 @@ struct ImuProcessor {
     lock.exit();
   }
   void magneticField(float x, float y, float z, uint8_t status, uint32_t now) {
-    if (!isfinite(x) || !isfinite(y) || !isfinite(z)) return;
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z) || repeating()) return;
     lock.enter();
     imu.field[0] = x;
     imu.field[1] = y;
@@ -203,7 +234,7 @@ struct ImuProcessor {
   }
   // The field before the sensor's own calibration (SH-2 Magnetic Field Uncalibrated), uT.
   void magneticUncalibrated(float x, float y, float z, uint32_t now) {
-    if (!isfinite(x) || !isfinite(y) || !isfinite(z)) return;
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z) || repeating()) return;
     lock.enter();
     imu.rawField[0] = x;
     imu.rawField[1] = y;
@@ -212,6 +243,7 @@ struct ImuProcessor {
     lock.exit();
   }
   void gravity(float x, float y, float z, uint32_t now) {
+    if (repeating()) return;
     lock.enter();
     imu.gravity[0] = x;
     imu.gravity[1] = y;
@@ -220,6 +252,7 @@ struct ImuProcessor {
     lock.exit();
   }
   void linear(float x, float y, float z, uint32_t now) {
+    if (repeating()) return;
     lock.enter();
     imu.linear[0] = x;
     imu.linear[1] = y;
@@ -230,6 +263,8 @@ struct ImuProcessor {
   void gyroscope(float x, float y, float z, uint64_t us, uint32_t now) {
     Rotation mount = currentMount();
     if (!isfinite(x) || !isfinite(y) || !isfinite(z)) return;
+    countRepeat(lastGyroReport, gyroRepeats, x, y, z);
+    if (repeating()) return;
     lock.enter();
     imu.gyro[0] = x;
     imu.gyro[1] = y;
@@ -246,7 +281,7 @@ struct ImuProcessor {
   void rotation(bool magnetic, float x, float y, float z, float w, uint8_t status, uint32_t now, float accuracy = NAN) {
     Rotation mount = currentMount();
     float norm = x * x + y * y + z * z + w * w;
-    if (!(norm > .9f && norm < 1.1f)) return;
+    if (!(norm > .9f && norm < 1.1f) || repeating()) return;
     float scale = 1 / sqrtf(norm);
     Rotation raw{x * scale, y * scale, z * scale, w * scale};
     Rotation aircraft = raw * mount;
@@ -354,6 +389,16 @@ struct ImuProcessor {
   AttitudeFilter attitude;
   float accelSensor[3]{};
   uint64_t accelUs = 0, gyroUs = 0;
+  uint64_t propagatedUs = 0;  // The gyro report the attitude was last carried on with; 0 before the first.
+  float lastAccelReport[3]{}, lastGyroReport[3]{};
+  unsigned accelRepeats = 0, gyroRepeats = 0;  // How many times running each has repeated its last report.
+  // An attitude not carried on for `gapUs` is settled again, and for `lostUs` not carried on at all (SNS-172):
+  // the display has withdrawn it for its age by the first (0.5 s), and what the aircraft did meanwhile was
+  // not measured.
+  static constexpr uint64_t gapUs = 500000, lostUs = 2000000;
+  uint32_t propagatedAt = 0;  // The panel's time of that report, ms; 0 before the first.
+  bool wasBeyond = false;  // The gyro was beyond correction at the last report (AttitudeFilter::beyond).
+  bool speedBorneOut = false;  // The speed given agrees with the one GPS and the wind give (setSpeed).
   float speedMps = 0, speedUsed = 0, speedRate = 0;
   uint32_t speedAt = 0;
   float path = NAN;  // The flight path's angle, degrees (setSpeed's `pathDeg`).
@@ -384,6 +429,7 @@ struct ImuProcessor {
     imu.poseAt = now;
     if (!firstPoseAt) firstPoseAt = now;
     imu.ahrsTrust = attitude.trust;
+    imu.gyroBeyond = false;
     imu.aligning = attitude.aligning();
     imu.ahrsSpeed = speedUsed;
     if (!mountChanged) poses.add(now, aircraft);
@@ -396,14 +442,61 @@ struct ImuProcessor {
     float dt = gyroUs && timestampUs > gyroUs ? float(timestampUs - gyroUs) * 1e-6f : 0;
     gyroUs = timestampUs;
     if (!accelFresh) return;  // Never propagate on a gyro alone across an accelerometer outage.
+    // Back after a gap (SNS-172): reports lost, the sensor silent or repeating itself, the accelerometer out.
+    // Carried on as it was, the attitude came back wrong by whatever the aircraft had done meanwhile and was
+    // shown at once, pulled right only over the filter's 8 s: after a silence through a climb the nose was
+    // drawn 7 degrees low with nothing said (Flights flt-att-silent).
+    //   Up to `lostUs`: the attitude is kept and settled again, fast. It is out by what was flown in the gap,
+    //   a few degrees, and the accelerometer less the turn's push finds the rest in a second. Started afresh
+    //   instead, a turn of over 1.2 g had no attitude at all until the load came off, as the accelerometer
+    //   alone cannot find gravity there: half a minute with none after 0.6 s lost in a 45 degree turn.
+    //   Longer: nothing of it is worth keeping, and it is found again from the start, with its aligning
+    //   notice in a turn, as after a reset.
+    // Both clocks have to say so. The sensor's own times alone would make a gap of a step in them, and the
+    // panel's alone of a task that was kept waiting with every report still in its buffer.
+    uint64_t gap = propagatedUs && timestampUs > propagatedUs ? timestampUs - propagatedUs : 0;
+    if (attitude.ready && gap > gapUs && propagatedAt && now - propagatedAt > gapUs / 2000) {
+      if (gap > lostUs) {
+        attitude.reset();
+        yawZeroSet = false;
+        turnCount = 0;
+        lock.enter();
+        poses.clear();
+        imu.poseAt = imu.turnAt = 0;
+        lock.exit();
+      } else {
+        attitude.settled = 0;
+      }
+    }
+    propagatedAt = now ? now : 1;
+    propagatedUs = timestampUs;
     lock.enter();
     bool speedFresh = speedAt && now - speedAt < speedLifetimeMs;
     float speed = speedFresh ? speedMps : 0, rate = speedFresh ? speedRate : 0;
     bool off = attitude.ready && offNose(attitude.q * mount, now);
+    bool checkedNow = speedFresh && speedBorneOut;
     lock.exit();
     const float gyro[3] = {gx, gy, gz};
     speedUsed = speed;
+    attitude.speedChecked = checkedNow;
     attitude.update(gyro, accelSensor, speed, mount, dt, rate, off);
+    // A gyro beyond correction (SNS-171): the attitude worked out is not the aircraft's, and is not given.
+    // Within it again, the attitude is found from the start: what was worked out meanwhile is worth nothing.
+    if (attitude.beyond) {
+      lock.enter();
+      poses.clear();
+      imu.poseAt = imu.turnAt = 0;
+      imu.gyroBeyond = wasBeyond = true;
+      lock.exit();
+      return;
+    }
+    if (wasBeyond) {
+      wasBeyond = false;
+      attitude.reset();
+      yawZeroSet = false;
+      turnCount = 0;
+      return;
+    }
     if (attitude.ready) publish(attitude.q, mount, now);
   }
 };

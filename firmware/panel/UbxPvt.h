@@ -64,6 +64,10 @@ struct UbxReceiver {
     gps.pdop = field<uint16_t>(76) * .01f;
     gps.corrected = payload[21] & 2;
     gps.authenticated = field<uint16_t>(78) & 0x4000;
+    if (gps.valid)
+      gps.position.step(field<int32_t>(28), field<int32_t>(24), gps.knots, gps.track, epoch, gps.horizontalAccuracyM);
+    else
+      gps.position.lost();
     gps.updated = millis();
     ++gps.packets;
     gps.keepEpoch(ubxReadUs());

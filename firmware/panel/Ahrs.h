@@ -66,6 +66,39 @@ struct AttitudeFilter {
   bool aligning() const {
     return !ready || !(foundStill || rotating <= turningDps || (settled >= settleSeconds && sawSpeed));
   }
+  // The gyro beyond correction (SNS-171): an error of its rates larger than the accelerometer can take out.
+  // Two things show it, and either makes the attitude not the aircraft's, so it is not shown:
+  //   The bias at its limit. A steady error is learned as a bias, up to `biasLimit` on each axis. An axis held
+  //   there with the accelerometer still asking for more, for `pinnedSeconds` in all, has more than can be learned.
+  //   The accelerometer refused while it reads one g. The turn's push is worked out from the gyro's rates and
+  //   the speed and taken off the accelerometer; what is left should be gravity, one g. In steady flight the
+  //   accelerometer reads one g by itself. If what is left is then not one g, for `refusedSeconds` in all,
+  //   the rates say the aircraft turns or pulls and the accelerometer says it does not: the rates are wrong, and
+  //   with the accelerometer refused nothing corrects them. Only with a speed something else bears out
+  //   (`speedChecked`): a wrong speed makes the same of a turn that is flown, and an airspeed gone wrong must
+  //   not take the horizon with it. With a blocked static line reading the airspeed twice too fast, a turn
+  //   in the descent said ATTITUDE FAIL of a good attitude (Flights abn-static-desc) until this was asked.
+  //   And only while the same is so of the force averaged over `refusedAverage`, as a vector, and the same
+  //   way. A gyro gone wrong pushes one way for as long as it is wrong. A nose that nods or swings faster
+  //   than the path follows (the short period in rough air, a Dutch roll, a car on its springs) has rates
+  //   the path does not bear out either, but they push one way and then the other and are gone from the
+  //   average: counted report by report alone, a nod of 1 degree at 0.7 Hz at 100 kt was beyond correction
+  //   in 12 s with a gyro that was right. On the average alone, so were the gusts of a rough day (Flights
+  //   xwind-hdg with ENV=1 ENV_GUST=3), where the nose goes one way for two or three seconds at a time.
+  //   With both, 24 such days of 4 and 5 m/s gusts counted 2.9 s at most of the 4, an ordinary day 0.1 s.
+  // A pitch rate of 4 degrees a second that was not there was the second: the nose was drawn 39 degrees up
+  // after 20 s of level flight, then tumbled, and PITCH DOWN and STALL were said of an aircraft flying level
+  // (Flights flt-gyro-drift). Shown again once neither has held for as long as it took to be found, the filter
+  // started afresh (ImuProcessor::propagate): the gyro is back within what can be corrected.
+  static constexpr float pinnedSeconds = 3, refusedSeconds = 4, refusedAverage = 2;
+  float pinnedFor = 0;   // Seconds at the limit, less the seconds off it since.
+  float refusedFor = 0;  // Seconds refused at one g, less the seconds not refused since.
+  float rawLow = NAN;    // The accelerometer's own size, averaged as forceLow is, in g.
+  float forceSlow[3] = {NAN, NAN, NAN};  // What is left of the accelerometer, averaged over refusedAverage.
+  bool beyond = false;
+  // The speed given is within a sixth of the one GPS and the wind give (ImuProcessor::setSpeed). Not kept by
+  // reset(): it is the speed's, not the filter's.
+  bool speedChecked = false;
 
   void reset() {
     q = {};
@@ -78,6 +111,9 @@ struct AttitudeFilter {
     stillFor = 0;
     foundStill = false;
     forceLow[0] = forceLow[1] = forceLow[2] = NAN;
+    pinnedFor = refusedFor = 0;
+    rawLow = forceSlow[0] = NAN;
+    beyond = false;
   }
 
   // Align tilt from a single accelerometer sample. Yaw starts at zero.
@@ -171,6 +207,26 @@ struct AttitudeFilter {
     // a second, and the horizon stayed 3.3 degrees low for 25 s. The gyro alone carries it until the path
     // is back near the nose.
     if (offNose) trust = 0;
+    // Refused while the accelerometer by itself reads one g, now and on the slow average, the same way (beyond,
+    // above). Not counted up while the path is far off the nose, nor turning with no speed ever seen: there
+    // the push cannot be worked out, and is not claimed. Once beyond, the attitude that says where the nose
+    // is has no meaning, and the accelerometer's own size no longer matters: what is left of it is one g
+    // again only when the rates explain it.
+    {
+      float raw = sqrtf(accel[0] * accel[0] + accel[1] * accel[1] + accel[2] * accel[2]) / gravity;
+      rawLow = isfinite(rawLow) ? rawLow + (raw - rawLow) * fminf(1, dt / .1f) : raw;
+      float k = isfinite(forceSlow[0]) ? fminf(1, dt / refusedAverage) : 1;  // The first report is the average.
+      for (int i = 0; i < 3; i++) forceSlow[i] = k < 1 ? forceSlow[i] + (m[i] - forceSlow[i]) * k : m[i];
+      float now = nLow / gravity - 1;
+      float slow = sqrtf(forceSlow[0] * forceSlow[0] + forceSlow[1] * forceSlow[1] + forceSlow[2] * forceSlow[2]) / gravity - 1;
+      bool unclaimed = offNose || (foundStill && !sawSpeed && rotating > turningDps);
+      bool refused = settled >= settleSeconds && fabsf(now) >= gate && fabsf(slow) >= gate && now * slow > 0 &&
+                     (beyond || fabsf(rawLow - 1) < gate);
+      if (!refused)
+        refusedFor = fmaxf(0, refusedFor - dt);
+      else if (beyond || (!unclaimed && speedChecked))
+        refusedFor = fminf(refusedSeconds, refusedFor + dt);
+    }
     if (trust > 0) {
       m[0] /= n;
       m[1] /= n;
@@ -179,14 +235,22 @@ struct AttitudeFilter {
       float e[3] = {m[1] * up.z - m[2] * up.y, m[2] * up.x - m[0] * up.z, m[0] * up.y - m[1] * up.x};
       bool settling = settled < settleSeconds;
       float kp = (settling ? fastGain : gain) * trust;
+      bool pinned = false;
       for (int i = 0; i < 3; i++) {
         w[i] += kp * e[i];
         if (!settling) {
           bias[i] -= biasGain * trust * e[i] * dt;
           bias[i] = fmaxf(-biasLimit, fminf(biasLimit, bias[i]));
+          // At the limit, and the accelerometer asks for more of the same.
+          pinned |= fabsf(bias[i]) >= biasLimit && bias[i] * e[i] < 0;
         }
       }
+      if (!settling) pinnedFor = pinned ? fminf(pinnedSeconds, pinnedFor + dt) : fmaxf(0, pinnedFor - dt);
     }
+    if (pinnedFor >= pinnedSeconds || refusedFor >= refusedSeconds)
+      beyond = true;
+    else if (pinnedFor <= 0 && refusedFor <= 0)
+      beyond = false;
 
     // q <- q * exp(w dt / 2)
     float angle = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) * dt;
@@ -257,6 +321,41 @@ struct AirTempFeed {
   static constexpr float learnMs = 60000;        // As AltitudeHandover's: a minute.
   static constexpr float limitC = 40;            // Further apart than this, one of the two is wrong.
   static constexpr uint32_t takeBackMs = 2000;   // A returning SHT41 reads this long before it is used.
+  // The SHT41 doubted (SNS-179). The pod's box sits beside it and reads warmer by an offset learned over a
+  // minute. The box is slow, and the two do not part by `doubtC` more than that offset inside a minute unless
+  // one of them is wrong; the box has no way to be wrong so quickly, and the SHT41 has: water on it, or a
+  // fault. Then the box stands in, corrected by the offset as it was, and nothing is learned from the SHT41
+  // until the two are back within `doubtC` / 2 for `takeBackMs`. An SHT41 reading 20 degrees warm was used as
+  // it read, with nothing said, and the true airspeed 3 % out with it (Flights flt-oat-warm).
+  //   The air itself changes faster than the box follows in a climb, a descent or a change of speed: the
+  //   SHT41 goes with it at once, some 2 C a thousand feet and the heat of the air it slows, and the box
+  //   minutes later. So what the two may part by grows with how far the altitude and that heat have moved
+  //   inside the same minute (`lapseC` a thousand feet, more than the air ever gives), and the doubt is for
+  //   steady flight. Without it, a dive of 18,000 fpm had a good SHT41 doubted, and the heading's reference
+  //   34 degrees out for it (Flights cov-inverted).
+  //   Past the limit for `doubtHoldMs` before it is doubted, and nothing is learned from it meanwhile: one
+  //   reading is not a fault. And what was learned beside an SHT41 is not kept across a minute without it
+  //   (the pod off and cooled, its box then settling somewhere else): the offset starts again when it is
+  //   back, as there is nothing left to doubt it by. Kept, a pod back after ten minutes off had a good SHT41
+  //   doubted for the hour that followed.
+  static constexpr float doubtC = 8, lapseC = 3;
+  static constexpr uint32_t doubtHoldMs = 3000;
+  bool probeDoubted = false;
+  uint32_t probeAgreedFrom = 0, movedAt = 0, probeOverFrom = 0, probeLostAt = 0;
+  float altLagFt = NAN, ramLagC = NAN;  // The pressure altitude and the slowed air's heat, a minute behind.
+  // How far the two may part just now.
+  float doubtAllowed(uint32_t now, float indicated, float hPa) {
+    bool pressure = isfinite(hPa) && hPa > 0;
+    float altFt = pressure ? 145366.45f * (1 - powf(hPa / 1013.25f, .190284f)) : NAN;
+    float tas = isfinite(indicated) && pressure ? trueAirspeed(indicated, hPa) * .514444f : 0;
+    float ramC = tas * tas / 2010;  // v^2 / 2 cp.
+    float k = movedAt ? 1 - expf(-float(uint32_t(now - movedAt)) / learnMs) : 1;
+    movedAt = now ? now : 1;
+    if (isfinite(altFt)) altLagFt = isfinite(altLagFt) ? altLagFt + k * (altFt - altLagFt) : altFt;
+    ramLagC = isfinite(ramLagC) ? ramLagC + k * (ramC - ramLagC) : ramC;
+    float moved = isfinite(altFt) && isfinite(altLagFt) ? fabsf(altFt - altLagFt) : 0;
+    return doubtC + lapseC * moved / 1000 + fabsf(ramC - ramLagC);
+  }
   float chipOffsetC = 0, cabinOffsetC = 0;       // Each chip less the SHT41.
   bool chipLearned = false, cabinLearned = false;
   bool probeSeen = false, probeReading = false;  // The SHT41 has reported since power-on; reports now.
@@ -279,10 +378,37 @@ struct AirTempFeed {
   // with no current reading. `hPa` the static pressure, `indicated` the indicated airspeed (NAN without).
   void update(uint32_t now, float indicated, float hPa, float probeC, float chipC, float cabinC) {
     bool probe = isfinite(probeC), first = probe && !probeSeen;
-    if (probe && !probeReading) probeFrom = now;
+    if (probe && !probeReading) {
+      probeFrom = now;
+      if (probeLostAt && uint32_t(now - probeLostAt) >= uint32_t(learnMs)) chipLearned = false;  // Learned afresh.
+    }
+    if (!probe && probeReading) probeLostAt = now ? now : 1;
     probeReading = probe;
-    if (probe) {
-      probeSeen = true;
+    float allowed = doubtAllowed(now, indicated, hPa);
+    bool over = false;  // Past the limit now, doubted yet or not: nothing is learned from it.
+    if (probe && chipLearned && isfinite(chipC)) {
+      float off = fabsf(chipC - probeC - chipOffsetC);
+      over = off > allowed;
+      if (!over)
+        probeOverFrom = 0;
+      else if (!probeOverFrom)
+        probeOverFrom = now ? now : 1;
+      if (!probeDoubted && over && uint32_t(now - probeOverFrom) >= doubtHoldMs) probeDoubted = true, probeAgreedFrom = 0;
+      if (probeDoubted) {
+        if (off > allowed / 2)
+          probeAgreedFrom = 0;
+        else if (!probeAgreedFrom)
+          probeAgreedFrom = now ? now : 1;
+        else if (uint32_t(now - probeAgreedFrom) >= takeBackMs)
+          probeDoubted = false;
+      }
+    } else if (!probe || !isfinite(chipC)) {
+      probeDoubted = false;  // Nothing to doubt, or nothing to doubt it by.
+      probeOverFrom = 0;
+    }
+    if (probeDoubted) probe = false;
+    if (probe) probeSeen = true;
+    if (probe && !over) {
       learn(chipOffsetC, chipLearned, chipAt, chipC - probeC, now);
       learn(cabinOffsetC, cabinLearned, cabinAt, cabinC - outsideAir(indicated, hPa, probeC).celsius, now);
     }

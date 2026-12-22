@@ -8,6 +8,7 @@
 #include "../firmware/panel/BoardPower.h"
 #include "../firmware/panel/TickWatch.h"
 #include "../firmware/libraries/PodLink/src/PodLink.h"
+#include "../firmware/libraries/PodLink/src/PodAir.h"
 #include "../firmware/libraries/PodLink/src/SensorFilters.h"
 #include <array>
 #include <cassert>
@@ -270,8 +271,14 @@ int main() {
   assert(clock.bestRtt == 8 && clock.toCabin(5800) == 6004);
 
   // Proves part of SNS-096.
-  // Protocol v6 wire format and validation.
-  static_assert(sizeof(PodLink::Request) == 12 && sizeof(PodLink::Reply) == 112, "wire format");
+  // Protocol v7 wire format and validation.
+  static_assert(sizeof(PodLink::Request) == 12 && sizeof(PodLink::Reply) == 132, "wire format");
+  static_assert(offsetof(PodLink::Reply, board) == 112 && PodLink::version == 7, "the MK1-B's block is version 7's");
+  static_assert(int(AirspeedPair::None) == PodLink::AirNone && int(AirspeedPair::Both) == PodLink::AirBoth &&
+                    int(AirspeedPair::FirstAlone) == PodLink::AirFirstAlone &&
+                    int(AirspeedPair::SecondAlone) == PodLink::AirSecondAlone &&
+                    int(AirspeedPair::Apart) == PodLink::AirApart,
+                "the pair's state goes over the link as it is");
   static_assert(offsetof(PodLink::Reply, boot) == 16 && offsetof(PodLink::Reply, pressureMs) == 28, "layout");
   static_assert(offsetof(PodLink::Reply, differentialPa) == 60 && offsetof(PodLink::Reply, airTempMs) == 72 &&
                     offsetof(PodLink::Reply, diag) == 80,
@@ -289,7 +296,48 @@ int main() {
   // Proves part of SNS-095.
   wire.version = 5;
   assert(!PodLink::valid(wire));
+  wire.version = 6;  // The version before the MK1-B's block: 20 bytes shorter, and not read.
+  assert(!PodLink::valid(wire));
   wire.version = PodLink::version;
+  // Proves SNS-180.
+  // What an MK1-B says of its board: an MK1's zeros are valid and say nothing is read. A kind of pod, a state
+  // of the airspeed pair or a power bit this panel does not know, or a cell voltage no cell has, is not.
+  {
+    PodLink::Reply b = wire;
+    assert(PodLink::valid(b) && !b.board.mk1b() && !b.board.cellRead());
+    b.board.hardware = PodLink::Mk1B;
+    b.board.airState = PodLink::AirApart;
+    b.board.power = PodLink::LaserPowered | PodLink::CellRead | PodLink::CellLow;
+    b.board.cellMv = 3580;
+    assert(PodLink::valid(b) && b.board.mk1b() && b.board.cellRead() && fabsf(b.board.cellVolts() - 3.58f) < 1e-4f);
+    b.board.cellMv = 1500;
+    assert(!PodLink::valid(b));
+    b.board.cellMv = 5500;
+    assert(!PodLink::valid(b));
+    b.board.cellMv = 5000;
+    assert(PodLink::valid(b));
+    b.board.cellMv = 1500;
+    b.board.power = PodLink::LaserPowered;  // Not read: its figure is not judged.
+    assert(PodLink::valid(b));
+    b.board.power = 16;
+    assert(!PodLink::valid(b));
+    // Past the top of the first airspeed sensor's range: at least 206 kt, by the pressure it stops at.
+    b.board.power = 0, b.board.flags = PodLink::FirstOverRange, b.board.firstPa = 6895;
+    assert(PodLink::valid(b) && fabsf(b.board.atLeastKt() - 206.2f) < .5f);
+    b.board.firstPa = INFINITY;  // Past its range, at a pressure no pitot sensor stops at.
+    assert(!PodLink::valid(b));
+    b.board.firstPa = 500;
+    assert(!PodLink::valid(b));
+    b.board.firstPa = 6895, b.board.flags = 0;
+    assert(!std::isfinite(b.board.atLeastKt()));
+    b.board.flags = 2;
+    assert(!PodLink::valid(b));
+    b.board.flags = 0;
+    b.board.power = 0, b.board.airState = 5;
+    assert(!PodLink::valid(b));
+    b.board.airState = 0, b.board.hardware = 2;
+    assert(!PodLink::valid(b));
+  }
   wire.sensors = 16;
   assert(!PodLink::valid(wire));
   // Proves part of SNS-070.
@@ -529,6 +577,103 @@ int main() {
   // at the same height must recover the original vertical height.
   auto overGround = projectLaserRange(69.19 * .3048, laserDownFraction(40, 0));
   assert(fabs(overGround.feet - 53) < .01);
+
+  // Proves SNS-178.
+  // A laser that repeats one range (LaserRepeat), ten shots a second. Its last two arguments: which pressure
+  // sensor the altitude is from, and whether at flying speed.
+  {
+    uint32_t now = 1000, shot = 1;
+    // Parked: the range the same for an hour and the pressure drifting 100 ft with the weather. Never doubted.
+    LaserRepeat parked;
+    for (int i = 0; i < 36000; i++, now += 100) parked.step(1, shot++, 12, 650 + i * 100 / 36000.f, 1, false, now);
+    assert(!parked.stuck && parked.repeats == LaserRepeat::shots);
+    // Parked, and one pressure reading 70 ft out (a door shut on the cabin), or the altitude handed from one
+    // sensor to another 70 ft apart: neither is a climb.
+    parked.step(1, shot++, 12, 820, 1, false, now += 100);
+    for (int i = 0; i < 100; i++) parked.step(1, shot++, 12, 750, 1, false, now += 100);
+    assert(!parked.stuck);
+    for (int i = 0; i < 100; i++) parked.step(1, shot++, 12, 825, 2, false, now += 100);
+    assert(!parked.stuck);
+    // A climb at flying speed with the range the same: not at 50 ft, and not before the range has repeated 20
+    // shots and the altitude has stayed 60 ft away for 10; then stuck, until the first range that differs.
+    LaserRepeat climb;
+    now = 1000, shot = 1;
+    for (int i = 0; i < 300; i++, now += 100) climb.step(1, shot++, 2440, 800 + fminf(50, i * 2), 1, true, now);
+    assert(!climb.stuck);
+    for (int i = 0; i < 9; i++, now += 100) climb.step(1, shot++, 2440, 870, 1, true, now);
+    assert(!climb.stuck);  // 70 ft away for nine shots.
+    climb.step(1, shot++, 2440, 870, 1, true, now += 100);
+    assert(climb.stuck);
+    for (int i = 0; i < 50; i++, now += 100) climb.step(1, shot, 2440, 900, 1, true, now);  // No new shot.
+    assert(climb.stuck);
+    for (int i = 0; i < 600; i++, now += 100) climb.step(1, shot++, 2440, 900, 1, true, now);  // Level again: still stuck.
+    assert(climb.stuck);
+    climb.step(1, shot++, 2441, 900, 1, true, now += 100);
+    assert(!climb.stuck);
+    // A climb of 150 fpm: found in the air, where the altitude is counted from where the repeats began (25 s
+    // to the 60 ft). The same on the ground is the pressure's drift, counted afresh every 20 s, and is not.
+    LaserRepeat slow, drift;
+    now = 1000, shot = 1;
+    bool found = false;
+    for (int i = 0; i < 600; i++, now += 100, shot++) {
+      slow.step(1, shot, 2440, 800 + i * .25f, 1, true, now);
+      drift.step(1, shot, 12, 800 + i * .25f, 1, false, now);
+      found |= slow.stuck;
+    }
+    assert(found && !drift.stuck);
+    // Level over water: the same range, the altimeter within 60 ft.
+    LaserRepeat level;
+    now = 1000, shot = 1;
+    for (int i = 0; i < 600; i++, now += 100) level.step(1, shot++, 2440, 800 + 20 * sinf(i * .05f), 1, true, now);
+    assert(!level.stuck);
+    // Stuck, then a new session: nothing is carried over.
+    for (int i = 0; i < 40; i++, now += 100) level.step(1, shot++, 2440, 800 + i * 5, 1, true, now);
+    assert(level.stuck);
+    level.step(2, 1, 2440, 1000, 1, true, now);
+    assert(!level.stuck && level.repeats == 0);
+    // No range (no return): not a repeat.
+    LaserRepeat none;
+    now = 1000, shot = 1;
+    for (int i = 0; i < 100; i++, now += 100) none.step(1, shot++, 0, 800 + i * 5, 1, true, now);
+    assert(!none.stuck);
+  }
+
+  // Proves SNS-174.
+  // A laser return that cannot be the ground: GPS says the ground is over 600 ft and twice the laser's height
+  // below. Not believed, GPS in the box and the laser still expected (amber); believed 100 ft inside that.
+  {
+    HeightKeeper h;
+    h.update(1, 3800, 1000);  // A fouled window at 3,800 ft.
+    assert(h.laserDoubted && h.source == HeightSource::Gps && h.feet == 3800 && h.laserExpected);
+    h.update(1, 800, 1100);
+    assert(h.laserDoubted && h.source == HeightSource::Gps);
+    // On the ground with GPS 400 ft high, and low over a roof GPS knows nothing of: the laser's.
+    HeightKeeper ground;
+    ground.update(1, 400, 1000);
+    assert(!ground.laserDoubted && ground.source == HeightSource::Laser && ground.feet == 1);
+    ground.update(300, 1100, 1100);
+    assert(!ground.laserDoubted && ground.source == HeightSource::Laser);
+    // The edge: 100 ft of GPS over 300 of laser is 1,200 ft; doubted above, and until under 1,100.
+    HeightKeeper edge;
+    edge.update(300, 1190, 0);
+    assert(!edge.laserDoubted);
+    edge.update(300, 1210, 100);
+    assert(edge.laserDoubted && edge.source == HeightSource::Gps);
+    edge.update(300, 1150, 200);
+    assert(edge.laserDoubted);
+    edge.update(300, 1090, 300);
+    assert(!edge.laserDoubted);
+    // A doubted height is not held when the laser then stops: it was never the ground.
+    HeightKeeper held;
+    held.update(500, 520, 0);
+    held.update(1, 2000, 100);
+    held.update(NAN, 2000, 200);
+    assert(held.source == HeightSource::Gps && held.feet == 2000);
+    // With no GPS height there is nothing to doubt it by.
+    HeightKeeper alone;
+    alone.update(1, NAN, 0);
+    assert(!alone.laserDoubted && alone.source == HeightSource::Laser);
+  }
 
   // The AGL box: the laser while it measures, GPS over the terrain when it cannot.
   {

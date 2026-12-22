@@ -86,7 +86,7 @@ flights=(dep-bfi dep-goaround dep-mode3 dep-slow dep-engine dep-baro pae-touch-g
          abn-static-desc abn-link-final abn-laser-final abn-baro-300 abn-baro-cold abn-baro-hot abn-baro-drift
          abn-baro-gps abn-engine-flat sys-baro sys-glide sys-map sys-mute sys-jump ups-director ups-stall-off ups-spiral ups-inverted ups-secondary std- pattern-kawo
          xwind-kawo xwind-hdg pae-step-early wind-shear pae-circle cov-sea-rnp-arcs cov-pae-dme-arc cov-inverted cov-vertical
-         cov-att-disagree cov-terrain-fail cov-fd-revert ups-nose-high ups-knife-edge abn-att-climb abn-jam-final)
+         cov-att-disagree cov-terrain-fail cov-fd-revert ups-nose-high ups-knife-edge abn-att-climb abn-jam-final flt-)
 "${cxx[@]}" -std=c++17 -O1 -UNDEBUG -w -I "$root/tests/host" -I "$root/firmware/libraries/PodLink/src" \
   ${coverage[@]+"${coverage[@]}"} -o "$out/Flights" tests/Flights.cpp
 rm -rf "$out/ci-timeline" "$out/ci-timeline-alone"

@@ -380,6 +380,110 @@ int main() {
     feed.update(t += 100, ias, NAN, probe, chip, cabin);
     CHECK(!isfinite(feed.ratio));  // No pressure either.
 
+    // Proves SNS-179.
+    // The SHT41 doubted. Beside the pod's box for two minutes, 6 C under it; then it reads 20 C warm, and the
+    // box has not moved. After 3 s of that, not before, the box stands in, corrected, and the temperature
+    // given is the still air's again; nothing is learned from the SHT41 from its first wrong reading.
+    {
+      auto steady = [&](AirTempFeed& f, uint32_t& at, float seconds, float probeNow, float chipNow) {
+        for (uint32_t end = at + uint32_t(seconds * 1000); at < end;) f.update(at += 100, ias, hPa, probeNow, chipNow, cabin);
+      };
+      AirTempFeed doubt;
+      uint32_t at = 1000;
+      steady(doubt, at, 120, probe, chip);
+      CHECK(doubt.source == AirTempSource::Probe && !doubt.probeDoubted);
+      steady(doubt, at, 2.9f, probe + 20, chip);
+      CHECK(!doubt.probeDoubted && fabsf(doubt.chipOffsetC - 6) < 0.01f);  // One reading, or 2.9 s of them, is not it.
+      steady(doubt, at, .2f, probe + 20, chip);
+      std::printf("outside air: an SHT41 reading 20 C warm is doubted, %.2f C given for %.2f\n", doubt.celsius, still);
+      CHECK(doubt.probeDoubted && doubt.source == AirTempSource::PodChip && fabsf(doubt.celsius - still) < 0.05f);
+      steady(doubt, at, 60, probe + 20, chip);
+      CHECK(doubt.probeDoubted && fabsf(doubt.chipOffsetC - 6) < 0.01f);  // Nothing learned from it meanwhile.
+      // Back to 6 C out is not back: within half the limit, 4 C, for 2 s.
+      steady(doubt, at, 10, probe + 6, chip);
+      CHECK(doubt.probeDoubted);
+      steady(doubt, at, 1.9f, probe + 3, chip);
+      CHECK(doubt.probeDoubted);
+      steady(doubt, at, .3f, probe + 3, chip);
+      CHECK(!doubt.probeDoubted && doubt.source == AirTempSource::Probe);
+      // The limit is 8 C in steady flight: 7 is not doubted, 9 is.
+      AirTempFeed edge;
+      at = 1000;
+      steady(edge, at, 120, probe, chip);
+      steady(edge, at, 5, probe + 7, chip);
+      CHECK(!edge.probeDoubted);
+      AirTempFeed past;
+      at = 1000;
+      steady(past, at, 120, probe, chip);
+      steady(past, at, 5, probe + 9, chip);
+      CHECK(past.probeDoubted);
+      // A slow change, the box warming 10 C in 10 minutes as in the sun: followed, never doubted.
+      bool ever = false;
+      for (int i = 0; i < 6000; i++) {
+        doubt.update(at += 100, ias, hPa, probe, chip + i / 600.f, cabin);
+        ever |= doubt.probeDoubted;
+      }
+      CHECK(!ever && doubt.source == AirTempSource::Probe);
+      // A descent of 6,000 fpm from 12,000 ft to 3,000 at 2 C a thousand feet, the box following over three
+      // minutes: the SHT41 is right and the box is behind, by up to 14 C, and it is not doubted. In one of
+      // 1,000 fpm the limit has grown by 3 C, no more: 13 C out is doubted there.
+      auto pressureAt = [](float ft) { return 1013.25f * powf(1 - ft / 145366.45f, 1 / .190284f); };
+      auto descend = [&](float fpm, float wrongBy, float& behind) {
+        AirTempFeed f;
+        uint32_t t = 1000;
+        float altFt = 12000, airC = -9, boxC = airC + 6;
+        for (int i = 0; i < 1200; i++) f.update(t += 100, ias, pressureAt(altFt), airC, boxC, NAN);
+        bool doubted = false;
+        behind = 0;
+        for (int i = 0; i < 900; i++) {
+          altFt -= fpm / 600, airC += fpm / 600 * .002f;
+          boxC += (airC + 6 - boxC) * (.1f / 180);
+          f.update(t += 100, ias, pressureAt(altFt), airC + (i > 600 ? wrongBy : 0), boxC, NAN);
+          doubted |= f.probeDoubted;
+          behind = fmaxf(behind, airC + 6 - boxC);
+        }
+        return doubted;
+      };
+      float behind = 0, unused = 0;
+      CHECK(!descend(6000, 0, behind) && behind > 8);
+      std::printf("outside air: in a 6,000 fpm descent the box is %.1f C behind the SHT41, which is not doubted\n", behind);
+      CHECK(descend(1000, 13, unused) && !descend(1000, 0, unused));
+      // The speed going from 100 kt to 300 at once: the air the SHT41 slows warms it 10 C more, the box not
+      // yet, and it is not doubted.
+      AirTempFeed fast;
+      at = 1000;
+      steady(fast, at, 120, probe, chip);
+      float ram = sq(trueAirspeed(300, hPa) * .514444f) / 2010 - sq(trueAirspeed(100, hPa) * .514444f) / 2010;
+      bool doubtedFast = false;
+      for (int i = 0; i < 100; i++) {
+        fast.update(at += 100, i ? 300 : ias, hPa, probe + ram, chip, cabin);
+        doubtedFast |= fast.probeDoubted;
+      }
+      CHECK(ram > 9 && !doubtedFast);
+      // Nothing to doubt it by, or nothing to doubt: no box, and the doubt ends when the SHT41 stops reading.
+      AirTempFeed alone;
+      alone.update(1000, ias, hPa, probe, NAN, cabin);
+      for (uint32_t t = 1100; t < 6000; t += 100) alone.update(t, ias, hPa, probe + 20, NAN, cabin);
+      CHECK(!alone.probeDoubted && alone.source == AirTempSource::Probe);
+      steady(past, at, .2f, NAN, chip);
+      CHECK(!past.probeDoubted);
+      // A minute and more without the SHT41 (the pod off, its box cooled): what was learned beside it is not
+      // kept, and it is not doubted when it is back 7 C from where the box and it were.
+      AirTempFeed back;
+      at = 1000;
+      steady(back, at, 120, probe, chip);
+      steady(back, at, 61, NAN, NAN);
+      steady(back, at, 10, probe, chip + 9);
+      CHECK(!back.probeDoubted && back.source == AirTempSource::Probe && fabsf(back.chipOffsetC - 15) < 1);
+      // Away for a few seconds only, the offset stands, and the same 9 C is doubted.
+      AirTempFeed blink;
+      at = 1000;
+      steady(blink, at, 120, probe, chip);
+      steady(blink, at, 5, NAN, NAN);
+      steady(blink, at, 10, probe, chip + 9);
+      CHECK(blink.probeDoubted);
+    }
+
     // Never an SHT41 since power-on: the pod's chip as it reads, warm; the cabin's shown but not flown by.
     AirTempFeed bare;
     bare.update(1000, ias, hPa, NAN, chip, cabin);
@@ -708,8 +812,12 @@ int main() {
     bool lostWhileStreaming = false;
     Mount turned{};
     for (int i = 0; i < 800; i++, now += 10) {  // 8 s at 100 Hz.
-      p.accelerometer(0, 0, g, uint64_t(now) * 1000, now);
-      p.gyroscope(0, 0, 0, uint64_t(now) * 1000, now);
+      // With a sensor's noise, a step of its reports either way: reports the same a hundred times running
+      // are a sensor that has stopped measuring, and are dropped (SNS-170, below). They were all the same
+      // here until that was a fault.
+      float noise = (i % 3 - 1) / 256.f;
+      p.accelerometer(noise, 0, g, uint64_t(now) * 1000, now);
+      p.gyroscope(noise, 0, 0, uint64_t(now) * 1000, now);
       if (i % 150 == 75) {  // A tap, and the task looking before the next sample.
         turned.edge = (turned.edge + 1) % 4;
         p.setMount(turned);
@@ -722,6 +830,230 @@ int main() {
     std::printf("mount set five times while streaming: stream lost %d; silent 1.1 s %d, 1.3 s %d\n",
                 lostWhileStreaming, earlyAfter, lostAfter);
     CHECK(!lostWhileStreaming && !earlyAfter && lostAfter);
+  }
+
+  // Proves SNS-170.
+  // A sensor that repeats itself: both its accelerometer and its gyro the same a hundred times running. Its
+  // reports are dropped from then, so its attitude ages out and its stream is taken for lost, as when it is
+  // silent; one report that differs and it is read again. One of the two repeating is not enough.
+  {
+    ImuProcessor p;
+    uint32_t now = 1;
+    auto feed = [&](int reports, bool accelMoves, bool gyroMoves) {
+      for (int i = 0; i < reports; i++, now += 10) {
+        float noise = (i % 3 - 1) / 256.f;
+        p.accelerometer(accelMoves ? noise : 0, 0, g, uint64_t(now) * 1000, now);
+        p.gyroscope(gyroMoves ? noise : 0, 0, 0, uint64_t(now) * 1000, now);
+      }
+    };
+    feed(300, true, true);
+    CHECK(!p.repeating() && p.read().poseAt && !imuStreamLost(p.read(), now, 0));
+    feed(300, true, false);  // The gyro alone, as one reading nothing at rest might.
+    CHECK(!p.repeating() && !imuStreamLost(p.read(), now, 0));
+    feed(99, false, false);
+    CHECK(!p.repeating());
+    feed(10, false, false);
+    CHECK(p.repeating());
+    uint32_t stoppedAt = p.read().accelAt;
+    feed(130, false, false);  // 1.3 s more of the same.
+    CHECK(p.read().accelAt == stoppedAt && imuStreamLost(p.read(), now, 0));
+    feed(3, true, true);
+    CHECK(!p.repeating() && p.read().accelAt > stoppedAt);
+  }
+
+  // Proves SNS-172.
+  // Reports missing for over half a second. Up to 2 s the attitude is kept and settled again, fast: here the
+  // unit is level before and banked 20 degrees after, and is shown so within a second where one carried on
+  // was pulled right over the filter's 8 s. Longer, nothing is kept, and it is found from the accelerometer
+  // at the first report.
+  {
+    ImuProcessor p;
+    uint32_t now = 1;
+    auto feed = [&](int reports, float bankDeg) {
+      for (int i = 0; i < reports; i++, now += 10) {
+        float noise = (i % 3 - 1) / 256.f, b = bankDeg * rad;
+        p.accelerometer(noise, g * sinf(b), g * cosf(b), uint64_t(now) * 1000, now);
+        p.gyroscope(noise, 0, 0, uint64_t(now) * 1000, now);
+      }
+    };
+    feed(500, 0);
+    CHECK(p.read().poseAt && fabsf(p.read().bank) < 1);
+    now += 400;  // Under half a second: carried on.
+    feed(1, 0);
+    uint32_t poseAt = p.read().poseAt;
+    CHECK(poseAt == now - 10);
+    now += 600;
+    feed(1, 20);
+    CHECK(p.read().poseAt == now - 10 && fabsf(p.read().bank) < 2);  // Kept: still the old one.
+    feed(150, 20);
+    std::printf("back after 0.6 s, banked 20 degrees: bank %.1f after 1.5 s\n", p.read().bank);
+    CHECK(fabsf(fabsf(p.read().bank) - 20) < 2);
+    now += 2500;
+    feed(1, 0);
+    // Nothing of the old attitude: what is shown is found from this report's accelerometer.
+    std::printf("back after 2.5 s, level: bank %.1f at the first report\n", p.read().bank);
+    CHECK(p.read().poseAt == now - 10 && fabsf(p.read().bank) < 2);
+    // The sensor's times alone stepping ahead, the panel's going on as they were: not a gap.
+    feed(300, 0);
+    uint64_t ahead = 4295000000ull;
+    for (int i = 0; i < 5; i++, now += 10) {
+      p.accelerometer(0, g * sinf(20 * rad), g * cosf(20 * rad), uint64_t(now) * 1000 + ahead, now);
+      p.gyroscope(0, 0, 0, uint64_t(now) * 1000 + ahead, now);
+    }
+    CHECK(fabsf(p.read().bank) < 2);  // Neither started afresh nor settled fast on those reports.
+  }
+  // The same in a turn of 45 degrees, 1.41 g, where the accelerometer alone cannot find gravity: 0.6 s lost,
+  // and the attitude is there at the next report and stays within 3 degrees. Started afresh, there was none
+  // for as long as the turn went on.
+  {
+    ImuProcessor p;
+    p.setMount(Mount{});
+    const float speed = 100 * .514444f, bank = 45 * rad, dt = .01f;
+    float heading = 0, blank = 0, worst = 0;
+    uint32_t now = 1000, seed = 7;
+    auto noise = [&] { return ((seed = seed * 1664525u + 1013904223u) >> 8 & 0xffff) / 32768.f - 1; };
+    auto feed = [&](int reports, bool established) {
+      for (int i = 0; i < reports; i++, now += 10) {
+        // Level for 3 s, as an attitude found before the turn is; then rolled in over 5 s.
+        float b = established ? bank : bank * fmaxf(0, fminf(1, (i * dt - 3) / 5)), turnRate = -g * tanf(b) / speed;
+        heading += turnRate * dt;
+        Rotation yaw = about(0, 0, 1, heading), aircraft = yaw * about(1, 0, 0, b);
+        Rotation turn = rotateVector(aircraft.inverse(), 0, 0, turnRate);
+        Rotation velocity = rotateVector(yaw, speed, 0, 0);
+        Rotation force = rotateVector(aircraft.inverse(), -turnRate * velocity.y, turnRate * velocity.x, g);
+        p.setSpeed(speed, now, speed, 0, speed);
+        p.accelerometer(force.x + .02f * noise(), force.y + .02f * noise(), force.z + .02f * noise(),
+                        uint64_t(now) * 1000, now);
+        p.gyroscope(turn.x + .002f * noise(), turn.y + .002f * noise(), turn.z + .002f * noise(),
+                    uint64_t(now) * 1000 + 400, now);
+        if (!established) continue;
+        CabinImu shown = p.read();
+        if (!shown.poseAt || now - shown.poseAt >= 500 || shown.aligning)
+          blank += dt;
+        else
+          worst = fmaxf(worst, fabsf(fabsf(shown.bank) - 45));
+      }
+    };
+    feed(3300, false);
+    now += 600;
+    heading += -g * tanf(bank) / speed * .6f;
+    feed(3000, true);
+    std::printf("0.6 s lost in a 45 degree turn: %.1f s with no attitude after, the bank within %.1f degrees\n", blank,
+                worst);
+    CHECK(blank < .1f && worst < 3);
+  }
+
+  // Proves SNS-171.
+  // A gyro beyond correction. Level at 100 kt with a pitch rate of 4 degrees a second that is not there:
+  // the turn's push worked out from it is not in the accelerometer, which is refused while it reads one g,
+  // and after 4 s the attitude is not the aircraft's. Only with a speed that is borne out: without, or in a
+  // turn that is flown and given a speed twice too fast, never. With the rate gone it is the aircraft's again.
+  {
+    const float dt = 0.01f, level[3] = {0, 0, g}, none[3] = {0, 0, 0}, pitching[3] = {0, 4 * rad, 0};
+    auto run = [&](const float* gyro, bool checked, float seconds, AttitudeFilter& filter) {
+      float beyondAt = NAN;
+      filter.speedChecked = checked;
+      for (int i = 0; i < seconds / dt; i++) {
+        filter.update(gyro, level, speed, straight, dt);
+        if (filter.beyond && !std::isfinite(beyondAt)) beyondAt = i * dt;
+      }
+      return beyondAt;
+    };
+    AttitudeFilter filter;
+    CHECK(!std::isfinite(run(none, true, 5, filter)));
+    float found = run(pitching, true, 10, filter);
+    std::printf("gyro pitching 4 deg/s, level at speed: beyond correction after %.1f s\n", found);
+    CHECK(found >= 4.3f && found < 5.3f && filter.beyond);
+    float cleared = run(none, true, 1, filter);
+    CHECK(filter.beyond && cleared == 0);  // Not at once.
+    run(none, true, 5, filter);
+    CHECK(!filter.beyond);
+    AttitudeFilter unchecked;
+    run(none, false, 5, unchecked);
+    CHECK(!std::isfinite(run(pitching, false, 30, unchecked)));
+    // The bias at its limit: a roll rate of 4 degrees a second that is not there pushes no one into the seat
+    // and is learned as a bias, to the limit of 2; held there 3 s, it is beyond correction whatever the speed.
+    AttitudeFilter rolling;
+    const float roll[3] = {4 * rad, 0, 0};
+    run(none, false, 5, rolling);
+    float pinned = run(roll, false, 120, rolling);
+    std::printf("gyro rolling 4 deg/s: beyond correction after %.1f s\n", pinned);
+    CHECK(pinned > 3 && pinned < 60);
+    // A steady 25 degree turn, flown, with the speed given twice too fast and not borne out: refused all the
+    // way round, and never beyond.
+    AttitudeFilter turning;
+    turning.speedChecked = false;
+    float bank = 25 * rad, turnRate = -g * tanf(bank) / speed, heading = 0;
+    bool everBeyond = false;
+    for (int i = 0; i < 6000; i++) {
+      heading += turnRate * dt;
+      Rotation yaw = about(0, 0, 1, heading), aircraft = yaw * about(1, 0, 0, bank);
+      Rotation turn = rotateVector(aircraft.inverse(), 0, 0, turnRate);
+      Rotation velocity = rotateVector(yaw, speed, 0, 0);
+      Rotation force = rotateVector(aircraft.inverse(), -turnRate * velocity.y, turnRate * velocity.x, g);
+      const float rate[3] = {turn.x, turn.y, turn.z}, accel[3] = {force.x, force.y, force.z};
+      turning.update(rate, accel, 2 * speed, straight, dt);
+      everBeyond |= turning.beyond;
+    }
+    CHECK(!everBeyond);
+    // The same turn with the speed right and borne out: explained by the rates, never refused.
+    AttitudeFilter flown;
+    flown.speedChecked = true;
+    float worst = 0;
+    heading = 0;
+    for (int i = 0; i < 6000; i++) {
+      heading += turnRate * dt;
+      Rotation yaw = about(0, 0, 1, heading), aircraft = yaw * about(1, 0, 0, bank);
+      Rotation turn = rotateVector(aircraft.inverse(), 0, 0, turnRate);
+      Rotation velocity = rotateVector(yaw, speed, 0, 0);
+      Rotation force = rotateVector(aircraft.inverse(), -turnRate * velocity.y, turnRate * velocity.x, g);
+      const float rate[3] = {turn.x, turn.y, turn.z}, accel[3] = {force.x, force.y, force.z};
+      flown.update(rate, accel, speed, straight, dt);
+      worst = fmaxf(worst, flown.refusedFor);
+    }
+    CHECK(!flown.beyond && worst < .5f);
+    // A gyro that is right, and a nose that moves faster than the path follows. The rates push one way and
+    // then the other, the path bears neither out, and the average sees nothing: never beyond, and never near
+    // it. Judged report by report, each of these was beyond correction within 12 s.
+    //   nod: a pitch of `degrees` at `hz`, the path following through a lag of `lag` seconds (the wing's lift;
+    //   100 s is a car on its springs, the road flat).  swing: a yaw the same, the path straight (a Dutch roll).
+    auto nod = [&](float mps, float degrees, float hz, float lag, bool swing) {
+      AttitudeFilter f;
+      f.speedChecked = true;
+      float path = 0, most = 0;
+      uint32_t seed = 12345;
+      auto noise = [&] { return ((seed = seed * 1664525u + 1013904223u) >> 8 & 0xffff) / 32768.f - 1; };
+      for (int i = 0; i < 13000; i++) {
+        float t = i * dt - 10, w = 2 * float(M_PI) * hz;  // 10 s of level flight first.
+        float angle = t > 0 ? degrees * rad * sinf(w * t) : 0, rate = t > 0 ? degrees * rad * w * cosf(w * t) : 0;
+        float gyro[3] = {.002f * noise(), .002f * noise(), .002f * noise()}, accel[3] = {0, 0, g};
+        if (swing) {
+          gyro[2] += rate;
+        } else {
+          float turning = (angle - path) / lag;  // The path's own rate: what pushes into the seat.
+          path += turning * dt;
+          float ax = -mps * turning * sinf(path), az = mps * turning * cosf(path) + g;
+          gyro[1] -= rate;  // +Y is left: nose up is negative.
+          accel[0] = ax * cosf(angle) + az * sinf(angle);
+          accel[2] = -ax * sinf(angle) + az * cosf(angle);
+        }
+        for (float& a : accel) a += .02f * g * noise();
+        f.update(gyro, accel, mps, straight, dt);
+        most = fmaxf(most, f.refusedFor);
+        if (f.beyond) return float(INFINITY);
+      }
+      return most;
+    };
+    const float kt = .514444f;
+    float nods[] = {nod(100 * kt, 1, .7f, .5f, false), nod(100 * kt, .5f, 1.2f, .5f, false),
+                    nod(150 * kt, .5f, .7f, .5f, false), nod(150 * kt, 2, .3f, .5f, false),
+                    nod(29, 1, 1, 100, false),           nod(120 * kt, 3, .5f, 0, true),
+                    nod(150 * kt, 5, .3f, 0, true)};
+    for (float most : nods) {
+      std::printf("a nodding or swinging nose, the gyro right: refused for %.2f s at most of %.0f\n", most,
+                  AttitudeFilter::refusedSeconds);
+      CHECK(most < AttitudeFilter::refusedSeconds / 2);
+    }
   }
 
   // Proves SNS-162.

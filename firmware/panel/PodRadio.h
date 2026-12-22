@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <PodLink.h>
+#include <PodAir.h>
 #include <SensorFilters.h>
 
 struct NearbyPod {
