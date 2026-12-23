@@ -205,9 +205,9 @@ Connect bench USB with the rear toggle off. After verifying charger compatibilit
 
 Use [three equal tees and two reducers](../pod-mk1b/Hoses.png). T1 divides the pitot total line after a water trap. T2 branches to the sealed BMP585 cap. T3 divides the remaining static line between the two low ports. Put a straight reducer in each SDP33 leg only. Check the [trial hose sizes and adapter](../pod-mk1b/README.md#air-lines-and-fittings) against the kit hoses before ordering. Use the final probe and hoses for calibration.
 
-### To fly it in the MK2-C
+### MK2 Camera flight pod
 
-None of this is owned: the camera (a RunCam Thumb 2, or one with its own battery), a tie-down camera mount, the lanyard and a 1/4-20 insert, M3 inserts and screws (brass or nylon near the RM3100), the seal, a sealed USB-C, a vent and a latching switch, the laser window (AR-coated for 905 nm, 2 to 4 mm) and the camera window, and the printed shell. The [MK2-C](../pod-mk2c/README.md)'s seats are redrawn for the Olimex board, the EchoUAS and Holybro boards and the RM3100 at the nose.
+The [camera flight pod](../pod-mk2/README.md) uses these separate boards, the same LiPo and a downward-facing laser. Its printed carriers are mechanical supports. The forward RunCam has a separate 5 V converter allowance. Select the converter and verify the total load before connecting it. The MiniBoost stays on the Holybro. The mount and tether remain unverified. The [MK3 Final flight pod](../pod-mk3/README.md) is an outline pending MK2 tests.
 
 ## How it is wired
 
@@ -263,7 +263,7 @@ Two limits to know. A cockpit cold-soaked on a winter ramp is below the screen's
 4. The P4 sends the NUCLEO what it draws: bank, pitch and the frame counter, with a CRC. The NUCLEO darkens the screen when the counter stops, then holds the P4's reset.
 5. The SCH16T on the NUCLEO, its attitude compared with what the P4 drew.
 6. Every part together, then the [bench tests](../../docs/design/sensor-hardware.md#bench-tests-before-the-next-board): Allan variance, the cold soak, the barometer sweep, the SDP through the probe.
-7. The pod rig in the MK2-C, flown.
+7. Review the wing tie-down camera design and its approval path before planning any MK2 flight tests.
 
 ## The bench
 

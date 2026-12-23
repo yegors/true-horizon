@@ -26,7 +26,7 @@ Each stage needs the ones before it. Stage 3 is what pilots mean by "certified":
 
 The cabin unit is a portable electronic device while it stays on a removable mount, on its own battery, with no wire to the aircraft. In Canada the operator may use it unless it could adversely affect the aircraft (CAR 602.08, AC 700-020). In the United States the pilot decides it causes no interference (14 CFR 91.21, AC 91.21-1D), and it may not replace anything Part 91 requires (AC 91-78A). Dynon sells its D3 Pocket Panel, a portable attitude display with synthetic vision, on exactly this footing: "no regulatory approval is required to use a D3 Pocket Panel in any aircraft".
 
-The pod is the hard part, because it is outside the aircraft. [Approval to fly the pod in Canada](../guides/approval-in-canada.md) covers it: the [MK2-C pod](../../hardware/pod-mk2c/README.md) is drawn to Transport Canada's camera exception, which needs no approval if the maintenance engineer agrees the load has minimal effect.
+The proposed [MK2 Camera flight pod](../../hardware/pod-mk2/README.md) combines a camera, probe, laser and sensor electronics. Its approval route remains open. [Approval to fly the pod in Canada](../guides/approval-in-canada.md) records the questions to resolve.
 
 Nothing here is a credential. Stage 0 matters because every later stage asks for evidence from flight, and there is none yet.
 

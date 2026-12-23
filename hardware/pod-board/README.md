@@ -1,4 +1,6 @@
-# Sensor pod board, revision B (for the MK2 pod)
+# Earlier flight pod board, revision B
+
+This is the earlier board shown in the [MK3 fit study](../pod-mk3/revision-b/README.md#the-payload). The next design assumes the full [MK1-B sensor set](../breakout-build/README.md#pod) including the SHT41 and INA228. Revision B does not implement that set.
 
 > **Waiting on the [breakout build](../breakout-build/README.md).** The proposed parts (ICM-45686, RM3100, MS5525DSO, SDP33) replace several of this board's. Its I²C on GPIO5 and 6 collides with the S3 board's sense circuits; revision C takes the breakout build's [pin map](../breakout-build/README.md#the-s3-boards-fixed-pins). Do not order revision B as drawn.
 
@@ -21,7 +23,7 @@ The ESP32 module, the two connectors, the USB-C receptacle, the slide switch and
 | Cell | Lithium-titanate 18650, 2.4 V 1300 mAh |
 | Charging | BQ25173-Q1 from the turbine or USB, rated to −40 °C |
 
-There is no GNSS receiver: under the belly it would see too little sky. The board flies in the [MK2 pod](../pod-mk2/README.md).
+There is no GNSS receiver: under the belly it would see too little sky. The design places this board in the [archived belly pod](../pod-mk3/revision-b/README.md).
 
 ## Files
 
@@ -118,7 +120,7 @@ The charge current is set to half the cell's capacity per hour, the limit the li
 
 ## Not verified
 
-- **The turbine.** Its output, its cut-in speed and its voltage at overspeed are calculated. See the [MK2 pod's README](../pod-mk2/README.md#turbine) for the test to run first.
+- **The turbine.** Its output, its cut-in speed and its voltage at overspeed are calculated. See the [archived turbine study](../pod-mk3/revision-b/README.md#turbine) for the test to run first.
 - **The routing, by eye.** A grid router in `kicad/route.py` laid every track. KiCad's check covers spacing, widths, holes, edges, shorts and open connections. It does not cover what a layout engineer looks at: the loop area around the two switching converters, where the decoupling capacitors' vias land, and the USB pair, which is routed as two separate tracks. Open `kicad/sensor-pod.kicad_pcb` and look before ordering.
 - **Footprints.** The BMP585 land pattern and pad numbering, the MS4525DO pin order, the laser's pads, the IIS2MDC and the two top-entry JST PH connectors. Print the top layer 1:1 and lay the parts on it.
 - **No schematic file.** The netlist lives in `design.py`. KiCad cannot cross-check the board against a schematic, so a wrong pin there goes through unnoticed.

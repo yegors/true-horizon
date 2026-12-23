@@ -27,14 +27,14 @@ No approval is needed for the cabin unit. The stage is finished when the system 
 | S0-1 | The panel running on live sensors | [Runs on the bench](../../README.md#where-it-stands) with the cabin and pod sensors | | 2 | Done |
 | S0-2 | Checks that run on every change | [Desktop checks and simulated flights](../guides/getting-started.md#run-the-desktop-checks) can run locally or through a [GitHub Actions workflow](../guides/testing.md#repository-checks) | Confirm automatic runs on the public repository | 2 | Partial |
 | S0-3 | A recording of every flight | [The blackbox](../systems/blackbox.md), bench-verified | | 1 | Done |
-| S0-4 | A pod that can be flown | [MK2-C](../../hardware/pod-mk2c/README.md), designed to the camera exception | Printed, built, weighed | 2 | Partial |
+| S0-4 | A pod that can be flown | [MK2 Camera flight pod](../../hardware/pod-mk2/README.md), fit checked in CAD | Build, weight, attachment review and approval | 2 | Partial |
 | S0-5 | A cabin case holding every sensor and its battery | [Case v2](../../hardware/cabin-case-v2/README.md), designed; v1 in use | Printed and fitted | 1 | Partial |
 | S0-6 | Airspeed checked against a known pressure | A still-air zero | A manometer check across the speed range | 2 | Open |
 | S0-7 | Laser height checked against a measured height | | A measured reference, still and moving | 1 | Open |
 | S0-8 | GPS and attitude checked outdoors in motion | [Results from three drives](drives.md): on the second and third the fix, the heading against the track, the turn rate, the roll in turns and the attitude's availability were within their limits; on the third no reset, no attitude alert and the pod's link held | A drive with every figure within its limit: the pod's static port, the initial airspeed error and the resets' cause are open. A heading checked against something other than the track | 1 | Partial |
 | S0-9 | The maintenance engineer's written agreement on the pod, and the insurer told | [The case to take to them](../guides/approval-in-canada.md#first-steps) | Both answers | 2 | Open |
 | S0-10 | A ground check for interference with the radios, GPS and transponder | | The check, written up (AC 500-002) | 1 | Open |
-| S0-11 | A flight test plan | [MK2-C's plan](../../hardware/pod-mk2c/README.md#the-plan): first flight and calibration flights | Test cards for the panel itself: what is compared with which aircraft instrument | 1 | Partial |
+| S0-11 | A flight test plan | [MK2 bench and installation checks](../../hardware/pod-mk2/README.md#the-plan) | Flight and calibration test cards, including comparisons with aircraft instruments | 1 | Partial |
 | S0-12 | Flights flown, with the logs compared against the aircraft's instruments | | Everything | 4 | Open |
 
 ## Stage 1: An uncertified product

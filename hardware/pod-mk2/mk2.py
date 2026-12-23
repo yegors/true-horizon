@@ -1,17 +1,5 @@
-"""MK2 sensor pod: the flight pod, modelled in CadQuery.
-
-python mk2.py [out_dir]      writes the printed parts here as STL and STEP, and every part
-                             (printed, bought and aircraft) to out_dir/parts/*.stl with
-                             out_dir/parts/parts.json for render.py
-
-Frame: X forward, Y to the aircraft's left, Z up, in millimetres. The origin is on the axis of
-the main landing gear leg bolt, on the top face of the mount plate. A 2 mm foam gasket sits
-between that face and the belly skin, so the skin's outer surface is at Z = +2.
-
-The nose drops to the probe's axis, so the tube lies inside it in a bore and only its tip,
-6 mm, stands out of a round opening at the stagnation point. A drain under the bore lets water
-out. The static ports are flush holes in both flanks, joined inside, so sideslip cancels. The
-three bays, the clamp around the leg bolt, the laser window and the tail turbine carry over.
+"""MK2 Camera flight pod. Millimetres, +X forward, +Z up. Packaging study only.
+Generate in a scratch folder, check the exported meshes, then copy the reviewed files.
 """
 import json
 import math
@@ -20,351 +8,304 @@ from pathlib import Path
 
 import cadquery as cq
 
-HERE = Path(__file__).resolve().parent
-OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "build"
-PARTS = OUT / "parts"
-sys.path.insert(0, str(HERE.parent / "pod-board"))
+TAIL, NOSE = -156., 128.
+WALL, ROOF, KEEL, HALF = 2., -3.5, -62., 41.
+AXIS, PROBE, STATIC = -23., -46.5, 55.
+# The SHT41 breathes only through the aft pocket. All pressure taps are forward.
+VENT = (-60., -39.)
+LID_POSTS = [(x,y) for x in (-70.8,-10.,36.,89.) for y in (-35.,35.)]
+FEET = [(x,y) for x in (-81.,-48.,-22.,21.,62.) for y in (-28.5,28.5)]
 
-# ------------------------------------------------------------------ aircraft (DA40 NG, see README)
-HOLE_D = 50.0          # access hole in the belly skin: ESTIMATE, measure
-SKIN_T = 4.0           # skin at the hole's edge: ESTIMATE
-STUD_BELOW_SKIN = 20.0  # bolt end and cotter pin below the skin: ESTIMATE
-NUT_TOP_ABOVE_SKIN = 4.0  # nut's washer face inside the hole: ESTIMATE
-NUT_AF, NUT_H, BOLT_D = 24.0, 19.0, 16.0
-G = 2.0                # gasket
-SKIN = G               # skin outer surface
-TP = 4.0               # mount plate
+def box(x0,x1,y0,y1,z0,z1):
+    return cq.Workplane().box(x1-x0,y1-y0,z1-z0).translate(((x0+x1)/2,(y0+y1)/2,(z0+z1)/2))
 
-# ------------------------------------------------------------------ hull
-T = 2.0                # wall
-ZTOP = -TP             # the shell's top face, against the plate
-ZBOT = -35.0           # the keel
-B = 31.0               # half width
-XN0 = 38.0             # the nose starts here
-XTIP = 146.0           # the nose's rounded tip (centre of its end sphere)
-RT = 5.0               # radius of the tip, round the probe
-ZC = -22.0             # the probe's axis: 24 mm below the skin, as low as the keel allows
-XT0 = -25.0            # the tail taper starts here
-XB = -160.0            # flat base, where the turbine exhausts
-HB = 16.0              # half width at the base
-XPN = 92.0             # the plate ends here; forward of it the nose drops away from the skin
-XW = 28.5              # wet bay: -XW to +XW
-BULK = 5.0
-Z_WET = -21.0          # wet bay floor, 3 mm under the bolt end
-XCAV = -104.0          # the tail bay ends here; aft of it the tail is solid round the duct
-XNC = 128.0            # the nose bay ends here; forward of it the nose is solid round the probe
+def block(x,y,z,length,width,height,r=0):
+    b = box(x-length/2,x+length/2,y-width/2,y+width/2,z,z+height)
+    return b.edges("|Z").fillet(r) if r else b
 
-# ------------------------------------------------------------------ payload
-PCB_L, PCB_W, PCB_T = 60.0, 38.0, 1.6
-PX0, PY0 = 35.0, -19.0     # board corner (board x forward)
-PCB_TOP = -21.0
-PCB_HOLES = [(2.5, 2.5), (57.5, 2.5), (2.5, 35.5), (57.5, 35.5)]
-CELL_D, CELL_L = 18.6, 65.0
-CELL_X1, CELL_Y = -36.0, 11.0
-LASER = dict(x=-50.0, y=-8.0, body=(24.6, 13.3, 25.7), window=(21.6, 10.7), pane=(26.6, 15.6, 1.0))
-PITOT_D, PITOT_BORE = 4.0, 4.2
-PITOT_OUT = 6.0            # how far the tube's tip stands out of the nose
-PITOT_X0 = 104.0           # rear end of the tube, inside the nose bay
-STATIC_X, STATIC_Z = 64.0, -26.0   # flush static ports, both flanks
-ZD, DUCT_D = -19.5, 23.0   # turbine duct
-DUCT_X0 = -138.0
-CART_L = 18.0
+def cyl_x(x0,x1,r,y=0.,z=0.):
+    return cq.Workplane("YZ").circle(r).extrude(x1-x0).translate((x0,y,z))
 
-COLLAR_OD, COLLAR_ID, COLLAR_T = 55.0, 38.0, 5.0
-SCREWS = [(24.0, 23.5), (24.0, -23.5), (-24.0, 23.5), (-24.0, -23.5),
-          (86.0, 23.5), (86.0, -23.5), (-118.0, 10.0), (-118.0, -10.0)]
+def cyl_y(y0,y1,r,x=0.,z=0.):
+    return cq.Workplane("XZ").circle(r).extrude(y0-y1).translate((x,y0,z))
 
+def cyl_z(z0,z1,r,x=0.,y=0.):
+    return cq.Workplane().circle(r).extrude(z1-z0).translate((x,y,z0))
 
-# ------------------------------------------------------------------ shape
-def section(x):
-    """(half width, top z, widest z, keel z, top squareness, bottom squareness) at station x."""
-    if x >= XN0:
-        u = min(1.0, (x - XN0) / (XTIP - XN0))
-        e = math.sqrt(max(0.0, 1 - u * u))
-        w = RT + (B - RT) * e
-        g = math.sqrt(max(0.0, 1 - u ** 3))
-        zt = (ZC + RT) + (ZTOP - (ZC + RT)) * g
-        zm = ZC + (ZTOP - 2.0 - ZC) * g
-        zb = (ZC - RT) + (ZBOT - (ZC - RT)) * e
-        nt = 2.0 + 8.0 * (1 - u) ** 3
-        return w, zt, zm, zb, nt, 3.0 - 1.0 * u
-    if x >= XT0:
-        return B, ZTOP, ZTOP - 2.0, ZBOT, 10.0, 3.0
-    v = (XT0 - x) / (XT0 - XB)
-    w = B - (B - HB) * v ** 1.5
-    return w, ZTOP, ZTOP - 2.0, ZBOT, 10.0, 3.0 + 1.5 * v
+def ring(x,inset):
+    # Flat static-port lands between x=-72 and x=64. The tail contracts on three sides.
+    aft = max(0,(-72-x)/84)**2
+    nose = max(0,(x-64)/64)**3
+    w = HALF-28*aft-20*nose-inset
+    top,low = -inset,KEEL+28*aft+8*nose+inset
+    rt,rb = 6-inset, 19-10*aft-4*nose-inset
+    d = 1-2**-.5
+    return (cq.Workplane("YZ",origin=(x,0,0))
+            .moveTo(-w+rt,top).lineTo(w-rt,top)
+            .threePointArc((w-rt*d,top-rt*d),(w,top-rt)).lineTo(w,low+rb)
+            .threePointArc((w-rb*d,low+rb*d),(w-rb,low)).lineTo(-w+rb,low)
+            .threePointArc((-w+rb*d,low+rb*d),(-w,low+rb)).lineTo(-w,top-rt)
+            .threePointArc((-w+rt*d,top-rt*d),(-w+rt,top)).close().val())
 
+def skin(inset=0):
+    def span(a,b,n):
+        return cq.Workplane().add(cq.Solid.makeLoft(
+            [ring(a+(b-a)*i/n,inset) for i in range(n+1)]))
+    return span(TAIL+inset,-72,5).union(span(-72,64,1)).union(span(64,NOSE-inset,6))
 
-def ring(x, inset=0.0, open_top=False, n=56):
-    w, zt, zm, zb, nt, nb = section(x)
-    w -= inset
-    zb += inset
-    zt = zt + 1.5 if open_top else zt - inset
-    zm = min(zm, zt - 0.6)
-    pts = []
-    for i in range(n):
-        a = 2 * math.pi * i / n - math.pi / 2       # start at the keel, go round
-        c, s = math.cos(a), math.sin(a)
-        y = w * math.copysign(abs(c) ** (2 / (nb if s < 0 else nt)), c)
-        if s < 0:
-            z = zm - (zm - zb) * abs(s) ** (2 / nb)
+def enclosure():
+    outer = skin()
+    sh = outer.intersect(box(-160,130,-45,45,-65,ROOF)).cut(skin(WALL))
+    lid = outer.intersect(box(-160,130,-45,45,ROOF,1))
+    for x,y in LID_POSTS:
+        boss = cyl_z(-41,ROOF,4.3,x,y).union(block(x,math.copysign(38,y),-41,8.6,6,37.5))
+        sh = sh.union(boss.intersect(outer)).cut(cyl_z(-15,-3,1.95,x,y))
+        lid = lid.cut(cyl_z(-4,1,1.65,x,y)).cut(cyl_z(-1.4,1,3,x,y))
+    # Leave a 1.8 mm roof between transverse ribs, solid under the socket and tether.
+    for x0,x1,w in ((-122,-91,23),(-69,-42,29),(-39,-21,29),(36,62,29),(65,97,27),(100,117,17)):
+        lid = lid.cut(block((x0+x1)/2,0,-4,x1-x0,2*w,2.2,4))
+    # Top socket and separate anti-rotation locator. The mount is a fit reference.
+    rim = cyl_z(-.2,2,18).union(box(0,28,-6,6,-.2,2)).union(cyl_z(-.2,2,6,28))
+    lid = lid.union(rim).union(cyl_z(-8,-3,7)).cut(cyl_z(-9,3,4.1)).cut(cyl_z(-2,3,2.6,28))
+    lid = lid.union(box(-88,-72,-5,5,-.1,7).edges("|Y and >Z").fillet(3)).cut(box(-84,-76,-6,6,1.5,4.5))
+    # Camera rebate: leave an actual shoulder behind the pane.
+    sh = sh.union(cyl_x(124,127,17,z=AXIS)).cut(cyl_x(123,130,12.8,z=AXIS))
+    sh = sh.cut(cyl_x(126,130,15.3,z=AXIS))
+    sh = sh.union(cyl_x(110,127,4.7,z=PROBE)).cut(cyl_x(100,130,2.7,z=PROBE))
+    # Open-top saddle over the pitot and guides for the forward camera.
+    for x in (71,110):
+        for y in (-12,12):
+            sh = sh.union(block(x,y,-62,5,7,25.5).intersect(outer))
+            sh = sh.union(block(x,math.copysign(15,y),-38,5,1.8,20))
+    # Support the independent camera supply on a shelf alongside the camera.
+    sh = sh.union(box(70,100,17,40,-36,-34).intersect(outer))
+    # Downward range window, with an internal shoulder and a step for glass.
+    sh = sh.union(block(0,-8,-61,34,23,5,2))
+    sh = sh.cut(block(0,-8,-64,28,17,4.6)).cut(block(0,-8,-61,22,11,7))
+    # Paired static taps and a rear bushing for the existing 4.8 mm toggle.
+    for side in (-1,1):
+        sh = sh.union(cyl_y(*sorted([33*side,40*side]),3.7,STATIC,-15))
+    sh = sh.cut(cyl_y(-43,43,.8,STATIC,-15)).cut(cyl_x(-160,-151,2.4,z=-16))
+    # Air well vents aft of both taps. The small feed must be sealed around the lead.
+    cup = box(-66,-33,-40,-31.9,-32,ROOF).cut(box(-64,-35,-41,-33.5,-30,0))
+    sh = sh.union(cup).cut(cyl_y(-35,-31,1.8,-61,-26))
+    for a in (-60,-52,-44):
+        for z in (-23,-17,-11):
+            sh = sh.cut(box(a,a+5,-42,-38,z,z+1.8))
+    # Blind mounting pillars. Top bridges share the deck's fastener centres.
+    for x,y in FEET:
+        sh = sh.union(cyl_z(-62,-46,3.2,x,y).intersect(outer)).cut(cyl_z(-54,-45,1.4,x,y))
+    # Tail shelf for the compass, away from the converters.
+    sh = sh.union(box(-139,-119,-6,11,-50,-34).intersect(outer))
+    return sh,lid
+
+def carriers():
+    deck = block(-12.5,0,-46,157,62,2,3)
+    deck = deck.cut(block(0,-8,-47,27,16,4,1))
+    # Weight relief and accessible lacing slots. No copper on any carrier.
+    for x,y,l,w in ((-60,-13,44,17),(-70,16,13,9),(0,18,16,9),
+                    (36,16,12,9),(44,-13,10,14),(-20,1,6,33)):
+        deck = deck.cut(block(x,y,-47,l,w,4,2))
+    for x in (-75,-44):
+        for y in (-24,-3):
+            deck = deck.cut(block(x,y,-47,3,7,4,1))
+    # Holes for the SDP33 ears and paired cable tie routes alongside the small boards.
+    for x in (31.2,56.8):
+        deck = deck.cut(cyl_z(-47,-43,1.65,x,-13))
+    for x,y in ((-86,14),(-57,14),(-42,16),(-24,14),(-14,18),(15,18),(24,15),(50,15)):
+        deck = deck.cut(block(x,y,-47,1.8,6,4,.6))
+    motion = block(0,0,-25,53,62,2,3).cut(block(-11,0,-26,10,32,4,3)).cut(block(7.8,0,-26,10,32,4,3))
+    for y in (-35,35):
+        motion = motion.cut(cyl_z(-27,-21,5.5,-10,y))
+    for x,y in LID_POSTS:
+        deck = deck.cut(cyl_z(-47,-43,5.5,x,y))
+    # Body holes in the measured evaluation board pattern. Plug space extends aft.
+    for x in (-1.5,17.55):
+        for y in (-9.525,9.525):
+            motion = motion.cut(cyl_z(-26,-22,1.65,x,y))
+    # Battery is removable independently of the motion board, with two strap slots per band.
+    tray = block(-81,0,-23,71,43,2,3).cut(block(-81,0,-24,50,28,4,3))
+    tray = tray.union(block(-81,0,-21,71,43,3,3).cut(block(-81,0,-22,68,40,5,2)))
+    for x in (-102,-61):
+        for y in (-19,19):
+            tray = tray.cut(block(x,y,-24,8,1.8,4,.6))
+    for x,y in FEET:
+        deck = deck.cut(cyl_z(-47,-43,1.65,x,y))
+        if x == 62:
+            continue
+        battery = x < -30
+        bridge,height = (tray,-23) if battery else (motion,-25)
+        if battery:
+            bridge = bridge.union(block(x,math.copysign(25,y),height,8,13,2,1.5))
+        bridge = bridge.union(cyl_z(-44,height+.3,3.0,x,y)).cut(cyl_z(-46,-18,1.6,x,y))
+        if battery:
+            tray = bridge
         else:
-            z = zm + (zt - zm) * abs(s) ** (2 / nt)
-        pts.append(cq.Vector(x, y, z))
-    return cq.Wire.makePolygon(pts, close=True)
+            motion = bridge
+    return deck,tray,motion
+
+def payload():
+    p = {}
+    def add(name,solid,mat):
+        p[name] = (solid,mat)
+    def module(name,x,y,l,w,h,mat="pcb",z=-44):
+        add(name,block(x,y,z,l,w,1.6,.7),mat)
+        add(name+"_body",block(x,y,z+1.6,l*.72,w*.64,h-1.6,1),"chip")
+    # Footprints follow the MK1-B bench layout. Blocks above boards reserve component height.
+    module("Olimex_S3",-59,-11,55.88,27.94,9,"red")
+    add("S3_USB",block(-90,-11,-42.4,6,21,4),"metal")
+    module("INA228_QT",-72,15,25.8,20.2,11)
+    add("shunt_terminal",block(-72,23.7,-42.4,11,4,9),"green")
+    module("STWD100",-50,19,11,11,10)
+    module("MiniBoost_4654",-34,18,17.8,11.3,7)
+    module("TPS22918",-50,7,10.16,7.62,5,"blue")
+    module("USB_inhibit",-34,7.65,12,8,8)
+    add("fuse",block(-101,9,-36,15,7,7,1),"orange")
+    add("toggle",block(-148,0,-20,11,12,8,1),"black")
+    add("toggle_stem",cyl_x(-157,-153.5,2.3,z=-16).union(cyl_x(-165,-157,1.2,z=-16)),"steel")
+    add("insert",cyl_z(-7.9,1.9,4).cut(cyl_z(-9,3,3.1)),"brass")
+    add("Meshnology_3000",block(-81,0,-20,65,36,10,1.4),"cell")
+    add("pack_pad",block(-81,0,-21,64,35,1,1),"black")
+    # Reserve the entire 50 x 50 including pins, plus the mating plug and lead exit.
+    module("EV_ICM45686",0,0,50,50,12,"green",-23)
+    add("CN1",block(-35,0,-21,20,26,6,1),"black")
+    add("jumper_A",block(0,-20,-21.4,20,5,10),"black")
+    add("jumper_B",block(0,20,-21.4,20,5,10),"black")
+    module("RM3100",-129,3,13,11.05,8,"pcb",-34)
+    add("SHT41",box(-62.25,-36.75,-36,-34.4,-26,-8.4),"pcb")
+    add("humidity_element",block(-49,-36.6,-18,3,1.2,3),"metal")
+    module("BMP585",0,18,25.4,17.78,5)
+    add("baro_cap",block(0,18,-39,12,11,6,1),"black")
+    module("MS5525DSO",37,16,22,20,6)
+    for x,y in ((42.5,15.15),(36,17.85)):
+        add(f"barb_{x}",cyl_z(-38,-32.6,1.5,x,y),"black")
+    sdp = block(44,-13,-44,16.8,28.8,10.6,2).union(block(44,-13,-44,34.8,10,3,2))
+    for x in (31.2,56.8):
+        sdp = sdp.cut(cyl_z(-45,-40,1.6,x,-13))
+    add("SDP33",sdp,"chip")
+    add("camera_foam",block(94.5,0,-36.5,54,26,.5,1),"black")
+    # Downward laser and both windows. The camera box is the full device allowance.
+    add("LR1200E2",block(0,-8,-54.8,24.6,13.3,25.7,1),"black")
+    add("laser_pad",block(0,-8,-56,25,14,1.2).cut(block(0,-8,-57,22,11,4)),"black")
+    add("laser_lenses",cyl_z(-55.8,-54.8,3.5,-5,-8).union(cyl_z(-55.8,-54.8,3.5,5,-8)),"glassy")
+    add("laser_window",block(0,-8,-62,27.6,16.6,2.5),"glass")
+    add("RunCam_Thumb_2",box(67,122,-13.75,13.75,-36,-10).edges("|X").fillet(3),"black")
+    add("lens",cyl_x(122,125.2,10,z=AXIS),"glassy")
+    add("camera_window",cyl_x(126.1,128,15,z=AXIS),"glass")
+    module("camera_5V_space",85,23.25,28,14,10,"blue",-34)
+    add("probe",cyl_x(98,175,2.5,z=PROBE).union(cyl_x(175,183,1.5,z=PROBE))
+        .cut(cyl_x(97,184,.85,z=PROBE)),"steel")
+    add("probe_hub",cyl_x(91,98,5,z=PROBE),"brass")
 
 
-def stations(a, b, n, cos=False):
-    out = []
-    for i in range(n + 1):
-        f = i / n
-        if cos:
-            f = 1 - math.cos(f * math.pi / 2)
-        out.append(a + (b - a) * f)
-    return out
-
-
-def loft(xs, **kw):
-    return cq.Solid.makeLoft([ring(x, **kw) for x in xs], ruled=False)
-
-
-def hull():
-    xs = stations(XB, XT0, 8) + stations(XT0, XN0, 3)[1:] + stations(XN0, XTIP, 18, cos=True)[1:]
-    xs[-1] = XTIP - 0.01
-    body = cq.Workplane().add(loft(xs))
-    tip = cq.Workplane().sphere(RT).translate((XTIP - 0.01, 0, ZC))
-    return body.union(tip)
-
-
-def bays():
-    """The hollow: nose bay and tail bay, open at the top where the plate closes them, with a
-    tunnel under the wet bay's floor between them."""
-    xs = stations(XCAV, XT0, 5) + stations(XT0, XN0, 3)[1:] + [x for x in stations(XN0, XNC, 10) if x > XN0]
-    inner = []
-    for x in xs:
-        _, zt, *_ = section(x)
-        inner.append(ring(x, inset=T, open_top=zt >= ZTOP - 0.05))
-    return cq.Workplane().add(cq.Solid.makeLoft(inner, ruled=False))
-
-
-def box(x0, x1, y0, y1, z0, z1):
-    return cq.Workplane().box(x1 - x0, y1 - y0, z1 - z0).translate(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
-
-
-def cyl_x(x0, x1, r, y=0.0, z=0.0):
-    return cq.Workplane("YZ").circle(r).extrude(x1 - x0).translate((x0, y, z))
-
-
-def cyl_z(z0, z1, r, x=0.0, y=0.0):
-    return cq.Workplane().circle(r).extrude(z1 - z0).translate((x, y, z0))
-
-
-def cyl_y(y0, y1, r, x=0.0, z=0.0):
-    return cq.Workplane("XZ").circle(r).extrude(-(y1 - y0)).translate((x, y0, z))
-
-
-def shell():
-    outer = hull()
-    cav = bays()
-    s = outer.cut(cav)
-    walls = box(-XW - BULK, -XW, -B, B, Z_WET - 2, ZTOP).union(box(XW, XW + BULK, -B, B, Z_WET - 2, ZTOP))
-    floor = box(-XW - BULK, XW + BULK, -B, B, Z_WET - 2, Z_WET)
-    s = s.union(walls.union(floor).intersect(outer))
-    # the wet bay: everything above its floor between the bulkheads, open to the hole above
-    s = s.cut(box(-XW, XW, -B + T, B - T, Z_WET, ZTOP + 1))
-    for sx in (8.0, -8.0):     # drains at floor level, both flanks
-        s = s.cut(cyl_y(-B - 1, B + 1, 2.25, x=sx, z=Z_WET + 2.25))
-    # board posts
-    for hx, hy in PCB_HOLES:
-        x, y = PX0 + hx, PY0 + hy
-        s = s.union(cyl_z(ZBOT + 1, PCB_TOP - PCB_T, 2.6, x, y).intersect(outer)).cut(cyl_z(ZBOT + 3, PCB_TOP, 0.9, x, y))
-    # screw bosses: M3 from below into the plate
-    for sx, sy in SCREWS:
-        boss = cyl_z(ZBOT, ZTOP, 3.6, sx, sy).intersect(outer)
-        s = s.union(boss).cut(cyl_z(ZBOT - 1, ZTOP + 1, 1.7, sx, sy)).cut(cyl_z(ZBOT - 1, ZBOT + 14, 2.9, sx, sy))
-    # the probe: a bore along the nose's axis, a drain under it, and a boss for its grub screw
-    s = s.union(cyl_x(XNC - 6, XNC + 1, 4.5, z=ZC).intersect(outer))
-    s = s.cut(cyl_x(XNC - 8, XTIP + RT + 1, PITOT_BORE / 2, z=ZC))
-    s = s.cut(cyl_z(ZBOT - 10, ZC, 0.6, x=XTIP - 12, y=0))
-    # flush static ports with a boss inside each flank for a barb
-    w = section(STATIC_X)[0]
-    for y0, y1 in ((w - 6, w - 0.5), (-w + 0.5, -w + 6)):
-        s = s.union(cyl_y(y0, y1, 3.0, x=STATIC_X, z=STATIC_Z).intersect(outer))
-    s = s.cut(cyl_y(-w - 1, w + 1, 0.8, x=STATIC_X, z=STATIC_Z))
-    # laser window: an opening with a rebate for the pane from outside
-    lx, ly = LASER["x"], LASER["y"]
-    wx, wy = LASER["window"]
-    px, py, pt = LASER["pane"]
-    s = s.cut(box(lx - wx / 2, lx + wx / 2, ly - wy / 2, ly + wy / 2, ZBOT - 1, ZBOT + T + 1))
-    s = s.cut(box(lx - px / 2, lx + px / 2, ly - py / 2, ly + py / 2, ZBOT - 1, ZBOT + pt))
-    # cell saddles
-    for cx in (CELL_X1 - 8, CELL_X1 - CELL_L + 8):
-        sad = box(cx - 3, cx + 3, CELL_Y - 9, CELL_Y + 9, ZBOT + 1, ZBOT + T + 0.8 + 6).cut(
-            cyl_x(cx - 4, cx + 4, CELL_D / 2 + 0.2, y=CELL_Y, z=ZBOT + T + 0.8 + CELL_D / 2))
-        s = s.union(sad.intersect(outer))
-    # turbine duct through the solid tail, fed by a scoop under it
-    s = s.cut(cyl_x(DUCT_X0, XB - 1, DUCT_D / 2, z=ZD))
-    scoop = (cq.Workplane().box(46, 22, 14).edges("|X").fillet(6.5).edges("|Y").fillet(5)
-             .translate((-122, 0, ZBOT - 1.5)))
-    scoop = scoop.cut(box(-160, -80, -20, 20, ZBOT + 0.5, 0))
-    s = s.union(scoop)
-    s = s.cut(cyl_x(-112, -128, 4.6, z=ZBOT - 4.0).union(cyl_x(-128, -150, 4.6, z=ZBOT - 4.0)))
-    s = s.cut(cq.Workplane().add(cq.Solid.makeLoft([
-        cq.Wire.makeCircle(4.6, cq.Vector(-126, 0, ZBOT - 4.0), cq.Vector(1, 0, 0)),
-        cq.Wire.makeCircle(5.5, cq.Vector(-136, 0, ZD - 4), cq.Vector(1, 0, 0.9))])))
-    return s.cut(box(XB - 20, XB, -50, 50, -60, 20))
-
-
-def plate():
-    pts = []
-    xs = stations(XB, XPN, 60)
-    for x in xs:
-        pts.append((x, section(x)[0]))
-    outline = pts + [(x, -y) for x, y in reversed(pts)]
-    p = cq.Workplane().polyline(outline).close().extrude(-TP)
-    p = p.cut(cyl_z(-TP - 1, 1, HOLE_D / 2 + 0.5))
-    for sx, sy in SCREWS:
-        p = p.cut(cyl_z(-TP - 1, -0.8, 2.0, sx, sy))
-    # the nose bay's lid edge is chamfered so the step to the dropping nose is faired
-    p = p.cut(cq.Workplane("XZ").polyline([(XPN - 10, -TP - 0.01), (XPN + 1, -TP - 0.01), (XPN + 1, 0.01)]).close()
-              .extrude(-80).translate((0, 40, 0)))
+    # Simplified centreline corridors. Tees and reducers still need a hose mock-up.
+    def run(name,points,r,mat):
+        # Fillet the centreline before sweeping to avoid folded or open elbow meshes.
+        pts = list(map(lambda v: cq.Vector(*v),points))
+        start = pts[0]
+        edges = []
+        for a,b,c in zip(pts,pts[1:],pts[2:]):
+            u,v = (a-b).normalized(), (c-b).normalized()
+            dist = min(5., (a-b).Length*(.84 if a==pts[0] else .46), (c-b).Length*(.84 if c==pts[-1] else .46))
+            p0,p1 = b+u*dist,b+v*dist
+            centre = b+(u+v)*(dist/(1+u.dot(v)))
+            mid = centre+(b-centre).normalized()*(p0-centre).Length
+            edges.extend((cq.Edge.makeLine(start,p0),cq.Edge.makeThreePointArc(p0,mid,p1)))
+            start = p1
+        edges.append(cq.Edge.makeLine(start,pts[-1]))
+        rail = cq.Wire.assembleEdges(edges)
+        plane = cq.Plane(origin=pts[0],normal=(pts[1]-pts[0]).normalized())
+        add(name,cq.Workplane(plane).circle(r).sweep(rail,isFrenet=True),mat)
+    run("total",[(91,0,PROBE),(72,0,PROBE),(65,3,-39),(60,3,-24),(49,3,-24),
+                 (49,12,-24),(42.5,15.15,-24),(42.5,15.15,-32.6)],2.2,"orange")
+    run("total_small",[(49,.8,-24),(49,-15.15,-24),(44,-15.15,-24),(44,-15.15,-33.4)],1.6,"orange")
+    run("static_balance",[(55,-33,-15),(55,33,-15)],2.2,"blue")
+    run("static_small",[(52.8,-10.85,-15),(44,-10.85,-15),(44,-10.85,-33.4)],1.6,"blue")
+    run("static_main",[(52.8,17.85,-15),(36,17.85,-15),(36,17.85,-32.6)],2.2,"blue")
+    run("static_cap",[(33.8,17.85,-28.5),(0,18,-28.5),(0,18,-33)],2.2,"blue")
     return p
 
 
-def collar():
-    c = cyl_z(-TP - COLLAR_T, -TP, COLLAR_OD / 2).cut(cyl_z(-TP - COLLAR_T - 1, 0, COLLAR_ID / 2))
-    for a in (90, 210, 330):
-        x, y = 23.0 * math.cos(math.radians(a)), 23.0 * math.sin(math.radians(a))
-        c = c.cut(cyl_z(-TP - COLLAR_T - 1, 0, 1.4, x, y))
-    return c
+CHORD = 850.0          # ESTIMATE: the chord at the tie-down station is not published
+TIE_T = 0.35           # ESTIMATE: the eyelet's place along the chord
+HINGE_T = 0.75         # ESTIMATE: the aileron's hinge line
+WING_ZL = 78.0         # the wing's lower surface above the eyelet, in the pod's frame
+EYE = dict(r=11.0, wire=3.2, drop=14.0)
 
 
-def jaws():
-    out = []
-    zskin_in = SKIN + SKIN_T
-    for a in (90, 210, 330):
-        r0, r1 = COLLAR_ID / 2 + 0.5, HOLE_D / 2 - 0.6
-        arc = cq.Workplane().circle(r1).circle(r0).extrude(zskin_in + 3 + TP).translate((0, 0, -TP))
-        lip = (cq.Workplane().circle(HOLE_D / 2 + 2.5).circle(r0).extrude(2.5).translate((0, 0, zskin_in + 0.5)))
-        j = arc.union(lip)
-        sector = cq.Workplane().polyline([(0, 0), (60 * math.cos(math.radians(-38)), 60 * math.sin(math.radians(-38))),
-                                          (60 * math.cos(math.radians(38)), 60 * math.sin(math.radians(38)))]).close().extrude(80).translate((0, 0, -40))
-        j = j.intersect(sector).rotate((0, 0, 0), (0, 0, 1), a)
-        out.append(j)
-    return out
-
-
-def pcb_parts():
-    """The revision B board and the bodies of its parts, from pod-board/design.py."""
-    import design
-    b = design.build()
-    pcb = box(PX0, PX0 + PCB_L, PY0, PY0 + PCB_W, PCB_TOP - PCB_T, PCB_TOP)
-    for hx, hy in PCB_HOLES:
-        pcb = pcb.cut(cyl_z(PCB_TOP - 3, PCB_TOP + 1, 1.1, PX0 + hx, PY0 + hy))
-    groups = {"ics": None, "chips": None, "module": None, "connectors": None, "sensor": None}
-    for p in b.parts:
-        if p.side != "top" or p.fp.height < 0.3:
-            continue
-        bw, bh = p.fp.body
-        ox, oy = p.fp.body_off
-        a = math.radians(p.rot)
-        cx = p.x + ox * math.cos(a) - oy * math.sin(a)
-        cy = p.y + ox * math.sin(a) + oy * math.cos(a)
-        # board y runs down the drawing; the board lies with its x forward and its y to the right
-        wx, wy = PX0 + cx, PY0 + (PCB_W - cy)
-        body = (cq.Workplane().box(bw, bh, p.fp.height).rotate((0, 0, 0), (0, 0, 1), -p.rot)
-                .translate((wx, wy, PCB_TOP + p.fp.height / 2)))
-        name = p.fp.name
-        key = ("module" if "ESP32" in name else "sensor" if "MS4525" in name else
-               "connectors" if any(k in name for k in ("JST", "USB", "MSK", "TS-")) else
-               "ics" if any(k in name for k in ("VSON", "LGA", "SOT", "SOD")) else "chips")
-        if key == "sensor":
-            for dy in (-2.6, 2.6):   # the MS4525DO's two barbs, pointing up
-                body = body.union(cyl_z(PCB_TOP + p.fp.height, PCB_TOP + p.fp.height + 5.5, 1.0, wx, wy + dy))
-        groups[key] = body if groups[key] is None else groups[key].union(body)
-    return pcb, {k: v for k, v in groups.items() if v is not None}
+def naca(t, m=0.04, p=0.4, th=0.15):
+    yt = 5 * th * (0.2969 * math.sqrt(t) - 0.126 * t - 0.3516 * t ** 2 + 0.2843 * t ** 3 - 0.1015 * t ** 4)
+    yc = m / p ** 2 * (2 * p * t - t * t) if t < p else m / (1 - p) ** 2 * (1 - 2 * p + 2 * p * t - t * t)
+    return yc + yt, yc - yt
 
 
 def aircraft():
-    skin = box(-230, 200, -110, 110, SKIN, SKIN + SKIN_T).cut(cyl_z(0, 20, HOLE_D / 2))
-    nut_z0 = SKIN + NUT_TOP_ABOVE_SKIN - NUT_H
-    nut = cq.Workplane().polygon(6, NUT_AF / math.cos(math.pi / 6)).extrude(NUT_H).translate((0, 0, nut_z0))
-    for a in (0, 60, 120):
-        nut = nut.cut(box(-2, 2, -20, 20, nut_z0 - 1, nut_z0 + 5).rotate((0, 0, 0), (0, 0, 1), a))
-    bolt = cyl_z(SKIN - STUD_BELOW_SKIN, SKIN + 40, BOLT_D / 2)
-    pin = cyl_x(-14, 14, 1.8, z=nut_z0 + 2.5)
-    return skin, nut.union(bolt), pin
+    """A stand-in wing (NACA 4415, not the DA40's own section), split at the hinge, and the mount."""
+    x_le = TIE_T * CHORD
+    zc = WING_ZL - naca(TIE_T)[1] * CHORD
+    ts = [0.5 * (1 - math.cos(math.pi * i / 60)) for i in range(61)]
+    up = [(x_le - t * CHORD, zc + naca(t)[0] * CHORD) for t in ts]
+    lo = [(x_le - t * CHORD, zc + naca(t)[1] * CHORD) for t in reversed(ts[1:-1])]
+    span = (-260.0, 700.0)
+    wing = cq.Workplane("XZ").polyline(up + lo).close().extrude(-(span[1] - span[0])).translate((0, span[0], 0))
+    hinge_x = x_le - HINGE_T * CHORD
+    main = wing.intersect(box(hinge_x + 2, x_le + 5, span[0] - 1, span[1] + 1, -100, 400))
+    ail = wing.intersect(box(x_le - CHORD - 5, hinge_x - 2, span[0] + 25, span[1] + 1, -100, 400))
+    zr = WING_ZL - EYE["drop"]
+    ring = cq.Solid.makeTorus(EYE["r"], EYE["wire"], pnt=cq.Vector(0, 0, zr), dir=cq.Vector(0, 1, 0))
+    eye = cq.Workplane().add(ring).union(cyl_z(zr + EYE["r"], WING_ZL + 12, 4.0)).union(cyl_z(WING_ZL - 1, WING_ZL, 7.0))
+    zb = zr - EYE["r"]
+    clamp = box(-17, 17, -10, 10, zb - 9, zb + 6).cut(cq.Workplane().add(cq.Solid.makeTorus(EYE["r"], EYE["wire"] + 0.4, pnt=cq.Vector(0, 0, zr), dir=cq.Vector(0, 1, 0))))
+    clamp = clamp.union(cyl_x(-6, 6, 2.0, y=-11.5, z=zb - 2).union(box(-4, 4, -16, -10, zb - 6, zb + 2)))  # cam lever
+    arm = cyl_z(5.0, zb - 9, 6.0).union(cq.Workplane().sphere(8.0).translate((0, 0, (5.0 + zb - 9) / 2)))
+    plate = cyl_z(2.0, 5.0, 16.0)
+    a = cq.Vector(-80.0, 0, 4.5)                                     # the lid's tether eyelet
+    b = cq.Vector(-EYE["r"] * 0.707, 0, zr + EYE["r"] * 0.707)       # the ring, high on its aft side
+    tether = cq.Workplane().add(cq.Solid.makeCylinder(0.8, (b - a).Length, a, (b - a).normalized()))
+    return dict(wing=(main, "skin"), aileron=(ail, "aileron"), eyelet=(eye, "steel"),
+                mount_clamp=(clamp, "mount"), mount_arm=(arm, "mount"), mount_plate=(plate, "mount"), tether=(tether, "steel"))
 
 
-def payload():
-    cz = ZBOT + T + 0.8 + CELL_D / 2
-    cell = cyl_x(CELL_X1 - CELL_L, CELL_X1, CELL_D / 2, y=CELL_Y, z=cz)
-    lx, ly = LASER["x"], LASER["y"]
-    bx, by, bz = LASER["body"]
-    laser = box(lx - bx / 2, lx + bx / 2, ly - by / 2, ly + by / 2, ZBOT + T + 1.5, ZBOT + T + 1.5 + bz)
-    lens = cyl_z(ZBOT + 1.2, ZBOT + T + 1.5, 4.0, lx - 5, ly).union(cyl_z(ZBOT + 1.2, ZBOT + T + 1.5, 4.0, lx + 5, ly))
-    px, py, pt = LASER["pane"]
-    pane = box(lx - px / 2 + 0.2, lx + px / 2 - 0.2, ly - py / 2 + 0.2, ly + py / 2 - 0.2, ZBOT, ZBOT + pt)
-    tube = cyl_x(PITOT_X0, XTIP + RT + PITOT_OUT, PITOT_D / 2, z=ZC).cut(cyl_x(PITOT_X0 - 1, XTIP + 20, 1.0, z=ZC))
-    barb = cyl_x(PITOT_X0 - 6, PITOT_X0, 1.3, z=ZC)
-    w = section(STATIC_X)[0]
-    statics = cyl_y(w - 10.5, w - 6.5, 1.2, x=STATIC_X, z=STATIC_Z).union(cyl_y(-w + 6.5, -w + 10.5, 1.2, x=STATIC_X, z=STATIC_Z))
-    cart = cyl_x(XB, XB + CART_L, DUCT_D / 2 - 0.1, z=ZD).cut(cyl_x(XB - 1, XB + CART_L + 1, DUCT_D / 2 - 1.6, z=ZD))
-    for a in (0, 120, 240):
-        cart = cart.union(box(XB + 2, XB + 5, -0.8, 0.8, 0, DUCT_D / 2 - 1).rotate((0, 0, 0), (1, 0, 0), a).translate((0, 0, ZD)))
-    motor = cyl_x(XB + 5.5, XB + 13, 7.0, z=ZD)
-    rotor = cyl_x(XB + 13, XB + 21, 5.0, z=ZD)
-    for i in range(8):
-        blade = (box(XB + 14, XB + 20, -0.5, 0.5, 4.5, DUCT_D / 2 - 2.0).rotate((XB + 17, 0, 0), (XB + 17, 0, 1), 40)
-                 .rotate((0, 0, 0), (1, 0, 0), i * 45).translate((0, 0, ZD)))
-        rotor = rotor.union(blade)
-    return dict(cell=cell, laser=laser, laser_lens=lens, window=pane, pitot=tube, pitot_barb=barb,
-                static_barbs=statics, cartridge=cart, motor=motor, rotor=rotor)
+# Use the render material names in CAD so the two pressure circuits stay legible.
+STEP_COLORS = dict(
+    shell="304556", plate="e1e8ec", pcb="285b45", chip="243545", red="b32530",
+    green="6e923d", blue="139acf", orange="ff681e", black="141b24", cell="dfdfde",
+    brass="db9a3e", frame="687c89", metal="b4c4cd", steel="b8c3c9",
+    glass="91b9d6", glassy="174574",
+)
 
 
-def export(name, wp, mat, meta, tol=0.05):
-    cq.exporters.export(wp, str(PARTS / f"{name}.stl"), tolerance=tol, angularTolerance=0.15)
-    meta[name] = mat
+def step_color(material):
+    rgb = bytes.fromhex(STEP_COLORS[material])
+    return cq.Color(*(c / 255 for c in rgb), .36 if material == "glass" else 1.)
 
 
 def main():
-    PARTS.mkdir(parents=True, exist_ok=True)
-    meta = {}
-    sh = shell()
-    pl = plate()
-    co = collar()
-    js = jaws()
-    printed = {"Pod-shell": sh, "Mount-plate": pl, "Clamp-collar": co, "Clamp-jaw": js[0]}
-    for name, wp in printed.items():
-        cq.exporters.export(wp, str(HERE / f"{name}.stl"), tolerance=0.03, angularTolerance=0.1)
-        cq.exporters.export(wp, str(HERE / f"{name}.step"))
-    export("shell", sh, "shell", meta, 0.03)
-    export("plate", pl, "plate", meta)
-    export("collar", co, "plate", meta)
-    for i, j in enumerate(js):
-        export(f"jaw{i}", j, "plate", meta)
-    pcb, groups = pcb_parts()
-    export("pcb", pcb, "pcb", meta)
-    for k, v in groups.items():
-        export(f"board_{k}", v, {"module": "metal", "sensor": "white", "connectors": "white",
-                                 "ics": "black", "chips": "brown"}[k], meta)
-    mats = dict(cell="cell", laser="black", laser_lens="glassy", window="glass", pitot="steel", pitot_barb="brass",
-                static_barbs="brass", cartridge="plate", motor="metal", rotor="rotor")
-    for k, v in payload().items():
-        export(k, v, mats[k], meta)
-    skin, bolt, pin = aircraft()
-    export("skin", skin, "skin", meta, 0.2)
-    export("bolt", bolt, "steel", meta)
-    export("pin", pin, "steel", meta)
-    (PARTS / "parts.json").write_text(json.dumps(meta, indent=1))
-    bb = sh.val().BoundingBox()
-    print(f"shell {bb.xlen:.1f} x {bb.ylen:.1f} x {bb.zlen:.1f} mm, from x {bb.xmin:.1f} to {bb.xmax:.1f}, "
-          f"z {bb.zmin:.1f} to {bb.zmax:.1f}; volume {sh.val().Volume() / 1000:.1f} cm3, valid {sh.val().isValid()}")
-    for name, wp in printed.items():
-        print(f"{name}: {wp.val().Volume() / 1000:.1f} cm3")
-    tip = XTIP + RT + PITOT_OUT
-    print(f"probe tip at x {tip:.1f}; it stands {PITOT_OUT:.1f} mm out of the nose")
+    out = Path(sys.argv[1])
+    parts = out/"parts"
+    parts.mkdir(parents=True,exist_ok=True)
+    sh,ld = enclosure()
+    deck,tray,imu = carriers()
+    prints = dict(shell=sh,lid=ld,deck=deck,battery_tray=tray,motion_bridge=imu)
+    solids = {k:(v,"shell" if k=="shell" else "plate" if k=="lid" else "frame") for k,v in prints.items()}
+    solids.update(payload())
+    reference = aircraft()
+    colors = {}
+    assembly = cq.Assembly(name="Camera-flight-pod")
+    for k,(part,mat) in {**solids,**reference}.items():
+        if not part.val().isValid():
+            raise ValueError(f"Invalid solid: {k}")
+        colors[k] = mat
+        cq.exporters.export(part,str(parts/(k+".stl")),tolerance=.035,angularTolerance=.10)
+        if k in solids:
+            assembly.add(part, name=k, color=step_color(mat))
+        if k in prints:
+            assert part.solids().size() == 1, k
+            print(k, round(part.val().Volume()/1000,2), "cm3",flush=True)
+            cq.exporters.export(part,str(out/("Pod-"+k+".step")))
+    assembly.export(str(out/"MK2.step"))
+    (parts/"parts.json").write_text(json.dumps(colors,indent=2))
+    print("Nominal housing",NOSE-TAIL,2*HALF,-KEEL,"mm. Probe overhang",183-NOSE,"mm.")
 
-
-if __name__ == "__main__":
+if __name__=="__main__":
     main()

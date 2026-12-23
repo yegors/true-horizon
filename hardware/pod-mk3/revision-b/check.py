@@ -1,8 +1,7 @@
-"""Fit check for the MK2-C pod: every pair of parts that overlaps by more than 1 mm3.
+"""Fit check for the MK3 pod: every pair of parts that overlaps by more than 1 mm3.
 
-python check.py <parts_dir>      (from `python mk2c.py <dir>`: <dir>/parts). Needs trimesh and manifold3d.
-Expected: the static barbs pressed into their bosses, the eyelet's shank in the wing, and the
-tether's ends in the two eyelets it joins.
+python check.py <parts_dir>      (from `python mk3.py <dir>`: <dir>/parts). Needs trimesh and manifold3d.
+Expected: the cotter pin through the bolt, and the static barbs pressed into their bosses.
 """
 import itertools
 import json
@@ -12,7 +11,7 @@ from pathlib import Path
 import manifold3d as m3
 import trimesh
 
-EXPECTED = {frozenset(p) for p in (("shell", "static_barbs"), ("eyelet", "wing"), ("eyelet", "tether"), ("lid", "tether"))}
+EXPECTED = {frozenset(("bolt", "pin")), frozenset(("shell", "static_barbs"))}
 src = Path(sys.argv[1])
 meta = json.loads((src / "parts.json").read_text())
 parts = {}

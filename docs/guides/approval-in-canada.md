@@ -2,7 +2,9 @@
 
 True Horizon is an experimental, uncertified prototype that has not been flown. Never use it as a primary reference.
 
-What Transport Canada asks before the MK2 pod flies on a privately owned DA40 NG with a standard certificate of airworthiness, fitted by the owner's AME, for personal use. Researched in December 2026 from the Canadian Aviation Regulations (CARs), their standards and Transport Canada's advisory circulars. This is not legal advice. The AME classifies the work, and a delegate or Transport Canada approves it where it needs approval. Statements marked **inferred** are a reading of the rules, not something a rule says.
+This guide considers a privately owned DA40 NG and the [MK2 Camera flight pod](../../hardware/pod-mk2/README.md). MK2's approval path is unresolved. The detailed belly installation analysis below concerns the [archived revision B study](../../hardware/pod-mk3/revision-b/README.md). Its geometry and equipment are historical. The [MK3 Final flight pod](../../hardware/pod-mk3/README.md) is a wireframe without a settled mounting or power system.
+
+The earlier review used the Canadian Aviation Regulations (CARs), their standards and Transport Canada's advisory circulars. This is not legal advice. Statements marked **inferred** are interpretations.
 
 ## The cabin unit: nothing, while it stays portable
 
@@ -16,9 +18,9 @@ A display on a removable mount, powered by its own power bank and taking no data
 
 ## Minor or major
 
-Standard 571 Appendix A is a list of questions, and "a YES answer to any individual question" makes a modification major. For MK2:
+Standard 571 Appendix A is a list of questions, and "a YES answer to any individual question" makes a modification major. For the archived belly design the questions were as follows.
 
-| Appendix A asks whether it | MK2 |
+| Appendix A asks whether it | Archived study |
 | --- | --- |
 | changes the mass distribution in a structural element (2)(b)(4) | Likely yes: it clamps into the belly skin at the main gear leg's access hole |
 | significantly increases drag, or could induce flutter or vibration (2)(d) | Possibly: a 311 mm pod with a turbine, ahead of the tail |
@@ -26,7 +28,7 @@ Standard 571 Appendix A is a list of questions, and "a YES answer to any individ
 | affects instruments in a required system (2)(e)(10) | No: its own probe and static ports |
 | changes a placard or the approved flight manual | No, unless the approval adds a supplement |
 
-**Inferred:** expect the AME to call MK2 as drawn major, or to want engineering data before calling it minor. A pod made to fit the camera exception below may need neither.
+**Inferred:** expect the AME to call the earlier design major, or to want engineering data before calling it minor. A pod made to fit the camera exception below may need neither.
 
 ## The camera exception
 
@@ -44,9 +46,9 @@ The limits:
 - It names no one who decides. Loads are minimal effect "based on industry experience", "judgement must be exercised", and "if there is any doubt, it should be assumed by default that the load does not have a 'minimal effect'" (4.1(3)).
 - It says nothing of batteries, transmitters, lasers or rotating parts. A GoPro has a lithium cell and Wi-Fi, so neither sets the pod apart from a camera.
 
-Where MK2 as drawn differs from a camera:
+The earlier design differed from a camera in these ways.
 
-| | A camera | MK2 |
+| | A camera | Archived study |
 | --- | --- | --- |
 | Size | Miniature | 311 × 62 mm. Its weight is not measured |
 | Mount | Clamped to an existing outside fitting | Jaws reach inside the skin at the gear leg's access hole |
@@ -55,9 +57,9 @@ Where MK2 as drawn differs from a camera:
 | Moving parts | None | A turbine |
 | Emitter | None | A downward laser |
 
-**Inferred:** a pod built to the camera case has a fair claim to it: small, on a camera-style clamp or a bracket fitted once as a minor modification, clear of the controls, the aircraft's pitot and static ports and the pilot's view, no turbine, a Class 1 laser, nothing hidden. Even then, get the AME's agreement in writing that it is minimal effect, and tell the insurer: the AC gives the judgement to no one, and its default in doubt is no.
+**Open question.** Have the proposed assembly, dimensions, measured load, mount and clearances reviewed together. The camera alone cannot settle the classification of the pod.
 
-[MK2-C](../../hardware/pod-mk2c/README.md) is a pod drawn to this case, with a plan to fly it: MK1's modules and a forward camera on a tie-down camera mount under the right wing, no turbine, a Class 1 laser.
+The [MK2 Camera flight pod](../../hardware/pod-mk2/README.md) combines the camera with MK1-B's sensor boards, lithium polymer battery, probe and laser. [Transport Canada's AC 500-004](https://tc.canada.ca/en/aviation/reference-centre/advisory-circulars/advisory-circular-ac-no-500-004) discusses miniature cameras in section 4.1 and identifies single-engine floatplanes in its scope. Whether that example applies to this combined load on a DA40 NG remains unresolved.
 
 ## The two routes
 
@@ -100,7 +102,7 @@ Test flights before approval fly under a flight permit: specific purpose, for a 
 
 ## Design choices that make it easier
 
-| Aspect | The rule | MK2 now | To keep it easy |
+| Aspect | The rule | Archived study | To keep it easy |
 | --- | --- | --- | --- |
 | Pitot-static | A tee into the aircraft's static line affects required instruments (Standard 571 Appendix A (2)(e)(10)) and brings a leak check (Appendix B) and the transponder correlation check (Appendix F) | Its own probe and ports | Keep it so. MK0's static tee is for the bench only |
 | Power | Aircraft power only through a certified source (AC 700-020) | Its own turbine and cell | Never wire the pod or the panel to the bus |
@@ -118,7 +120,7 @@ Transport Canada's fees (SOR/2023-99, indexed each 1 April, and under review in 
 
 ## First steps
 
-1. Take this page, the [MK2 design](../../hardware/pod-mk2/README.md), its weight and its drag figures to the AME, and ask how they would classify it.
+1. Take the [MK2 design](../../hardware/pod-mk2/README.md), the mount details and the measured weight to the maintenance engineer for review. Repeat this assessment when MK3 has a design.
 2. Find a DAR with structures delegation (and flight test, for an STC). Ask for the minor-modification data and for a single-aircraft STC as two quotes.
 3. Make the design changes above before the flight pod is printed: they are cheaper now than as findings later.
 4. Tell the insurer.

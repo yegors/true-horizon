@@ -28,7 +28,7 @@ The table is the recommendation if the BNO085 is retired (option A below). See [
 | Pod | Static pressure | Bosch BMP585, kept | Optional | LCSC C18184976, $2.17 to $3.51 |
 | Pod | Airspeed | TE MS5525DSO-DB001DS | Sensirion SDP33 (or SDP31) | MS5525DSO $29.45, 207 in stock; SDP31-500PA $28.59, 88 in stock (LCSC C3263541 and C7075281, read live) |
 
-The set costs roughly $250 to $350, a sum of the prices found with several missing. The MK2-C wing pod flies MK1's breakout modules, so its IMU would be the TDK ICM-45686 on a Mikroe 6DOF IMU 27 Click, about $28.
+The set costs roughly $250 to $350, a sum of the prices found with several missing. The [MK2 Camera flight pod](../../hardware/pod-mk2/README.md) uses the same TDK EV_ICM-45686 evaluation board and separate compass as the [MK1-B test rig](../../hardware/breakout-build/README.md#pod). A custom board for [MK3](../../hardware/pod-mk3/README.md) depends on those tests.
 
 ### Candidate sensors
 
@@ -54,7 +54,7 @@ Modules are poor value here: the ADIS16500 is $371 for 8.1 °/h, the Xsens MTi-1
 The CrowPanel has no free SPI port. I²C1 carries the BMP580, UART1 on IO47 and IO48 carries the BNO085, J7's IO29 and IO31 carry the GPS and IO30 and IO32 are kept for the [ADS-B receiver](../systems/traffic.md), which leaves IO26. UART3-IN brings out IO27 and IO28 (its supply pin is 5 V, wrong for a 3.3 V sensor; the GPIOs are usable).
 
 - **Option A: retire the BNO085.** IO47, IO48, IO26, IO27 and IO28 are then five pins: enough for the SCH16T's clock, data in, data out, select and reset, on its own bus. The ISM330DHCX and the RM3100 go on I²C1. The cabin loses the BNO085's magnetometer, so the RM3100 is then needed, not optional. **Not verified:** that the P4 routes an SPI host cleanly to those pins. It generally can; it needs a bring-up test first.
-- **Option B: keep the cabin as it is.** Cabin: ISM330DHCX and ICM-45686 on I²C. Pod: SCH16T and BMI088. The SCH16T then costs 135 to 155 mW, 9 to 12 % of the MK2 board's budget. In return the pod's gyro-only fallback, which holds "a minute or two" with a pitot failed, would last far longer.
+- **Option B: keep the cabin as it is.** Cabin: ISM330DHCX and ICM-45686 on I²C. Pod: SCH16T and BMI088. The SCH16T then costs 135 to 155 mW, 9 to 12 % of the archived revision B board's budget. In return the pod's gyro-only fallback, which holds "a minute or two" with a pitot failed, would last far longer.
 
 - **Option C: the monitor processor.** With a [monitor processor](../certification/safety/common-cause.md#a-monitor-processor) beside the P4, the SCH16T sits on its SPI: the best gyro on hardware independent of the processor that draws the horizon. The BNO085 stays. This is the leaning, to be settled by the bench comparison of the three IMUs. On the Olimex P4 of the breakout build, or any board of our own, the pins are not short at all.
 
@@ -69,7 +69,7 @@ Heading is limited by the sensor's offset stability and by the iron around it, n
 - **ST IIS2MDC**, on the rev B board: offset temperature coefficient up to ±0.3 mG/°C, so an 80 K swing can move it 2.4 µT, several degrees of heading, unless the offset is estimated again in flight. Keep it as a second vote with offset cancellation on.
 - Ruled out: Bosch BMM350 (±200 nT/K offset drift, reported cold-offset trouble), every Hall sensor (the TLV493D's noise is larger than the Earth's field), the AK09940A (end of life), TI DRV425 fluxgates (excellent, but one axis and analog each).
 
-**Where it goes matters more than which part.** Garmin asks for 2.5 m from more than 1 kg of steel, 1 m from anything carrying over 100 mA and non-magnetic fasteners within 0.5 m, and prefers the wing ([G3X installation manual](https://www.manualslib.com/manual/881833/Garmin-G3x.html?page=36)); uAvionix calls the cockpit unsuitable ([AV-30-C installation manual](https://aircraftspruce.ca/catalog/pdf/av-30-c_install.pdf)). So the wing pod's magnetometer should become the heading source and the cabin's the gross-error monitor, with the World Magnetic Model check run on each separately. The belly MK2's sits 90 mm from the M16 gear bolt. The wing is not clean either: the tie-down eyelet and camera mount may be steel, the wingtip light wiring is near, and the pod's own camera draws up to 700 mA a few centimetres away. Survey before placing it.
+**Where it goes matters more than which part.** Garmin asks for 2.5 m from more than 1 kg of steel, 1 m from anything carrying over 100 mA and non-magnetic fasteners within 0.5 m, and prefers the wing ([G3X installation manual](https://www.manualslib.com/manual/881833/Garmin-G3x.html?page=36)); uAvionix calls the cockpit unsuitable ([AV-30-C installation manual](https://aircraftspruce.ca/catalog/pdf/av-30-c_install.pdf)). So the wing pod's magnetometer should become the heading source and the cabin's the gross-error monitor, with the World Magnetic Model check run on each separately. In the archived belly design the compass sat 90 mm from the M16 gear bolt. The wing is not clean either: the tie-down eyelet and camera mount may be steel, the wingtip light wiring is near, and the pod's own camera draws up to 700 mA a few centimetres away. Survey before placing it.
 
 A dual-antenna Unicore UM982 kit (about $250 to $325) would give a heading free of magnetism, but needs a 1 to 2 m antenna baseline, and GPS track less the learned wind already does that job. Deferred.
 
@@ -102,7 +102,7 @@ Certified and drone practice agree: separate channels, compared, not one filter 
 - **Pod channel.** The planned GPS-free filter on the pod's first IMU, with the second as its in-box monitor. Its health word carries each IMU's self-test, clipping counts and the in-box difference.
 - **The panel's monitor** keeps what is designed: rates per axis, bank and pitch, GPS bank as a third vote, **POD ATT** when GPS sides with the pod. This research adds four things:
   1. An allowance for the link's timing skew: 20 ms at 100 °/s is already 2°.
-  2. An allowance for the wing bending and twisting at the tip, where MK2-C hangs.
+  2. An allowance for the wing bending and twisting at the tip, where MK2 would hang.
   3. Thresholds that grow with the manoeuvre, as AC 23.1311-1C's heading comparator does: 6° level, 6° plus half the bank, 12° beyond 6° of bank ([AC 23.1311-1C](https://www.faa.gov/sites/faa.gov/files/2022-11/AC23.1311-1C.pdf)).
   4. A **no comparison** state separate from a disagreement, so a stale pod reply never reads as agreement. Garmin keeps the two apart the same way.
 - **Selected, not blended.** A blended horizon hides which channel failed and pulls a good one toward a bad one before the monitor trips, which turns a Major condition back into a misleading one. Garmin's G3X does not decide between sources either.
