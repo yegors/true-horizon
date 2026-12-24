@@ -297,6 +297,7 @@ void airspaceCost(const char* name, double latitude, double longitude, float alt
 void airspaceFlight(const char* name, double latitude, double longitude, float altitudeFt, float magnetic, const char* says,
                     void (*before)() = nullptr) {
   liveCruise();
+  attitudeChain = AttitudeChain{};  // The attitude is set here, not read: which sensor the scene before was on is not this one's.
   gps.latitude = latitude;
   gps.longitude = longitude;
   gps.altitudeFt = altitudeFt;

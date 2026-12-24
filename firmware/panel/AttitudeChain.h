@@ -152,7 +152,7 @@ struct AttitudeChain {
   uint32_t steppedAt = 0, sourceAt = 0, compassAt = 0, podGoodAt = 0, podCompassGoodAt = 0, backupSeenAt = 0;
   uint32_t apartAt = 0, seenFrames = 0;
   float turned = 0;  // Seconds together in a turn, since they were last apart.
-  bool everPod = false, everPodCompass = false, podFinding = false, podHeard = false, drawn = false, eased = false;
+  bool everPod = false, everPodCompass = false, podFinding = false, podHeard = false, drawn = false;
   Rotation podPose, podSensorPose;  // Aircraft to world, by the pod; its sensor to world.
   float podRate[3]{}, podForce[3]{}, podField[3]{};  // Aircraft axes, aircraft axes, the sensor's.
   uint32_t podPoseAt = 0, podFieldAt = 0;

@@ -1268,7 +1268,9 @@ struct PanelAlerts {
     // attack of a stalled wing, as near as the panel can tell without a sensor.
     float bankShare = cosf(in.roll * .0174532925f);  // Past 60 degrees, or upside down, not judged.
     float overPath = bankShare > .5f ? (in.pitch - in.pathDeg) / bankShare : NAN;
-    bool nosedUp = isfinite(overPath) && overPath > (stalled ? stallOverPathDeg - 2 : stallOverPathDeg);
+    // While the second STALL waits for is being counted, a dip of up to a degree does not begin it again: a climbing
+    // turn's stall held 8.6 to 9.5 degrees over the path, and a tenth of a degree of noise decided whether it was told.
+    bool nosedUp = isfinite(overPath) && overPath > stallOverPathDeg - (stalled ? 2 : underSince ? 1 : 0);
     // The highest load of the last 3 s. A wing that lets go stops carrying the load, and judged by the load
     // left the stall speed fell faster than the airspeed: in a stalled turn AIRSPEED LOW cleared, BANK ANGLE
     // came back for a second, then AIRSPEED LOW again. With the nose still over the path it is the load the

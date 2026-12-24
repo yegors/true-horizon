@@ -8,7 +8,7 @@ A five-inch panel, a wireless sensor pod and an Android companion.</p>
 <h3 align="center"><a href="https://true.aero/#fly">Fly the simulator at true.aero</a></h3>
 
 <p align="center">The browser runs the panel firmware through WebAssembly.<br>
-Explore seven scenarios around Seattle, from an engine failure to an approach at Boeing Field.</p>
+Explore eight scenarios around Seattle, from an engine failure to both gyros failing in a turn.</p>
 
 <p align="center">
 <a href="#get-started">Get started</a> ·
@@ -47,7 +47,7 @@ Run `python web/build.py --serve` and open [the local showcase](http://localhost
 
 If the primary instruments go dark in cloud, what terrain lies ahead? Which airfields are within gliding distance? True Horizon explores how a backup display could answer those questions alongside attitude, airspeed and altitude.
 
-The cabin unit has its own attitude sensor, Global Positioning System (GPS) receiver and pressure sensor. A separate pod sends pitot and static pressure and laser height by radio. [Common failures](docs/certification/safety/common-cause.md) can still affect both displays.
+The cabin unit has its own attitude sensor, Global Positioning System (GPS) receiver and pressure sensor. A separate pod sends pitot and static pressure and laser height by radio. The next pod adds a gyro and a compass of its own, used first, with the cabin's as their backup; so far they run in the simulator only. [Common failures](docs/certification/safety/common-cause.md) can still affect both displays.
 
 ## What it does
 
