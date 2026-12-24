@@ -14,7 +14,24 @@ inline PodStatus sourcePod() {
   return live ? readPodStatus() : simSensors.pod;
 }
 inline double sourceDownAt(uint32_t at) {
-  return live ? cabinDownAt(at) : simSensors.imu.downAt(at);
+  return attitudeChain.downAt(at, live ? cabinDownAt(at) : simSensors.imu.downAt(at));
+}
+// How the pod's gyro sits against the aircraft. The simulator's pod is square to it.
+inline Mount sourcePodMount() {
+  return live ? podMount : Mount{};
+}
+// The pod's compass calibration in use: the one swung, or in the simulator, whose pod has no iron, a swing that
+// found none.
+inline compass::Install sourcePodCompass() {
+  if (live) return podCompassInstall;
+  compass::Install swung;
+  swung.magic = compass::Install::mark;
+  swung.matrix[0] = swung.matrix[4] = swung.matrix[8] = 1;
+  swung.horizontalUt = north.fieldHorizontalUt, swung.downUt = north.fieldDownUt;
+  return swung;
+}
+inline bool sourcePodLevelled() {
+  return !live || podMount.leveled;
 }
 inline void sourceSpeed(float metresPerSecond, float checkMetresPerSecond = NAN, float pathDeg = NAN,
                         float gpsMetresPerSecond = NAN) {
@@ -35,6 +52,8 @@ void simJumped(uint32_t now) {
   altitudeTape.reset();
   verticalSpeed.reset();
   gpsAttitude.reset();
+  gpsTurn.reset();
+  attitudeChain.reset();
   headingFusion.restart();
   // Neither on the ground nor in the air until seen again here: a jump from the runway is not a lift-off.
   airGroundState = AirGround{};
@@ -62,6 +81,8 @@ void sourceChanged() {
   staticNotice = StaticNotice{};
   sensorNotice = SensorNotice{};  // Nor is a simulated pod's low cell or lost airspeed told of the paired pod (ALR-205).
   gpsAttitude.reset();
+  gpsTurn.reset();
+  attitudeChain.reset();
   positionKeeper = PositionKeeper{};
   headingFusion.restart();
   airGroundState = AirGround{};
@@ -103,27 +124,80 @@ PodStatus instrumentPodStatus() {
 // The compass card the heading fusion learned (HeadingFusion.h), kept across power-offs: one for the car and
 // one for the aircraft, as their iron is not the same. Written seldom, at a stop, so flash is not worn and a
 // write never lands mid-manoeuvre.
-inline const char* headingCardKey(bool driving) { return driving ? "hdg_card_car" : "hdg_card_air"; }
+// Each compass has its own cards: the pod's sees none of the cabin's iron.
+inline const char* headingCardKey(bool driving, bool pod) {
+  return pod ? (driving ? "hdg_card_pcar" : "hdg_card_pair") : driving ? "hdg_card_car" : "hdg_card_air";
+}
 void loadHeadingCard() {
   bool driving = drivingMode;
   headingCardDriving = driving;
-  headingFusion.deviation.clear();
+  spareHeadingCardChanged = false;
   float stored[compass::Deviation::storedFloats];
-  const char* key = headingCardKey(driving);
-  if (prefsReady && prefs.getBytesLength(key) == sizeof(stored) && prefs.getBytes(key, stored, sizeof(stored)) == sizeof(stored) &&
-      headingFusion.deviation.load(stored))
-    logNote("PANEL HEADING %s compass card kept: %d of 12 sectors, %.0f deg at its worst", driving ? "car" : "aircraft",
-            headingFusion.deviation.sectorsLearned(), headingFusion.deviationWorst());
+  for (bool spare : {true, false}) {
+    compass::Deviation& card = spare ? spareHeadingCard : headingFusion.deviation;
+    card.clear();
+    const char* key = headingCardKey(driving, headingCardOfPod != spare);
+    if (prefsReady && prefs.getBytesLength(key) == sizeof(stored) &&
+        prefs.getBytes(key, stored, sizeof(stored)) == sizeof(stored) && card.load(stored) && !spare)
+      logNote("PANEL HEADING %s compass card kept: %d of 12 sectors, %.0f deg at its worst", driving ? "car" : "aircraft",
+              headingFusion.deviation.sectorsLearned(), headingFusion.deviationWorst());
+  }
 }
 void storeHeadingCard(uint32_t now) {
   if (!prefsReady) return;
   float stored[compass::Deviation::storedFloats];
   headingFusion.deviation.store(stored);
-  prefs.putBytes(headingCardKey(headingCardDriving == 1), stored, sizeof(stored));
+  prefs.putBytes(headingCardKey(headingCardDriving == 1, headingCardOfPod), stored, sizeof(stored));
   headingFusion.deviationChanged = false;
   headingCardStoredAt = now ? now : 1;
   logNote("PANEL HEADING compass card kept: %d of 12 sectors, %.0f deg at its worst",
           headingFusion.deviation.sectorsLearned(), headingFusion.deviationWorst());
+}
+// Whose magnetometer the heading is from (AttitudeChain): the pod's while its field is one, else the panel's.
+// GPS may say the pod's is wrong (HeadingFusion): if the panel's own is then where GPS has the heading, the
+// panel's is taken instead (SNS-190).
+void chooseCompass(bool pose, uint32_t now) {
+  AttitudeChain& c = attitudeChain;
+  const Mount podSits = sourcePodMount();
+  AttitudeChain::Reading pod = c.podCompass(cabin, mount, podSits), own = c.panelCompass(cabin, mount);
+  bool podGood = pose && freshSample(pod.fieldAt, 500) && plausibleField(pod.raw);
+  bool ownGood = pose && freshSample(own.fieldAt, 500) && plausibleField(own.field);
+  static uint32_t wrongAt = 0, togetherAt = 0;
+  if (podGood && ownGood) {
+    const compass::Install swung = sourcePodCompass();
+    if (swung.valid()) swung.apply(pod.raw, pod.field);
+    float podBearing = fieldBearing(pod.pose, pod.mounting, pod.field), ownBearing = fieldBearing(own.pose, own.mounting, own.field);
+    // The heading GPS gives, by how far the fusion found the compass from it: it says the two are apart, and not
+    // which is wrong. The panel's compass says which.
+    float truth = c.compass == AttitudeChain::Pod && isfinite(headingFusion.apart) ? podBearing - headingFusion.apart : NAN;
+    bool wrong = headingFusion.verdict != compass::HeadingFusion::Agree && fabsf(headingFusion.apart) > 12 &&
+                 fabsf(remainderf(podBearing - ownBearing, 360)) > 12 && fabsf(remainderf(ownBearing - truth, 360)) < 8;
+    if (!wrong) wrongAt = 0;
+    else if (!wrongAt) wrongAt = now ? now : 1;
+    if (wrongAt && now - wrongAt >= 3000 && !c.podCompassDoubted) {
+      c.podCompassDoubted = true;
+      logNote("PANEL COMPASS the pod's doubted: %.0f, the panel's %.0f, GPS %.0f", podBearing, ownBearing, truth);
+    }
+    if (fabsf(remainderf(podBearing - ownBearing, 360)) > 6) togetherAt = 0;
+    else if (!togetherAt) togetherAt = now ? now : 1;
+    if (togetherAt && now - togetherAt >= 10000) c.podCompassDoubted = false;
+  } else {
+    wrongAt = togetherAt = 0;
+  }
+  bool doubted = c.podCompassDoubted;
+  bool panelOnly = live && compassInstall.valid() && !podCompassInstall.valid();
+  if (!c.chooseCompass(podGood, ownGood, panelOnly, now)) return;
+  logNote("PANEL COMPASS from the %s", c.compass == AttitudeChain::Pod ? "pod" : c.compass == AttitudeChain::Panel ? "panel" : "- none");
+  bool ofPod = c.compass == AttitudeChain::Pod || (c.compass == AttitudeChain::None && headingCardOfPod);
+  if (ofPod != headingCardOfPod) {
+    // Each compass's own card goes with it, learned or not yet kept.
+    std::swap(headingFusion.deviation, spareHeadingCard);
+    std::swap(headingFusion.deviationChanged, spareHeadingCardChanged);
+    headingCardOfPod = ofPod;
+    fieldCheck = FieldCheck{};
+    installedHeading.reset();
+    if (doubted) headingFusion.compassOut = false, headingFusion.compassRef.reset();
+  }
 }
 // The heading from the gyro, the compass and the GPS track (HeadingFusion.h). The compass it is given is the
 // best magnetic heading the steps before found, before the ribbon: the installed swing's, the field the model
@@ -144,7 +218,8 @@ void fuseHeading(bool pose) {
     in.compass = cabinHeading.degrees;
     in.compassSigma = cabinHeading.installed ? 4.f
                       : cabinHeading.fromField ? 8.f
-                      : isfinite(cabin.magAccuracy) ? constrain(cabin.magAccuracy, 4.f, 30.f)
+                      : isfinite(cabin.magAccuracy) && attitudeChain.compass != AttitudeChain::Pod
+                          ? constrain(cabin.magAccuracy, 4.f, 30.f)
                                                     : 10.f;
   }
   // The field against the world's model: a fifth off is a field bent by something near, whatever the card.
@@ -259,16 +334,21 @@ void updateAirInstruments() {
                    : airTemp.source == AirTempSource::PodChip                ? "OAT POD BOX"
                                                                              : "OAT CABIN";
   bool pose = freshSample(cabin.poseAt, 500);
-  bool freshField = freshSample(cabin.fieldAt, 500);
-  bool disturbed = freshField && !plausibleField(cabin.field);
-  localFieldBearing = pose && freshField ? fieldBearing(cabin.rawPose, mount.correction(), cabin.field) : NAN;
-  float fused = !disturbed && freshSample(cabin.magAt, 500) && cabin.magHorizontal ? cabin.magnetic : NAN;
+  chooseCompass(pose, millis());
+  const bool podMag = attitudeChain.compass == AttitudeChain::Pod;
+  const AttitudeChain::Reading mag = podMag ? attitudeChain.podCompass(cabin, mount, sourcePodMount()) : attitudeChain.panelCompass(cabin, mount);
+  const compass::Install install = podMag ? sourcePodCompass() : compassInstall;
+  bool freshField = freshSample(mag.fieldAt, 500);
+  bool disturbed = freshField && !plausibleField(mag.field);
+  localFieldBearing = pose && freshField ? fieldBearing(mag.pose, mag.mounting, mag.field) : NAN;
+  // The panel sensor's own fused heading is that sensor's: nothing of it beside the pod's compass.
+  float fused = !podMag && !disturbed && freshSample(cabin.magAt, 500) && cabin.magHorizontal ? cabin.magnetic : NAN;
   // The calibrated field, levelled, against the world's model here (FieldCheck): once it has held through a
   // turn, the heading is magnetic whatever the sensor's own rating, which a power-up leaves low.
   {
     float horizontal = NAN, down = NAN;
     if (pose && freshField) {
-      Rotation b = cabin.rawPose * Rotation{cabin.field[0], cabin.field[1], cabin.field[2], 0} * cabin.rawPose.inverse();
+      Rotation b = mag.pose * Rotation{mag.field[0], mag.field[1], mag.field[2], 0} * mag.pose.inverse();
       horizontal = hypotf(b.x, b.y);
       down = -b.z;
     }
@@ -279,35 +359,42 @@ void updateAirInstruments() {
               fieldCheck.horizontalRatio * 100, fieldCheck.verticalRatio * 100);
   }
   cabinHeading = resolveHeading(fused, cabin.magQuality, disturbed ? NAN : localFieldBearing,
-                                cabin.fieldQuality, pose && fabsf(cabin.pitch) < 80 ? cabin.yaw : NAN,
+                                mag.quality, pose && fabsf(cabin.pitch) < 80 ? cabin.yaw : NAN,
                                 fieldCheck.vouched && !disturbed);
   // The installation calibration (CompassCal.h). The uncalibrated field, levelled, goes to a swing being
   // taken; corrected by a calibration kept, it pulls the heading the gyro carries. That heading comes first:
   // magnetic from power-up once settled, whatever the sensor rates itself, and an estimate when it has
   // coasted on the gyro too long.
   {
-    bool rawFresh = pose && freshSample(cabin.rawFieldAt, 500), kept = compassInstall.valid();
+    bool rawFresh = pose && freshSample(mag.rawAt, 500), kept = install.valid();
     float bearing = NAN, horizontal = NAN, down = NAN;
+    // One turn swings both compasses, whichever is in use.
+    if (pose && fabsf(cabin.pitch) < 80 && compassSwing && compassSwing->active) {
+      auto swing = [&](compass::Swing* s, const AttitudeChain::Reading& r) {
+        if (!s || !s->active || !freshSample(r.rawAt, 500)) return;
+        Rotation up = r.pose.inverse() * Rotation{0, 0, 1, 0} * r.pose;
+        const float upSensor[3] = {up.x, up.y, up.z};
+        s->add(r.raw, upSensor, cabin.yaw, north.fieldHorizontalUt, north.fieldDownUt);
+      };
+      swing(compassSwing, attitudeChain.panelCompass(cabin, mount));
+      swing(podSwing, attitudeChain.podCompass(cabin, mount, sourcePodMount()));
+    }
     if (rawFresh) {
-      Rotation up = cabin.rawPose.inverse() * Rotation{0, 0, 1, 0} * cabin.rawPose;
-      const float upSensor[3] = {up.x, up.y, up.z};
-      if (compassSwing && compassSwing->active && fabsf(cabin.pitch) < 80)
-        compassSwing->add(cabin.rawField, upSensor, cabin.yaw, north.fieldHorizontalUt, north.fieldDownUt);
       if (kept) {
         float c[3];
-        compassInstall.apply(cabin.rawField, c);
-        Rotation b = cabin.rawPose * Rotation{c[0], c[1], c[2], 0} * cabin.rawPose.inverse();
+        install.apply(mag.raw, c);
+        Rotation b = mag.pose * Rotation{c[0], c[1], c[2], 0} * mag.pose.inverse();
         horizontal = hypotf(b.x, b.y);
         down = -b.z;
-        bearing = fieldBearing(cabin.rawPose, mount.correction(), c);
+        bearing = fieldBearing(mag.pose, mag.mounting, c);
       }
     }
     if (kept) {
       // The world's field here, or where it was swung when there is no position.
       bool model = north.fieldHorizontalUt > 1 && isfinite(north.fieldDownUt);
       bool was = installedHeading.magnetic;
-      installedHeading.update(bearing, horizontal, down, model ? north.fieldHorizontalUt : compassInstall.horizontalUt,
-                              model ? north.fieldDownUt : compassInstall.downUt,
+      installedHeading.update(bearing, horizontal, down, model ? north.fieldHorizontalUt : install.horizontalUt,
+                              model ? north.fieldDownUt : install.downUt,
                               pose && fabsf(cabin.pitch) < 80 ? cabin.yaw : NAN, cabin.bank, cabin.pitch, millis());
       if (installedHeading.magnetic != was)
         logNote("PANEL COMPASS installed heading %s at %.0f, field %.0f%%/%.0f%% of the model",
@@ -329,7 +416,7 @@ void updateAirInstruments() {
   uint32_t bearingAt = cabinHeading.installed || cabinHeading.fused                      ? cabin.poseAt
                        : cabinHeading.source == NorthRef::Relative                         ? cabin.poseAt
                        : !cabinHeading.fromField && isfinite(fused) && cabin.magQuality >= 1 ? cabin.magAt
-                                                                                         : cabin.fieldAt;
+                                                                                         : mag.fieldAt;
   cabinHeading.degrees = headingRibbon.add(cabinHeading.source, cabinHeading.degrees, bearingAt,
                                            pose && fabsf(cabin.pitch) < 80 ? cabin.yaw : NAN, cabin.poseAt,
                                            cabinHeading.fromField);
@@ -383,7 +470,7 @@ SimGround simGround;
 // and the page shows them by the sensor they are set on (SimFaultGroup), not in this order. The first nine
 // are as they were when there were nine.
 enum SimFaultGroup : uint8_t { FaultsAttitude, FaultsGps, FaultsAir, FaultsSpeed, FaultsLaser, FaultsPod, simFaultGroupCount };
-// The page's tab for each: the attitude sensor and its compass, the GPS receiver, the static pressure and the
+// The page's tab for each: the panel's attitude sensor and both compasses, the GPS receiver, the static pressure and the
 // outside air, the airspeed, the laser, and the pod with its link and its cell. The pod is an MK1-B
 // (hardware/breakout-build): its parts are named as they are there.
 constexpr const char* simFaultGroupNames[simFaultGroupCount] = {"Attitude", "GPS", "Air", "Speed", "Laser", "Pod"};
@@ -392,7 +479,7 @@ struct SimFaultName {
   SimFaultGroup group;
 };
 constexpr SimFaultName simFaultNames[] = {
-    {"Attitude sensor", "Goes silent", FaultsAttitude},
+    {"Panel gyro", "Goes silent", FaultsAttitude},
     {"GPS receiver", "Goes silent", FaultsGps},
     {"GPS jamming", "No fix, interference", FaultsGps},
     {"Cabin static", "Sensor fails", FaultsAir},
@@ -401,12 +488,12 @@ constexpr SimFaultName simFaultNames[] = {
     {"Static line", "Blocks", FaultsAir},
     {"Laser", "Stops sending", FaultsLaser},
     {"Link holes", "A weak link's dropouts", FaultsPod},
-    {"Attitude sensor", "Repeats itself", FaultsAttitude},
-    {"Gyro", "Reads zero", FaultsAttitude},
-    {"Gyro roll axis", "Sticks", FaultsAttitude},
-    {"Gyro", "Pitch drifts", FaultsAttitude},
-    {"Attitude sensor", "Restarts", FaultsAttitude},
-    {"Compass", "Turned 20 degrees", FaultsAttitude},
+    {"Panel gyro", "Repeats itself", FaultsAttitude},
+    {"Panel gyro", "Reads zero", FaultsAttitude},
+    {"Panel gyro roll", "Sticks", FaultsAttitude},
+    {"Panel gyro", "Pitch drifts", FaultsAttitude},
+    {"Panel gyro", "Restarts", FaultsAttitude},
+    {"Panel compass", "Turned 20 degrees", FaultsAttitude},
     {"GPS spoofing", "Flagged, led away", FaultsGps},
     {"GPS receiver", "Restarts", FaultsGps},
     {"GPS fix", "2D, no height", FaultsGps},
@@ -434,6 +521,11 @@ constexpr SimFaultName simFaultNames[] = {
     {"SDP33 airspeed", "Reads a quarter low", FaultsSpeed},
     {"Pod cell", "Runs down", FaultsPod},
     {"Pod cell monitor", "Goes silent", FaultsPod},
+    {"Pod gyro", "Goes silent", FaultsPod},
+    {"Pod gyro", "Repeats itself", FaultsPod},
+    {"Pod gyro", "Roll drifts", FaultsPod},
+    {"Pod compass", "Goes silent", FaultsAttitude},
+    {"Pod compass", "Turned 20 degrees", FaultsAttitude},
 };
 constexpr int simFaultCount = sizeof(simFaultNames) / sizeof(simFaultNames[0]);
 constexpr int simFaultHoles = 8;  // Link holes: the one that is on as the simulator starts.
@@ -446,7 +538,7 @@ inline bool* simFault(int i) {
                  &f.podStaticSilent, &f.podStaticDrift, &f.pitotLeak,     &f.pitotBlocked,   &f.pitotStuck,  &f.pitotSilent,
                  &f.oatSilent,      &f.oatWarm,       &f.laserNoEcho,     &f.laserStuck,     &f.laserFalse,  &f.podRestart,
                  &f.podBus,         &f.pitotZero,     &f.secondSilent,    &f.secondLow,      &f.cell,
-                 &f.cellMonitor};
+                 &f.cellMonitor,   &f.podGyro,        &f.podGyroFrozen,   &f.podGyroDrift,   &f.podCompass,     &f.podCompassTurned};
   static_assert(sizeof(all) / sizeof(all[0]) == simFaultCount, "a fault's name without its switch");
   return i >= 0 && i < simFaultCount ? all[i] : nullptr;
 }
@@ -488,7 +580,27 @@ void takeReadings(uint32_t now) {
     cabin = simSensors.imu.read();
     pressure = simSensors.pressure;
   }
+  // The attitude the instruments read: the pod's, or the panel's own just read standing in for it.
+  {
+    AttitudeChain& c = attitudeChain;
+    const AttitudeChain::Source was = c.source;
+    const bool podWas = c.podDoubted, panelWas = c.panelDoubted;
+    cabin = c.step(instrumentPodStatus(), sourcePodMount(), sourcePodLevelled(), cabin, mount, gpsAttitude.bank,
+                   gpsAttitude.path, shown.load && shown.slip ? shown.slipDeg : 0, now);
+    if (c.source != was)
+      logNote("PANEL ATTITUDE from the %s", c.source == AttitudeChain::Pod ? "pod" : c.source == AttitudeChain::Panel ? "panel" : "- none");
+    if (c.podDoubted != podWas || c.panelDoubted != panelWas)
+      logNote("PANEL ATTITUDE %.0f deg apart: %s", c.apart, c.podDoubted ? "the pod's doubted" : c.panelDoubted ? "the panel's doubted" : "agreed again");
+  }
   gps.wantIntegrity = cabinGps.wantIntegrity = integrity;
   updateAirInstruments();
   feedAttitudeSpeed();
+  // The pod's own filter takes the turn out of its accelerometer with its own airspeed: not one GPS or the
+  // cabin's pressure says is wrong. Held 10 s past the word, as the doubt comes and goes about its limits.
+  static uint32_t doubtedAt = 0;
+  if (alerts.iasDisagree || altitudeDisagree) doubtedAt = now ? now : 1;
+  bool doubted = doubtedAt && now - doubtedAt < 10000;
+  if (!doubted) doubtedAt = 0;
+  simSensors.airspeedDoubted = doubted && !live;
+  doubtPodAirspeed(doubted && live);
 }

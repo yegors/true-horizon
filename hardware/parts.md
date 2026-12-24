@@ -38,10 +38,10 @@ How to build with the parts in use is in [Build the hardware](../docs/guides/bui
 | Matek ASPD-4525 (TE MS4525DO) with its pitot-static probe | Airspeed | In use | I²C 0x28, a 5 V part. Operates to −25 °C only, accurate from −10 °C. Zeroed in still air; not yet checked against a known pressure. |
 | ERDI LR1200E2 laser rangefinder | Height above ground | In use | MK1 points down. The MK1-B window design points back for a slant distance test beyond the 4 m minimum. The [bench firmware](../firmware/pod-mk1b/README.md) leaves it off. |
 | Sensirion SHT41 | Outside air temperature and humidity | In use | I²C 0x44. |
-| mRo RM3100 external compass, I²C/SPI solderable (M10073) | The pod's primary magnetometer | On hand, unwired | A genuine PNI sensor. I²C 0x20 to 0x23 by its address pins, or SPI. |
+| mRo RM3100 external compass, I²C/SPI solderable (M10073) | The first source of heading; the panel's BNO085 is its backup | On hand, unwired | A genuine PNI sensor. I²C 0x20 to 0x23 by its address pins, or SPI. |
 | RM3100 module, third-party (Amazon.ca B0D9VCGBRZ, sold as “PNI RM3100 Geomagnetic”) | To compare against the mRo board | Candidate | Unbranded board claiming the PNI parts. Supply voltage and how SPI or I²C is chosen are not stated on the listing: treat it as 3.3 V and check before wiring. |
 | RM3100 module, third-party (Amazon.ca B0HSX2TX3L) | A second board from another seller: for the cabin, or a spare | Candidate | Its listing says ±800 µT, SPI and I²C, 3 V. The same cautions. |
-| TDK EV_ICM-45686 evaluation board | The pod's primary IMU | On hand, unwired | Wire it on SPI, off the 100 kHz bus the airspeed sensor shares. One only: no spare. |
+| TDK EV_ICM-45686 evaluation board | The first source of attitude; the panel's BNO085 is its backup | On hand, unwired | Wire it on SPI, off the 100 kHz bus the airspeed sensor shares. One only: no spare. |
 | Adafruit ISM330DHCX breakout (4502) | An IMU from a second maker | Candidate | STEMMA QT, I²C 0x6A or 0x6B. |
 | Holybro MS5525DSO airspeed kit, with pitot tube | MK1-B primary airspeed | Selected | One MiniBoost powers the Holybro kit. Verify the harness, supply and data voltages against the [power plan](pod-mk1b/README.md#rear-toggle-and-power) before connection. |
 | Aircraft Spruce static port 15161, aluminium | Static port trials | Candidate | 1/4 in hole, flush rivets. Sold for experimental aircraft. |

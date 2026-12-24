@@ -6,6 +6,7 @@
 #include "ImuProcessing.h"
 #include "PodReplies.h"
 #include <PodAir.h>
+#include <PodAttitude.h>
 #include "CabinGps.h"
 #include "UbxPvt.h"
 #include "MagVar.h"
@@ -25,6 +26,8 @@
 //   sensor pod       the pod's own sampling (BMP585 static, Matek pitot counts through the pod's
 //                    PitotIndication, the laser's shots along the beam to the ground) and its
 //                    replies over the link, with the link's holes, into PodReplies.h
+//   pod's gyro       the ICM-45686 at 100 Hz through the pod's own attitude filter (PodAttitude.h), with the
+//   and compass      RM3100's field, sent 50 times a second over the same link (PodLink::AttitudeFrame)
 //
 // Faults are set on the sensors (SimFaults), never on the display: whatever the panel then shows
 // is what it would show in the air with that sensor in that state.
@@ -104,6 +107,12 @@ struct SimFaults {
                             // 3.5 V, and the pod stops at 3.3 V. Off, the cell is full again and the pod starts.
   bool cellMonitor = false; // Its cell's monitor alone stops answering: with no voltage read, the pod switches
                             // the laser off, and has nothing to say of its cell.
+  // The pod's gyro and accelerometer, the first source of attitude (AttitudeChain.h), and its magnetometer.
+  bool podGyro = false;           // The ICM-45686 stops answering, the pod and its link alive.
+  bool podGyroFrozen = false;     // It repeats one reading, each frame new.
+  bool podGyroDrift = false;      // It reads a roll rate that is not there, 1.5 degrees a second.
+  bool podCompass = false;        // The RM3100 stops answering.
+  bool podCompassTurned = false;  // Something magnetic on the pod turns its compass 20 degrees.
 };
 
 // The sensors' imperfections beyond their noise, as a panel in a piston aircraft meets them. All off
@@ -162,6 +171,10 @@ struct SimSensors {
   CabinGps gps;
   CabinPressure pressure;
   PodStatus pod{};
+  // The pod has a gyro and a magnetometer, as MK1-B has. Off, it is a pod without, as MK1: the panel's own sensor
+  // is then the only one, and what a flight does to it is what the display shows.
+  bool podHasGyro = true;
+  bool airspeedDoubted = false;  // What the panel told it (PodLink::AirspeedDoubted).
 
   // Which of the pod's two airspeed sensors its answer is from, and its cell's voltage: for the flights.
   AirspeedPair::State airspeedFrom() const { return pair.state; }
@@ -219,6 +232,15 @@ struct SimSensors {
     cellV = cellFullV;
     cellAt = 0;
     podDead = false;
+    podFilter.reset();
+    nextPodGyro = now + 300;
+    podGyroSequence = 0;
+    podFramesDue = 0;
+    // What is left of its bias once the pod has learned it at rest before the flight, and keeps it.
+    for (float& b : podGyroBias) b = podNoise.normal() * .0004f;
+    const float learned[3] = {0, 0, 0};
+    podFilter.knownBias(learned);
+    haveHeldPodGyro = false;
   }
 
   // Fresh sensors as when the panel is switched on: as begin(), and the pod not yet awake (PodWake). Only a
@@ -243,6 +265,9 @@ struct SimSensors {
     gps.position.moved();  // The receiver went with the aircraft: its next fixes are not a jump of its own.
     nextImu = nextField = nextRotation = nextSlow = now;
     previousAt = 0;  // No acceleration or rate from the move itself.
+    podFilter.reset();
+    pod.attitudeAt = 0;
+    nextPodGyro = now;
     pitotTape.reset();
     latest.sensors &= ~PodLink::Airspeed;
     latest.airspeedCentiKt = 0;
@@ -751,6 +776,61 @@ struct SimSensors {
   static constexpr float laserFalseM = .4f;
   static constexpr uint32_t airTempLifetimeMs = 3000;  // pod.ino's airLifetimeMs.
 
+  // The pod's gyro, accelerometer and magnetometer, through the pod's own filter (PodAttitude.h), and the frames
+  // it sends. The noise is the ICM-45686's and the RM3100's by their datasheets, with what a mount adds; it draws
+  // from a stream of its own, so the other sensors' stays as it was.
+  PodAttitudeFilter podFilter;
+  SimNoise podNoise{0x1f123bb5};
+  float podGyroBias[3]{}, heldPodGyro[3]{}, heldPodForce[3]{};
+  bool haveHeldPodGyro = false;
+  uint32_t nextPodGyro = 0;
+  uint16_t podGyroSequence = 0;
+  unsigned podFramesDue = 0;
+  static constexpr float podDriftRate = .026f;  // rad/s.
+  static constexpr uint32_t podGyroMs = 10;
+  void stepPodGyro(uint32_t now, bool linked) {
+    latest.sensors &= ~(PodLink::Attitude | PodLink::Compass);
+    bool gyro = podHasGyro && !podDead && !faults.podGyro, compass = podHasGyro && !podDead && !faults.podCompass;
+    if (!podHasGyro) return;
+    if (int32_t(now - nextPodGyro) > 500) nextPodGyro = now;
+    updateField(now);
+    while (int32_t(now - nextPodGyro) >= 0) {
+      uint32_t at = nextPodGyro;
+      nextPodGyro += podGyroMs;
+      if (!awake(at, PodWake::sensors) || podDead) continue;
+      float shake = .33f + .67f * constrain(throttle, 0.f, 1.f), an = .03f + real.vibration * shake,
+            gn = .001f + real.gyroVibration * shake;
+      float force_[3], rate_[3];
+      const float turned[3] = {rate.x + (faults.podGyroDrift ? podDriftRate : 0), rate.y, rate.z};
+      for (int i = 0; i < 3; i++) {
+        force_[i] = force[i] + podNoise.normal() * an;
+        rate_[i] = turned[i] + podGyroBias[i] + podNoise.normal() * gn;
+        if (faults.podGyroFrozen && haveHeldPodGyro) force_[i] = heldPodForce[i], rate_[i] = heldPodGyro[i];
+        heldPodForce[i] = force_[i], heldPodGyro[i] = rate_[i];
+      }
+      haveHeldPodGyro = true;
+      // Its own airspeed, as it has it: indicated, taken to true with its own pressure and outside air.
+      float tas = NAN;
+      if ((latest.sensors & PodLink::Airspeed) && !airspeedDoubted) {
+        float ias = latest.airspeedCentiKt * .01f;
+        tas = outsideAir(ias, latest.pressurePa * .01f, latest.sensors & PodLink::AirTemp ? latest.airTempCentiC * .01f : NAN).tasKt * .514444f;
+      }
+      if (gyro) podFilter.update(rate_, force_, tas, podGyroMs * .001f);
+      else podFilter.reset();
+      if (++podFramesDue < 1000 / PodLink::attitudeHz / podGyroMs) continue;
+      podFramesDue = 0;
+      if (!linked || !joined) continue;
+      Rotation t = Rotation::aroundZ(faults.podCompassTurned ? -compassTurnDeg * deg : 0);
+      Rotation b = rotateVector(attitude.inverse() * t, fieldWorld[0], fieldWorld[1], fieldWorld[2]);
+      const float field[3] = {b.x + podNoise.normal() * .1f, b.y + podNoise.normal() * .1f, b.z + podNoise.normal() * .1f};
+      PodLink::AttitudeFrame f = podAttitudeFrame(podFilter, gyro, rate_, force_, compass ? field : nullptr,
+                                                  ++podGyroSequence, latest.boot, podMs(at));
+      publishPodAttitude(pod, replies, f, at + 3);
+    }
+    if (gyro) latest.sensors |= PodLink::Attitude;
+    if (compass) latest.sensors |= PodLink::Compass;
+  }
+
   uint32_t podMs(uint32_t now) const { return now + podOffset; }
   uint32_t holeGap() { return 20000 + uint32_t(noise.uniform() * 50000); }
 
@@ -963,6 +1043,8 @@ struct SimSensors {
     icedPa = heldPressure = trappedPa = heldLinePa = NAN;
     heldCounts = heldRangeDm = 0;
     pair.reset();
+    podFilter.reset();
+    podGyroSequence = 0;
     cellGuard = CellGuard{};
     nextPodSample = nextShot = nextAirTemp = now;
     lastShotAt = now;
@@ -1017,6 +1099,7 @@ struct SimSensors {
       nextHole = holeUntil + holeGap();
     }
     bool hole = int32_t(holeUntil - now) > 0;
+    stepPodGyro(now, !faults.link && !podDead && !hole);
     while (int32_t(now - nextExchange) >= 0) {
       uint32_t at = nextExchange;
       nextExchange += exchangeMs;
@@ -1032,7 +1115,7 @@ struct SimSensors {
         continue;
       }
       uint32_t sent = at - 9, rx = podMs(sent + 3), tx = rx + 1;
-      PodLink::Request request{PodLink::magic, noise.state, pod.zero.outgoing(sent), {}};
+      PodLink::Request request{PodLink::magic, noise.state, pod.zero.outgoing(sent), 0, {}};
       PodLink::Reply reply = snapshot(request, rx, tx);
       notePodAnswer(pod, at);
       bool advanced = false;

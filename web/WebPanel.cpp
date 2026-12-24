@@ -34,6 +34,7 @@ bool selectPod(const char* id) {
 bool requestPitotZero() {
   return true;
 }
+void doubtPodAirspeed(bool) {}
 // The phone link's random numbers (PhoneLink.h): the same every run here, so what is drawn and
 // checked does not change. Only the panel's own are secret.
 uint32_t phoneRandom() {

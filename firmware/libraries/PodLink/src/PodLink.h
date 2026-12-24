@@ -19,12 +19,13 @@ constexpr uint16_t port = 42085;
 
 // One protocol version. Flash the pod and the cabin together; a pod running any
 // other version is reported as incompatible (or does not answer at all).
-constexpr uint8_t version = 7;
+constexpr uint8_t version = 8;
 constexpr uint32_t magic = 0x35434e47;  // "PANEL"
 
 // AirTemp: the SHT41 out in the air, temperature and relative humidity (version 6).
-enum Sensor : uint8_t { Pressure = 1, Range = 2, Airspeed = 4, AirTemp = 8 };
-constexpr uint8_t allSensors = Pressure | Range | Airspeed | AirTemp;
+// Attitude and Compass: a gyro and a magnetometer in the pod (version 8), whose readings are in AttitudeFrame.
+enum Sensor : uint8_t { Pressure = 1, Range = 2, Airspeed = 4, AirTemp = 8, Attitude = 16, Compass = 32 };
+constexpr uint8_t allSensors = Pressure | Range | Airspeed | AirTemp | Attitude | Compass;
 enum LaserResult : uint8_t { Silent, Measured, NoReturn, InvalidFrame };
 enum AngleResult : uint8_t { NotQueried, NoAngleReply, AngleFailed, AngleValid };
 enum ZeroState : uint8_t { ZeroIdle, ZeroCollecting, ZeroSaved, ZeroUnstable, ZeroTimeout, ZeroStorage };
@@ -34,7 +35,13 @@ struct Request {
   uint32_t magic;
   uint32_t challenge;
   uint8_t zeroId;  // Non-zero while the cabin asks for a still-air pitot zero.
-  uint8_t reserved[3];
+  uint8_t flags;   // RequestBit.
+  uint8_t reserved[2];
+};
+// What the panel tells the pod. Only ever to use less: the pod's attitude takes nothing from the panel or from GPS.
+enum RequestBit : uint8_t {
+  AirspeedDoubted = 1,  // GPS or the cabin's pressure says the pod's airspeed is wrong (IAS DISAGREE, ALT DISAGREE):
+                        // the pod's attitude filter does without one.
 };
 static_assert(sizeof(Request) == 12, "Unexpected request size");
 
@@ -172,6 +179,58 @@ inline bool valid(const Reply& r) {
   bool pressureOk = r.pressurePa >= 30000 && r.pressurePa <= 125000;
   bool temperatureOk = r.temperatureCentiC >= -4000 && r.temperatureCentiC <= 8500;
   return pressureOk && temperatureOk;
+}
+
+// The pod's attitude and compass (version 8), from a pod with a gyro and a magnetometer of its own (MK1-B and
+// after). Sent by the pod without being asked, `attitudeHz` times a second, to the cabin whose request it last
+// answered: the replies come some ten to twenty-five times a second and wait to be asked, which is too slow and
+// too uneven to draw a horizon from. The attitude is the pod's own answer (PodAttitude.h), not its samples. The
+// field is as measured: the installation calibration is the panel's (CompassCal.h).
+constexpr uint32_t attitudeMagic = 0x54415450;  // "PTAT"
+constexpr unsigned attitudeHz = 50;
+enum AttitudeBit : uint8_t {
+  AttitudeGood = 1,      // The attitude is to be used.
+  AttitudeAligning = 2,  // There is one, still being found.
+  GyroBeyond = 4,        // The gyro is wrong by more than can be corrected.
+  AirspeedAided = 8,     // The turn is taken out of the accelerometer with the pod's airspeed.
+  FieldGood = 16,        // The magnetometer answered: `field` is a reading.
+};
+struct AttitudeFrame {
+  uint32_t magic;
+  uint8_t version, flags;  // AttitudeBit.
+  uint16_t sequence;       // Advances with each new reading of the gyro sent.
+  uint32_t boot;           // The pod's, as in its replies.
+  uint32_t sampleMs;       // The gyro's reading, on the pod's clock.
+  int16_t pose[4];         // Pod to world, scalar last, in 1/32767.
+  int16_t rate[3];         // Less the bias found, mrad/s.
+  int16_t force[3];        // The accelerometer's, 0.005 m/s^2.
+  int16_t field[3];        // 0.01 uT.
+  uint16_t check;          // Of everything before it.
+};
+static_assert(sizeof(AttitudeFrame) == 44, "Unexpected attitude size");
+inline uint16_t attitudeCheck(const AttitudeFrame& f) {  // CRC-16/CCITT-FALSE.
+  const uint8_t* b = reinterpret_cast<const uint8_t*>(&f);
+  uint16_t crc = 0xffff;
+  for (unsigned i = 0; i < __builtin_offsetof(AttitudeFrame, check); i++) {
+    crc ^= uint16_t(b[i] << 8);
+    for (int bit = 0; bit < 8; bit++) crc = crc & 0x8000 ? uint16_t((crc << 1) ^ 0x1021) : uint16_t(crc << 1);
+  }
+  return crc;
+}
+inline int16_t packed(float value, float unit) {
+  float v = value / unit;
+  return int16_t(__builtin_lroundf(v > 32767 ? 32767 : v < -32767 ? -32767 : v));
+}
+inline void seal(AttitudeFrame& f) {
+  f.magic = attitudeMagic;
+  f.version = version;
+  f.check = attitudeCheck(f);
+}
+inline bool valid(const AttitudeFrame& f) {
+  if (f.magic != attitudeMagic || f.version != version || (f.flags & 0xe0) || f.check != attitudeCheck(f)) return false;
+  float n = 0;
+  for (int16_t v : f.pose) n += float(v) * v;
+  return n > 32767.f * 32767.f * .98f && n < 32767.f * 32767.f * 1.02f;
 }
 
 // Both clocks are monotonic modulo 2^32. Prefer the shortest recent round trip

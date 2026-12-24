@@ -59,9 +59,15 @@ struct Spec {
   float firstWithin = 0;
   const char* line = nullptr;        // The line under an alert that must be read while the fault is on.
   int firstTimes = 0;                // How many times `first` must come in all, 0 unjudged.
+  bool SimFaults::*also = nullptr;   // A second fault, `alsoAfter` seconds into the first, and gone with it.
+  float alsoAfter = 0;
+  Check always = nullptr;            // What must hold at every moment, from `alwaysAfter` seconds after the last fault.
+  float alwaysAfter = 0;
+  float turnBank = 0;                // The most GPS TURN's bank may be from the truth's while drawn, settled; 0 unjudged.
 };
 
-float seenAt, backAt, goneAt, worstPitchSeen;
+float seenAt, backAt, goneAt, worstPitchSeen, faultAt, alwaysBrokeAt, worstTurn, truthBankSlow, turnFrom;
+long turnSeen;
 bool grounded, covered;
 const Spec* flown;
 bool faultOn;
@@ -71,6 +77,18 @@ bool watch() {
   if (faultOn && flown->clearsItself && !isfinite(goneAt) && !(simSensors.faults.*flown->which)) goneAt = now_s();
   if (isfinite(goneAt) && flown->back && !isfinite(backAt) && flown->back()) backAt = now_s();
   if (shown.att && !shown.attAligning) worstPitchSeen = fmaxf(worstPitchSeen, fabsf(shown.pitch - flight.pitch));
+  if (faultOn && flown->also && now_s() - faultAt >= flown->alsoAfter) simSensors.faults.*flown->also = true;
+  if (faultOn && flown->always && now_s() - faultAt >= flown->alsoAfter + flown->alwaysAfter && !flown->always() && !isfinite(alwaysBrokeAt))
+    alwaysBrokeAt = now_s();
+  // GPS TURN's bank against the aircraft's, both a second behind, while it is what is shown.
+  static float lastS = 0;
+  truthBankSlow += (flight.bank - truthBankSlow) * fminf(1, fmaxf(0, now_s() - lastS) / .9f);
+  lastS = now_s();
+  if (!shown.att && gpsTurn.known()) {
+    if (!isfinite(turnFrom)) turnFrom = now_s();
+    if (now_s() - turnFrom > 3) worstTurn = fmaxf(worstTurn, fabsf(gpsTurn.bankDeg - truthBankSlow)), turnSeen++;
+  } else
+    turnFrom = NAN;
   grounded |= airGroundState.state == AirGround::Ground;
   // The second sensor's airspeed in the first's place: shown, and the pod's pair says it is the second's.
   covered |= faultOn && shown.ias && simSensors.airspeedFrom() == AirspeedPair::SecondAlone &&
@@ -98,7 +116,8 @@ void run(const Spec& f) {
   pilot.stunt = truthPilot;
   targetHdg = flight.heading, targetAltFt = f.low ? 800 : 4000, trimPitch = flight.pitch;
   flown = &f;
-  seenAt = backAt = goneAt = NAN;
+  seenAt = backAt = goneAt = alwaysBrokeAt = turnFrom = NAN;
+  worstTurn = truthBankSlow = 0, turnSeen = 0;
   targetKt = 0;
   worstPitchSeen = 0;
   grounded = covered = faultOn = false;
@@ -109,11 +128,13 @@ void run(const Spec& f) {
   note("FAULT", "on");
   simSensors.faults.*f.which = true;
   faultOn = true;
-  float onAt = now_s();
+  float onAt = faultAt = now_s();
   flyWatching(40, "level");
   if (!f.low) {
     targetHdg = fmodf(flight.heading + 90, 360);
-    flyWatching(40, "turn");
+    flyWatching(10, "turn");
+    snap("turning");
+    flyWatching(30, "turn");
   }
   targetAltFt += f.low ? 300 : 1000;
   flyWatching(50, "climb");
@@ -125,6 +146,7 @@ void run(const Spec& f) {
   if (f.clearsItself) expect(!(simSensors.faults.*f.which), "the restart never finished");
   note("FAULT", "off");
   simSensors.faults.*f.which = false;
+  if (f.also) simSensors.faults.*f.also = false;
   faultOn = false;
   if (!isfinite(goneAt)) goneAt = now_s();
   flyWatching(f.rearm, "after");
@@ -166,6 +188,12 @@ void run(const Spec& f) {
   if (f.worstPitch > 0)
     expect(worstPitchSeen <= f.worstPitch, "the pitch shown was %.1f degrees from the truth, to be within %.0f",
            worstPitchSeen, f.worstPitch);
+  if (f.always)
+    expect(!isfinite(alwaysBrokeAt), "did not hold %.1f s after the fault", alwaysBrokeAt - onAt);
+  if (f.turnBank > 0) {
+    expect(turnSeen > 100, "GPS TURN was not drawn");
+    expect(worstTurn <= f.turnBank, "GPS TURN's bank was %.1f degrees from the truth, to be within %.0f", worstTurn, f.turnBank);
+  }
   if (f.cover) expect(covered, "the second airspeed sensor never took over");
   // In the air throughout, whatever a sensor said (H-AGL-3).
   expect(!grounded, "the air-ground state went to the ground in flight");
@@ -193,13 +221,16 @@ bool gpsAltitude() { return shown.gpsAlt; }
 // the limits of a panel with one of each sensor, kept in docs/certification/safety/failures.md.
 
 // ---- Attitude -------------------------------------------------------------------------------------
+// The panel's own sensor as the only source: on a pod with no gyro or magnetometer, as MK1 is.
 void attSilent() {
+  simSensors.podHasGyro = false;
   run({.name = "flt-att-silent", .which = &SimFaults::attitude, .alert = "ATTITUDE FAIL", .alertWithin = 3,
    .shows = noAttitude, .showsWithin = 1, .back = attitude, .backWithin = 4});
 }
 // Proves SNS-170.
 // The sensor repeats itself: found within a second and treated as silent.
 void attFrozen() {
+  simSensors.podHasGyro = false;
   run({.name = "flt-att-frozen", .which = &SimFaults::attitudeFrozen, .alert = "ATTITUDE FAIL", .alertWithin = 4,
    .shows = noAttitude, .showsWithin = 2, .back = attitude, .backWithin = 4});
 }
@@ -208,10 +239,12 @@ void attFrozen() {
 // pitch lags a climb by the filter's 8 s with nothing to compare it to. The attitude is never taken away,
 // so there is no coming back to ask for: the monitors hold again 15 s after.
 void gyroZero() {
+  simSensors.podHasGyro = false;
   run({.name = "flt-gyro-zero", .which = &SimFaults::gyroZero, .alert = "ATT DISAGREE", .alertWithin = 55,
    .wrong = {"truth bank", "truth pitch"}});
 }
 void gyroAxis() {
+  simSensors.podHasGyro = false;
   run({.name = "flt-gyro-axis", .which = &SimFaults::gyroAxis, .alert = "ATT DISAGREE", .alertWithin = 55,
    .wrong = {"truth bank", "truth pitch"}});
 }
@@ -221,6 +254,7 @@ void gyroAxis() {
 // while the error grows, up to 13 degrees: the rates must be refused for 4 s, on a 2 s average too, which
 // is what keeps a rough day's gusts from being taken for this (AttitudeFilter::beyond). It was 12 with 3 s.
 void gyroDrift() {
+  simSensors.podHasGyro = false;
   run({.name = "flt-gyro-drift", .which = &SimFaults::gyroDrift, .alert = "ATTITUDE FAIL", .alertWithin = 15,
    .shows = noAttitude, .showsWithin = 14, .back = attitude, .backWithin = 12, .wrong = {"truth pitch"},
    .never = {"PITCH DOWN", "PITCH HIGH", "PITCH UP", "STALL", "UNUSUAL ATTITUDE"}, .worstPitch = 14});
@@ -228,12 +262,130 @@ void gyroDrift() {
 // The sensor restarts itself: 0.3 s without it, and its attitude found again from the start (the simulator's
 // sensor says it restarted, which is the reset's own path, not the gap's).
 void attRestart() {
+  simSensors.podHasGyro = false;
   run({.name = "flt-att-restart", .which = &SimFaults::attitudeRestart, .back = attitude, .backWithin = 1,
    .quiet = true, .clearsItself = true});
 }
 // The compass turned 20 degrees: only a turn tells it from a crosswind.
 void compassTurned() {
+  simSensors.podHasGyro = false;
   run({.name = "flt-compass", .which = &SimFaults::compass, .shows = headingDoubted, .showsWithin = 100,
+   .wrong = {"truth hdg", "hdg disagree"}, .rearm = 60});
+}
+
+// ---- The two sources of attitude, and of heading (AttitudeChain.h) -----------------------------------
+bool chipIs(const char* text) {
+  FlightChips c = flightChips(shown);
+  for (const char* f : {c.attitudeSource, c.compassSource})
+    if (f && !strcmp(f, text)) return true;
+  return false;
+}
+bool onPod() { return attitude() && attitudeChain.source == AttitudeChain::Pod && !flightChips(shown).attitudeSource; }
+bool onPanel() { return attitude() && attitudeChain.source == AttitudeChain::Panel; }
+bool markedPanel() { return onPanel() && chipIs("PANEL ATT"); }
+bool markedNoBackup() { return attitudeChain.source == AttitudeChain::Pod && attitude() && chipIs("NO ATT BACKUP"); }
+bool podCompassInUse() { return attitudeChain.compass == AttitudeChain::Pod && !flightChips(shown).compassSource; }
+bool markedPanelCompass() { return attitudeChain.compass == AttitudeChain::Panel && chipIs("PANEL COMPASS"); }
+// The pod's gyro silent, or repeating itself: the panel's sensor at once, with never a moment without a horizon
+// and no alert, marked after five seconds; the pod's again three seconds after it is back.
+// Proves SNS-185.
+void podGyroSilent() {
+  run({.name = "flt-pod-gyro", .which = &SimFaults::podGyro, .shows = markedPanel, .showsWithin = 7, .back = onPod,
+   .backWithin = 10, .quiet = true, .worstPitch = 3, .always = attitude});
+}
+void podGyroFrozen() {
+  run({.name = "flt-pod-frozen", .which = &SimFaults::podGyroFrozen, .shows = markedPanel, .showsWithin = 8, .back = onPod,
+   .backWithin = 10, .quiet = true, .worstPitch = 3, .always = attitude});
+}
+// Proves SNS-186.
+// The pod's gyro with a roll that is not there. The two part, GPS says which, and the pod's is doubted: not drawn,
+// and marked. The bank is wrong while it is found.
+void podGyroDrift() {
+  run({.name = "flt-pod-drift", .which = &SimFaults::podGyroDrift, .shows = onPanel, .showsWithin = 20,
+   .wrong = {"truth bank"}, .rearm = 30, .quiet = true, .always = attitude});
+}
+// A second or so without a horizon, no more: with no backup, a hole in the pod's link takes it away until the next
+// frame. Longer is a failure.
+bool attitudeButHoles() {
+  static float goneFrom = NAN;
+  if (attitude()) goneFrom = NAN;
+  else if (!isfinite(goneFrom)) goneFrom = now_s();
+  return attitude() || now_s() - goneFrom < 1.3f;
+}
+// The panel's own sensor failing each way it can, with the pod's drawn: nothing changes on the horizon and
+// nothing is said, as nothing drawn is wrong, but that there is no backup now is marked.
+void backupSilent() {
+  run({.name = "flt-backup-silent", .which = &SimFaults::attitude, .shows = markedNoBackup, .showsWithin = 7,
+   .back = onPod, .backWithin = 6, .quiet = true, .worstPitch = 3, .always = attitudeButHoles});
+}
+void backupFrozen() {
+  run({.name = "flt-backup-frozen", .which = &SimFaults::attitudeFrozen, .shows = markedNoBackup, .showsWithin = 8,
+   .back = onPod, .backWithin = 6, .quiet = true, .worstPitch = 3, .always = attitudeButHoles});
+}
+// Proves SNS-187.
+// Those that were found only by the wrong horizon they drew, a turn later (flt-gyro-zero, flt-gyro-axis): found
+// by the pod's now, and never drawn.
+void backupZero() {
+  run({.name = "flt-backup-zero", .which = &SimFaults::gyroZero, .shows = markedNoBackup, .showsWithin = 60,
+   .rearm = 30, .quiet = true, .worstPitch = 3, .always = attitudeButHoles});
+}
+void backupAxis() {
+  run({.name = "flt-backup-axis", .which = &SimFaults::gyroAxis, .shows = markedNoBackup, .showsWithin = 60,
+   .rearm = 30, .quiet = true, .worstPitch = 3, .always = attitudeButHoles});
+}
+void backupDrift() {
+  run({.name = "flt-backup-drift", .which = &SimFaults::gyroDrift, .shows = markedNoBackup, .showsWithin = 20,
+   .rearm = 30, .quiet = true, .worstPitch = 3, .always = attitudeButHoles});
+}
+// Both gone: ATTITUDE FAIL, no horizon, and the turn from GPS, near the aircraft's own bank all through the turn
+// and the climb. The horizon again with the first of them back.
+bool gpsTurnShown() { return !shown.att && gpsTurn.known(); }
+// Proves SNS-188.
+void bothSilent() {
+  run({.name = "flt-att-both", .which = &SimFaults::podGyro, .alert = "ATTITUDE FAIL", .alertWithin = 14, .shows = gpsTurnShown,
+   .showsWithin = 12, .back = attitude, .backWithin = 4, .alertTimes = 1,
+   .line = "No attitude \xC2\xB7 fly the standby or centre the bar", .also = &SimFaults::attitude, .alsoAfter = 10,
+   .always = gpsTurnShown, .alwaysAfter = 2, .turnBank = 8});
+}
+// The panel's lying and the pod's gone: the one that was doubted is not a backup. No horizon rather than a wrong
+// one (the panel's gyro has been reading zero for a minute, through a turn, when the pod's goes).
+bool noHorizon() { return !shown.att; }
+void doubtedIsNoBackup() {
+  run({.name = "flt-att-doubted", .which = &SimFaults::gyroZero, .alert = "ATTITUDE FAIL", .alertWithin = 90, .shows = noHorizon,
+   .showsWithin = 82, .rearm = 30, .also = &SimFaults::podGyro, .alsoAfter = 80, .always = noHorizon, .alwaysAfter = 1});
+}
+// Both gone and the GPS too: nothing is known of the turn, and no bar is drawn.
+bool nothingShown() { return !shown.att && !gpsTurn.known(); }
+void bothAndGps() {
+  simSensors.podHasGyro = false;
+  run({.name = "flt-att-gps", .which = &SimFaults::attitude, .alert = "ATTITUDE FAIL", .alertWithin = 4, .shows = nothingShown,
+   .showsWithin = 13, .back = attitude, .backWithin = 4, .wrong = {"truth dr"}, .also = &SimFaults::gps, .alsoAfter = 10, .always = nothingShown,
+   .alwaysAfter = 3});
+}
+// Proves SNS-194.
+// The two apart with no GPS to say which is wrong: said, with the advice that is left, and neither is taken away.
+void attDiffer() {
+  run({.name = "flt-att-differ", .which = &SimFaults::gps, .alert = "ATT DISAGREE", .alertWithin = 30,
+   .wrong = {"truth bank", "truth pitch", "truth dr", "truth hdg"}, .rearm = 40,
+   .line = "Pod and panel differ \xC2\xB7 fly the standby", .also = &SimFaults::podGyroDrift, .alsoAfter = 10});
+}
+// The weak link of a real installation, a second at a time without a word: the panel's own through each hole, the
+// horizon never gone, and nothing marked or said.
+bool unmarked() { return attitude() && !flightChips(shown).attitudeSource; }
+void podHoles() {
+  run({.name = "flt-pod-holes", .which = &SimFaults::holes, .quiet = true, .worstPitch = 3, .always = unmarked});
+}
+// Proves SNS-189.
+// The pod's magnetometer silent: the panel's compass, marked, with the heading never off.
+void podCompassSilent() {
+  run({.name = "flt-pod-compass", .which = &SimFaults::podCompass, .shows = markedPanelCompass, .showsWithin = 7,
+   .back = podCompassInUse, .backWithin = 8, .quiet = true});
+}
+// Proves SNS-190.
+// It is turned 20 degrees by something on the pod: GPS leaves it out, and the panel's, which GPS agrees with, is
+// taken in its place. Like flt-compass, only a turn tells it from a crosswind.
+void podCompassTurned() {
+  run({.name = "flt-pod-compass-turned", .which = &SimFaults::podCompassTurned, .shows = markedPanelCompass, .showsWithin = 130,
    .wrong = {"truth hdg", "hdg disagree"}, .rearm = 60});
 }
 
@@ -485,6 +637,21 @@ void faultFlights(Add add) {
   add("flt-gyro-drift", gyroDrift);
   add("flt-att-restart", attRestart);
   add("flt-compass", compassTurned);
+  add("flt-pod-gyro", podGyroSilent);
+  add("flt-pod-frozen", podGyroFrozen);
+  add("flt-pod-drift", podGyroDrift);
+  add("flt-backup-silent", backupSilent);
+  add("flt-backup-frozen", backupFrozen);
+  add("flt-backup-zero", backupZero);
+  add("flt-backup-axis", backupAxis);
+  add("flt-backup-drift", backupDrift);
+  add("flt-att-both", bothSilent);
+  add("flt-att-doubted", doubtedIsNoBackup);
+  add("flt-att-gps", bothAndGps);
+  add("flt-att-differ", attDiffer);
+  add("flt-pod-holes", podHoles);
+  add("flt-pod-compass", podCompassSilent);
+  add("flt-pod-compass-turned", podCompassTurned);
   add("flt-gps-silent", gpsSilent);
   add("flt-gps-jammed", gpsJammed);
   add("flt-gps-spoof", gpsSpoof);

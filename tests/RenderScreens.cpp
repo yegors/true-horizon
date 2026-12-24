@@ -33,6 +33,7 @@ bool selectPod(const char* id) {
 bool requestPitotZero() {
   return true;
 }
+void doubtPodAirspeed(bool) {}
 // The phone link's random numbers (PhoneLink.h): the same every run here, so what is drawn and
 // checked does not change. Only the panel's own are secret.
 uint32_t phoneRandom() {
@@ -6480,6 +6481,8 @@ void compareWithTruth(const char* when, bool laser) {
               "%s: laser height %.0f (%s), truth %.0f", when, s.agl.feet, s.aglWord, flight.height / flight.foot);
 }
 void simulatorSensorChecks() {
+  // The panel's own sensor, on a pod with none: the two together are flown in tests/flights/Faults.h.
+  simSensors.podHasGyro = false;
   int before = failures;
   Mount kept = mount;
   mount = Mount{};
@@ -6831,7 +6834,7 @@ void simulatorSensorChecks() {
     paint();
     std::vector<std::string> seen = textsDrawn();
     assert(std::count(seen.begin(), seen.end(), "Simulated pod") == 1 && targetFor(ForgetPod, -1) < 0);
-    assert(rowValue(seen, "Pod battery") == "Good" && rowValue(seen, "Protocol") == "v7");
+    assert(rowValue(seen, "Pod battery") == "Good" && rowValue(seen, "Protocol") == "v8");
     save("settings-pod-simulated");
     tab = SystemsTab, systemRow = podPowerRow;
     paint();
@@ -6864,6 +6867,7 @@ void attitudeCrossCheck() {
   Mount kept = mount;
   mount = Mount{};
   flight.ground = 0;
+  simSensors.podHasGyro = false;
   startSim(43.62, -79.40, 3000, 30);
   flight.setWind(250, 35);
   flight.gustiness = 2;  // Moderate: three times the simulator's usual.
