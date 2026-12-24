@@ -1660,17 +1660,6 @@ const scenes = [
     } },
   // The final is five miles long. The tour flies up to its start, then cuts to the last mile. It begins well
   // outside the final fix (4.8 NM): close to it, the panel adds a point to join at, behind the aircraft.
-  { name: "Both gyros fail", tag: "Sensors", at: [47.475, -121.80, 4200, 110], length: 36,
-    text: "A steady right turn. The pod’s gyro draws the horizon.",
-    // The turn is held by the aircraft's own bank, as the panel has none to give once both are gone.
-    fly: (t, s) => {
-      const say = text => caption("Both gyros fail", text, `Tour · ${tour.at + 1} of ${scenes.length}`);
-      once(s, "pod", t > 6, () => { fail("Pod gyro", "Goes silent"); say("The pod’s gyro has failed. The panel’s took over, and the horizon stayed. PANEL ATT says which is in use."); });
-      once(s, "panel", t > 15, () => { fail("Panel gyro", "Goes silent"); say("Now the panel’s has failed too. No horizon is drawn, but GPS still knows the turn."); });
-      once(s, "centre", t > 23, () => say("Centre the bar and the turn stops."));
-      once(s, "mend", t > 30, () => { mend(); say("Both gyros back, and the horizon with them."); });
-      return { bank: t < 2 || t > 23 ? 0 : 22, alt: 4200 };
-    } },
   { name: "RNAV 14R, Boeing Field", tag: "Approach", at: [...onFinal(6.3), 1600, FINAL], length: 55, taps: [[9, 78, 446]],
     text: "The brief read off the plate, its profile, then the director down the path. The tour cuts to the last mile for the minimums and the missed approach.",
     fly: (t, s) => {
@@ -1705,20 +1694,6 @@ const scenes = [
 ];
 function once(state, key, when, run) {
   if (when && !state[key]) { state[key] = true; run(); }
-}
-// A fault the tour sets, by its name and what it does in the panel's list; mended when its scene is left.
-const failed = [];
-function fail(name, does) {
-  const f = faults.find(f => f.name === name && f.bad === does);
-  if (!f) return;
-  panel.set(f.id, 1);
-  failed.push(f.id);
-  sync();
-}
-function mend() {
-  if (!failed.length) return;
-  for (const id of failed.splice(0)) panel.set(id, 0);
-  sync();
 }
 // The simulator's own presets (WebPanel.cpp simulatorScene), the ones that raise an alert.
 const upsets = [
@@ -1870,7 +1845,6 @@ function startScene(i, here = false) {
   tour.at = (i + scenes.length) % scenes.length;
   tour.started = performance.now();
   tour.state = {};
-  mend();
   const s = scenes[tour.at];
   if (here) lastScene = s;  // Already there: flown since power-on, so no cut.
   else place(s);
@@ -1904,7 +1878,6 @@ const TOUCH = matchMedia("(hover: none)").matches;
 function stopTour() {
   if (!tour.on) return;
   tour.on = false;
-  mend();
   caption("", "", "Free flight");
   $("tour").setAttribute("aria-pressed", "false");
   $("tour-label").textContent = "Play the tour";

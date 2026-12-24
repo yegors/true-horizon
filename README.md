@@ -8,7 +8,7 @@ A five-inch panel, a wireless sensor pod and an Android companion.</p>
 <h3 align="center"><a href="https://true.aero/#fly">Fly the simulator at true.aero</a></h3>
 
 <p align="center">The browser runs the panel firmware through WebAssembly.<br>
-Explore eight scenarios around Seattle, from an engine failure to both gyros failing in a turn.</p>
+Explore seven scenarios around Seattle, from an engine failure to an approach at Boeing Field.</p>
 
 <p align="center">
 <a href="#get-started">Get started</a> ·

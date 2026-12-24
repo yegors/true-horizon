@@ -243,16 +243,16 @@ def assemble(app):
 
 
 def assemble_nxi(local_charts):
-    """The G1000 NXi simulator (sim-nxi/) at /g1000nxi-sim/, built by its own script into .build/web."""
+    """The G1000 NXi simulator (sim-nxi/) at /g1000nxi-sim/, built by its own script into .build/web. For a local
+    build only: --deploy leaves it out."""
     script = os.path.join(ROOT, "sim-nxi", "build.py")
     if not os.path.exists(os.path.join(ROOT, "sim-nxi", "node_modules", ".bin", "esbuild")):
         say("No sim-nxi/node_modules (npm install in sim-nxi): the site goes without /g1000nxi-sim/")
-        return False
+        return
     command = [sys.executable, script]
     if not local_charts:
         command.append("--no-local-charts")
     run(command, "The G1000 NXi simulator")
-    return True
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -299,7 +299,7 @@ def deploy():
 def check_publish_inputs():
     """A local build may include work in progress. Never deploy from one."""
     run([sys.executable, os.path.join(ROOT, "tools", "check_private.py"), "--staged"], "Privacy check")
-    paths = ["web/site", "web/data", "sim-nxi/site", "sim-nxi/data", "app/android/app/src/main/assets"]
+    paths = ["web/site", "web/data", "app/android/app/src/main/assets"]
     # No --exclude-standard here. An ignored file in a copied directory is private too.
     if subprocess.check_output(["git", "ls-files", "--others", "-z", "--", *paths], cwd=ROOT):
         sys.exit("Untracked files in public asset folders. Deploy from a clean checkout.")
@@ -333,10 +333,10 @@ def main():
     if args.refresh:
         refresh(args)
     assemble(app)
-    if not assemble_nxi(local_charts=not (args.deploy or args.check)) and args.deploy:
-        sys.exit("Not deploying without /g1000nxi-sim/: npm install in sim-nxi first")
     if args.deploy:
         deploy()
+    else:
+        assemble_nxi(local_charts=not args.check)
     if args.serve:
         serve(args.port)
 
