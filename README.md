@@ -97,7 +97,7 @@ You can run the checks and review the gaps.
 | **Flight comparison** | [Compare two revisions](docs/guides/testing.md#repository-checks) to see which alerts, callouts and guidance modes changed. |
 | **Mutation testing** | Bugs put into the code on purpose, to find the ones every check would miss. |
 | **Safety assessment** | Review [hazards](docs/certification/safety/hazards.md), [failures](docs/certification/safety/failures.md) and [common causes](docs/certification/safety/common-cause.md). |
-| **Road tests** | [Aggregate results from three drives](docs/certification/drives.md) include failures and unresolved questions. |
+| **Road tests** | [Aggregate results from nine drives](docs/certification/drives.md) include failures and unresolved questions. No drive passed every limit. |
 
 The project has no flight trials, approvals or demonstrated compliance with the DO-178C airborne software standard. [Certification progress](docs/certification/README.md) tracks the outstanding work.
 
