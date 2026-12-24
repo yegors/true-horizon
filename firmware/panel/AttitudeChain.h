@@ -56,7 +56,7 @@ struct AttitudeChain {
     readPod(pod, podMount, podLevelled, panelUsable && !panelDoubted, now);
     podExpected = podLevelled && (pod.knownSensors & PodLink::Attitude);
     compassExpected = pod.knownSensors & PodLink::Compass;
-    bool panelFresh = panel.poseAt && now - panel.poseAt < panelFreshMs;
+    bool panelFresh = panel.poseAt && since(panel.poseAt, now) < panelFreshMs;
     panelUsable = panelFresh && !panel.aligning;
     Rotation panelPose = panel.rawPose * mount.correction();
     judge(panel, panelPose, gpsBank, gpsPath, slipDeg, now);
@@ -122,7 +122,7 @@ struct AttitudeChain {
     r.mounting = podMount.correction();
     r.pose = cabin.rawPose * mount.correction() * r.mounting.inverse();
     for (int i = 0; i < 3; i++) r.field[i] = r.raw[i] = podField[i];
-    r.fieldAt = r.rawAt = podFieldAt;
+    r.fieldAt = r.rawAt = podFieldAt;  // Dated in readPod, never ahead.
     r.quality = 1;  // As measured: an estimate until a swing or the world's field has vouched for it.
     return r;
   }
@@ -164,11 +164,14 @@ struct AttitudeChain {
   float podBankSlow = NAN, panelBankSlow = NAN, podPitchSlow = NAN, panelPitchSlow = NAN;
   uint32_t slowAt = 0;
 
+  // How long ago. The radio's task dates a frame on the other core, and may be a millisecond ahead of the `now` this
+  // step began with: that is no age, not the 49 days it wraps to, which handed the horizon to the backup.
+  static uint32_t since(uint32_t at, uint32_t now) { return int32_t(now - at) > 0 ? now - at : 0; }
   static Rotation rotated(const Rotation& q, const float v[3]) { return rotateVector(q, v[0], v[1], v[2]); }
 
   void readPod(const PodStatus& pod, const Mount& podMount, bool levelled, bool backup, uint32_t now) {
     const PodLink::AttitudeFrame& f = pod.attitude;
-    bool fresh = pod.attitudeAt && now - pod.attitudeAt < (backup ? podFreshMs : podAloneMs);
+    bool fresh = pod.attitudeAt && since(pod.attitudeAt, now) < (backup ? podFreshMs : podAloneMs);
     if (pod.attitudeFrames != seenFrames && pod.attitudeAt) {
       unsigned came = pod.attitudeFrames - seenFrames;
       seenFrames = pod.attitudeFrames;
@@ -189,7 +192,7 @@ struct AttitudeChain {
       podForce[0] = a.x, podForce[1] = a.y, podForce[2] = a.z;
       if (f.flags & PodLink::FieldGood) {
         for (int i = 0; i < 3; i++) podField[i] = f.field[i] * .01f;
-        podFieldAt = pod.attitudeAt;
+        podFieldAt = now - since(pod.attitudeAt, now);
       }
       if (f.flags & PodLink::AttitudeGood) poses.add(pod.attitudeAt, podPose);
     }
@@ -280,7 +283,7 @@ struct AttitudeChain {
 
   void fromPod(CabinImu& out, const Mount& mount, uint32_t now, float dt) {
     // Carried on by its own rates to now: a frame is some 20 to 60 ms old when it is drawn.
-    float age = fminf(.1f, (now - podPoseAt) * .001f);
+    float age = fminf(.1f, since(podPoseAt, now) * .001f);
     float size = sqrtf(podRate[0] * podRate[0] + podRate[1] * podRate[1] + podRate[2] * podRate[2]), half = size * age / 2;
     float s = size > 1e-6f ? sinf(half) / size : 0;
     Rotation a = podPose * Rotation{podRate[0] * s, podRate[1] * s, podRate[2] * s, cosf(half)};
@@ -307,7 +310,8 @@ struct AttitudeChain {
     out.totalG = totalG;
     out.turnRate = fabsf(turnRate) < .2f ? 0 : turnRate;
     out.along = along;
-    out.poseAt = out.accelAt = out.gyroAt = out.alongAt = podPoseAt;
-    out.turnAt = turning ? podPoseAt : 0;
+    const uint32_t at = now - since(podPoseAt, now);
+    out.poseAt = out.accelAt = out.gyroAt = out.alongAt = at;
+    out.turnAt = turning ? at : 0;
   }
 };
