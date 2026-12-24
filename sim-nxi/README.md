@@ -4,7 +4,7 @@ A browser simulation of the Garmin G1000 NXi as installed in a Diamond DA40 NG: 
 
 It flies the **same simulator** as True Horizon's web panel: `firmware/panel/FlightModel.h`, compiled to WebAssembly with the DA40 NG's engine, fuel and electrics around it (`core/`), over the same Seattle terrain region (`web/data/terrain.bin`). The two systems can therefore be compared on the same flight, in the same air, over the same ground.
 
-Published with the True Horizon pages at `/g1000nxi-sim/`.
+A local build serves it at `/g1000nxi-sim/`. It is not published with the True Horizon pages.
 
 This is an independent simulation for usability research. It is not affiliated with or endorsed by Garmin or Diamond Aircraft, and it is not for flight: the data is not current and the behaviour is not certified.
 
@@ -29,7 +29,7 @@ python sim-nxi/build.py --serve                          # then open http://loca
 python sim-nxi/build.py --watch                          # rebuilds when src/ or site/ change
 ~~~
 
-`build.py` generates the shared state layout from the C++ enums (`src/sim/layout.gen.ts`), compiles `core/SimCore.cpp` with zig from PyPI, bundles `src/` with esbuild, and copies the site, the navigation database, the terrain, the airspace and the charts into `.build/web/g1000nxi-sim`. `python web/build.py` does the same as part of the whole site, and its `--deploy` refuses to publish without the simulator. Tests, `web/build.py --check` and deployments exclude local chart caches. Use `--no-local-charts` to preview that configuration with this simulator alone.
+`build.py` generates the shared state layout from the C++ enums (`src/sim/layout.gen.ts`), compiles `core/SimCore.cpp` with zig from PyPI, bundles `src/` with esbuild, and copies the site, the navigation database, the terrain, the airspace and the charts into `.build/web/g1000nxi-sim`. `python web/build.py` does the same as part of a local build of the whole site; its `--deploy` leaves the simulator out. Tests and `web/build.py --check` exclude local chart caches. Use `--no-local-charts` to preview that configuration with this simulator alone.
 
 The FAA charts are rendered by `tools/charts.py` from the plates True Horizon's pipeline caches under `.build/assets`. That step needs a Python with PyMuPDF and Pillow; without one the build says so and the Charts pages report that no charts are loaded.
 
