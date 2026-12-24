@@ -35,7 +35,7 @@ The set costs roughly $250 to $350, a sum of the prices found with several missi
 The proposed set includes the SCH16T, ISM330DHCX, ICM-45686, LPS22DF, mRo RM3100 and two unbranded RM3100 boards, MS5525DSO and SDP33.
 
 - **The RM3100 went to the pod**, as its heading source: a better choice than the MMC5983MA, with no offset to drift. By the maker rule the cabin's compass then cannot be PNI: it stays the BNO085's, or an MMC5983MA if the BNO085 is retired. The second unbranded RM3100 is a spare, not the cabin's.
-- **"The pod's primary" means heading, not the horizon.** The link runs at about 10 Hz with gaps, too slow to draw a horizon from. The displayed horizon stays on the cabin's IMU, with the pod's gyro as the second source ([Common causes](../certification/safety/common-cause.md#a-second-attitude-source-from-the-pods-gyro)).
+- **"The pod's primary" means the horizon too, since late December 2026.** This page first kept the horizon on the cabin's IMU, as the link ran at about 10 Hz with gaps, too slow to draw from. Version 8 of the link has the pod send its attitude 50 times a second without being asked, and the panel's own sensor takes over within 0.2 s of a gap. So the pod's ICM-45686 and RM3100 are the first source of attitude and heading and the panel's BNO085 the backup of both ([Sensors](../systems/sensors.md#the-attitudes-sources)). It runs in the simulator; no MK1-B sensor has been wired.
 - **The unbranded RM3100s** may not carry genuine PNI parts. The mRo board is the known-genuine one to compare them with.
 - **The airspeed zero:** a table of the bridge's zero against temperature, built in a freezer, is the cheaper first step. The SDP33 then checks it in flight.
 
@@ -100,7 +100,7 @@ Certified and drone practice agree: separate channels, compared, not one filter 
 
 - **Cabin channel.** `Ahrs.h` runs once per IMU. The display takes the better IMU's; the other is a hot spare and an in-box monitor, its raw rates compared after turning both into one frame.
 - **Pod channel.** The planned GPS-free filter on the pod's first IMU, with the second as its in-box monitor. Its health word carries each IMU's self-test, clipping counts and the in-box difference.
-- **The panel's monitor** keeps what is designed: rates per axis, bank and pitch, GPS bank as a third vote, **POD ATT** when GPS sides with the pod. This research adds four things:
+- **The panel's monitor** compares bank and pitch, with GPS bank as a third vote; rates per axis are designed and not built. This research adds four things:
   1. An allowance for the link's timing skew: 20 ms at 100 °/s is already 2°.
   2. An allowance for the wing bending and twisting at the tip, where MK2 would hang.
   3. Thresholds that grow with the manoeuvre, as AC 23.1311-1C's heading comparator does: 6° level, 6° plus half the bank, 12° beyond 6° of bank ([AC 23.1311-1C](https://www.faa.gov/sites/faa.gov/files/2022-11/AC23.1311-1C.pdf)).

@@ -55,6 +55,7 @@ inline uint8_t publishPodReply(PodStatus& state, const PodLink::PodClock& clock,
     state.receivedAt = 0;
     state.sessionAt = received;
     state.sessionSensors = 0;
+    state.attitudeAt = state.attitudeHeardAt = 0;
   }
   state.zero.observe(reply.zeroId);
   if (advanced) {
@@ -78,4 +79,22 @@ inline uint8_t publishPodReply(PodStatus& state, const PodLink::PodClock& clock,
     ++state.samples;
   }
   return state.knownSensors;
+}
+
+// One frame of the pod's attitude into the status: from the pod this link's replies come from, newer than the
+// last, and only once its clock is known, so its age is.
+inline bool publishPodAttitude(PodStatus& state, const PodReplies& replies, const PodLink::AttitudeFrame& frame,
+                               uint32_t received) {
+  if (!PodLink::valid(frame) || !replies.haveBoot || frame.boot != replies.boot || !replies.clock.synced) return false;
+  if (state.attitudeHeardAt && received - state.attitudeHeardAt < 2000 &&
+      int16_t(frame.sequence - state.attitude.sequence) <= 0)
+    return false;
+  uint32_t at = replies.clock.toCabin(frame.sampleMs);
+  if (int32_t(at - received) > 0) at = received;  // The clocks agree to a few milliseconds: never from ahead.
+  if (received - at > 500) return false;
+  state.attitude = frame;
+  state.attitudeAt = at ? at : 1;
+  state.attitudeHeardAt = received ? received : 1;
+  ++state.attitudeFrames;
+  return true;
 }

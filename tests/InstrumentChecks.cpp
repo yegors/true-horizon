@@ -271,9 +271,10 @@ int main() {
   assert(clock.bestRtt == 8 && clock.toCabin(5800) == 6004);
 
   // Proves part of SNS-096.
-  // Protocol v7 wire format and validation.
+  // Protocol v8 wire format and validation.
   static_assert(sizeof(PodLink::Request) == 12 && sizeof(PodLink::Reply) == 132, "wire format");
-  static_assert(offsetof(PodLink::Reply, board) == 112 && PodLink::version == 7, "the MK1-B's block is version 7's");
+  static_assert(offsetof(PodLink::Reply, board) == 112 && PodLink::version == 8, "the MK1-B's block is where version 7 put it");
+  static_assert(sizeof(PodLink::AttitudeFrame) == 44, "the attitude's frame is version 8's");
   static_assert(int(AirspeedPair::None) == PodLink::AirNone && int(AirspeedPair::Both) == PodLink::AirBoth &&
                     int(AirspeedPair::FirstAlone) == PodLink::AirFirstAlone &&
                     int(AirspeedPair::SecondAlone) == PodLink::AirSecondAlone &&
@@ -338,7 +339,7 @@ int main() {
     b.board.airState = 0, b.board.hardware = 2;
     assert(!PodLink::valid(b));
   }
-  wire.sensors = 16;
+  wire.sensors = 64;  // No such sensor.
   assert(!PodLink::valid(wire));
   // Proves part of SNS-070.
   // The SHT41 out in the air: a reading inside its range, humidity at most 100 %.

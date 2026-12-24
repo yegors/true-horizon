@@ -307,6 +307,24 @@ const shots = {
     s.fly(+(process.env.ROLL || 1), climb(10));
     s.save("bugs");
   },
+  // A right turn with the pod's gyro failed, on the panel's own; then with both failed, on GPS's turn alone.
+  async gyros() {
+    const s = await boot();
+    const fault = (name, does) => {
+      for (let i = 0; i < s.p.get(148); i++) if (s.text(150 + i) === name && s.text(250 + i) === does) return s.p.set(150 + i, 1);
+      throw new Error(`the panel lists no fault "${name}: ${does}"`);
+    };
+    s.at(47.475, -121.80, 4200, 110);
+    s.cmd("F");
+    s.hold = { bank: 22, alt: 4200 };
+    s.fly(6, s.hold);
+    fault("Pod gyro", "Goes silent");
+    s.fly(7, s.hold);  // PANEL ATT comes after 5 s.
+    s.save("panel-att");
+    fault("Panel gyro", "Goes silent");
+    s.fly(4, s.hold);
+    s.save("gps-turn");
+  },
   // The pages behind the menu, as the panel draws them in the air: Settings' groups and the simulator's page.
   async pages() {
     const s = await boot();

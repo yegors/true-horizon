@@ -40,6 +40,8 @@ PICTURES = [
     (".build/stills/page-blackbox.png", "page-blackbox", 800),
     (".build/stills/page-storage.png", "page-storage", 800),
     (".build/stills/page-simulator.png", "page-simulator", 800),
+    (".build/stills/panel-att.png", "panel-att", 800),
+    (".build/stills/gps-turn.png", "gps-turn", 800),
     (".build/stills/denali.png", "denali", 800),
     (".build/stills/canyon.png", "canyon", 800),
     # Each alert's first frame, flown by the end-to-end flights over the full terrain store (tools/flights.sh).

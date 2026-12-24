@@ -18,6 +18,7 @@ volatile uint32_t stationChangedAt;
 volatile uint32_t droppedAt;  // The last time the radio reported it was not, or no longer, joined.
 volatile int firstDropReason, lastDropReason;
 volatile bool trace;
+volatile bool airspeedDoubted;  // For the pod's attitude filter: doubtPodAirspeed.
 
 // A joined link is kept through silence: a short fade then ends the moment replies return,
 // with the same clock sync and no new association. The link is left only when the radio
@@ -77,18 +78,35 @@ struct Link {
   PodReplies replies;  // Clock, session and sampler progress (PodReplies.h, shared with the simulator).
   uint8_t saved = 0;
   uint32_t lastStoreTry = 0;
+  mutable bool streams = false;  // The pod sends its attitude (PodLink::AttitudeFrame).
   String key;
 };
 
 enum class Answer { None, Valid, Invalid };
 
+// One frame of the pod's attitude, taken between the replies.
+void takeAttitude(WiFiUDP& udp, const Link& link) {
+  PodLink::AttitudeFrame frame{};
+  bool whole = udp.read(reinterpret_cast<uint8_t*>(&frame), sizeof(frame)) == int(sizeof(frame));
+  udp.clear();
+  if (!whole) return;
+  uint32_t received = millis();
+  portENTER_CRITICAL(&lock);
+  if (generation == link.revision && publishPodAttitude(state, link.replies, frame, received)) link.streams = true;
+  portEXIT_CRITICAL(&lock);
+}
+
 // Wait up to 240 ms for the reply to this request. Other datagrams are dropped.
-Answer awaitReply(WiFiUDP& udp, IPAddress gateway, const PodLink::Request& request, uint32_t revision,
+Answer awaitReply(WiFiUDP& udp, IPAddress gateway, const PodLink::Request& request, const Link& link,
                   uint32_t sent, PodLink::Reply& reply) {
   do {
     int size = udp.parsePacket();
     if (size) {
       bool fromPod = udp.remoteIP() == gateway && udp.remotePort() == PodLink::port;
+      if (fromPod && size == int(sizeof(PodLink::AttitudeFrame))) {
+        takeAttitude(udp, link);
+        continue;
+      }
       reply = {};
       int n = udp.read(reinterpret_cast<uint8_t*>(&reply), sizeof(reply));
       udp.clear();
@@ -97,8 +115,8 @@ Answer awaitReply(WiFiUDP& udp, IPAddress gateway, const PodLink::Request& reque
       if (reply.request.magic != request.magic || reply.request.challenge != request.challenge) continue;
       return PodLink::valid(reply) ? Answer::Valid : Answer::Invalid;
     }
-    delay(10);
-  } while (current(revision) && millis() - sent < 240);
+    delay(link.streams ? 3 : 10);  // An attitude comes every 20 ms, and waits for no longer than this.
+  } while (current(link.revision) && millis() - sent < 240);
   return Answer::None;
 }
 
@@ -174,14 +192,15 @@ void stream(const char* id, uint32_t revision) {
   uint32_t answeredAt = millis(), signalAt = answeredAt - 1000;
   while (listening && current(revision) && WiFi.status() == WL_CONNECTED && millis() - answeredAt < abandonMs) {
     uint32_t sent = millis();
-    PodLink::Request request{PodLink::magic, esp_random(), outgoingZero(sent), {}};
+    PodLink::Request request{PodLink::magic, esp_random(), outgoingZero(sent),
+                             uint8_t(airspeedDoubted ? PodLink::AirspeedDoubted : 0), {}};
     // Not without room for it (RadioRoom.h): the reply is then waited out and the pod asked again.
     if (radioroom::has(radioroom::forPod) && udp.beginPacket(gateway, PodLink::port)) {
       udp.write(reinterpret_cast<const uint8_t*>(&request), sizeof(request));
       udp.endPacket();
     }
     PodLink::Reply reply;
-    Answer answer = awaitReply(udp, gateway, request, revision, sent, reply);
+    Answer answer = awaitReply(udp, gateway, request, link, sent, reply);
     if (answer == Answer::Valid) {
       answeredAt = millis();
       // The signal, once a second, for the log: a link that fades is told from a pod that restarts by it.
@@ -197,7 +216,13 @@ void stream(const char* id, uint32_t revision) {
       if (!state.firstReplyAt) state.firstReplyAt = millis();  // Written by this task only.
     }
     if (answer == Answer::Invalid) markIncompatible(revision);
-    delay(20);
+    // The pause before the next request. A pod that sends its attitude is heard through it.
+    for (uint32_t paused = millis(); millis() - paused < 20;) {
+      if (link.streams && udp.parsePacket() == int(sizeof(PodLink::AttitudeFrame)) && udp.remoteIP() == gateway &&
+          udp.remotePort() == PodLink::port)
+        takeAttitude(udp, link);
+      delay(link.streams ? 3 : 20);
+    }
   }
   udp.stop();
   WiFi.disconnect(false, false, 250);
@@ -311,6 +336,10 @@ bool requestPitotZero() {
   if (ok) state.zero.start(state.reply.zeroId, millis());
   portEXIT_CRITICAL(&lock);
   return ok;
+}
+
+void doubtPodAirspeed(bool doubted) {
+  airspeedDoubted = doubted;
 }
 
 void tracePodRadio(bool on) {

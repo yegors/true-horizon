@@ -27,7 +27,7 @@ Four checks compare one source with another, and each rule is on its system's pa
 | **The panel's one bus** | The cabin pressure sensor, the touch, the backlight, the battery report, the speaker's amplifiers, the light sensor | A stuck bus can take all six, and may stall the drawing loop that reads them | Nothing | A time limit on the bus and a reset when it sticks; the pressure sensor on a bus of its own in the panel's own hardware |
 | **The one GPS receiver** | Position, track, the map, synthetic vision, the terrain alerts, the approach path, the time and date. And it is the referee for attitude, for the static vote, for the altimeter and for airspeed. It also tells the panel that it is flying, and steadies the attitude filter at low speed | The position and all four checks' referee together. A receiver that is wrong with no flag misleads the position and can turn the votes | The receiver's own flags for no fix, jamming and spoofing. The attitude check stands down on them; the other three do not look | A second attitude source, so attitude no longer needs GPS. The receiver's own accuracy and integrity figures as a gate. A second opinion on position from the phone's own receiver, compared and never shown. The interference flags read by all four checks |
 | **The cabin pressure sensor** | The stand-in altitude, the static comparison, and the pressure for true airspeed, so also the learned wind, the airspeed check and the glide | The stand-in and the check of the primary together; quietly, the airspeed check | Its age limit, which blanks nothing while the pod's static is on the tape | A notice when the static comparison has no partner; a second static sensor on the pod's board; true airspeed from the pod's own static pressure |
-| **The attitude sensor chip** | Attitude, turn rate, slip, load and the compass heading. The heading feeds the learned wind and dead reckoning | Attitude and heading together | **ATT DISAGREE** for bank; the heading's tags | The pod's gyro and its magnetometer, on another chip in another place |
+| **The attitude sensor chip** | Attitude, turn rate, slip, load and the compass heading. The heading feeds the learned wind and dead reckoning | Attitude and heading together | **ATT DISAGREE** for bank; the heading's tags | The pod's gyro and its magnetometer, on another chip in another place: built in the panel and the simulator, not run on a real pod |
 | **The pod: one bus, one processor, one battery** | Static, airspeed, outside air on the bus; the laser beside them | All of the pod's readings | Their ages; the cabin sensor stands in for static | The pod's battery level and restart cause in its reply; a watchdog in the pod; nothing stands in for airspeed |
 | **The pod link** | Every reading from the pod | Airspeed, the laser and the primary static together | **POD LOST**; the cabin sensor for altitude | Nothing replaces the link. A wired link is an option under [readiness](../readiness.md) D-3 |
 | **The terrain store** | Synthetic vision, the terrain alerts, the height above ground when the laser has no return, the glide's reach, the map's profile | A wrong store is wrong in all five, and they agree with each other | The store's description is checked when loaded. The laser is an independent height when it measures | A checksum on every block, checked as it is read; the laser's height compared with the store's when both are good, as a check on the store and on the position at once |
@@ -44,13 +44,15 @@ The pattern in the table: the checks are real, and nearly all of them end at the
 
 ## A second attitude source from the pod's gyro
 
-The pod board's revision B carries a second gyro and accelerometer, an ICM-42688-P, and a magnetometer, with no firmware yet ([the pod board](../../../hardware/pod-board/README.md)). This is how it should be used so that it shares as little as possible with the cabin's attitude. Which parts, from which makers, and what the comparison should allow for: [Better sensors](../../design/sensor-hardware.md). It is the design for [readiness](../readiness.md) row C-3.
+**Built in late December 2026, with the order turned round: the pod's attitude is the first source and the panel's the backup.** The rules are in [Sensors](../../systems/sensors.md#the-attitudes-sources). It runs in the simulator and the desktop checks. MK1-B's firmware for it is written and compiles; no MK1-B sensor has been wired. What is not built: the turn rates compared axis by axis (5), the pod's swing about the vertical (4), and the horizon flagged across its face with no referee (6), where **ATT DISAGREE** is said instead.
+
+The pod carries a second gyro and accelerometer, an ICM-45686, and a magnetometer. This is how it is used so that it shares as little as possible with the cabin's attitude. Which parts, from which makers, and what the comparison should allow for: [Better sensors](../../design/sensor-hardware.md). It is the design for [readiness](../readiness.md) row C-3.
 
 **1. The pod works out its own attitude.** The gyro and accelerometer are read on the pod's processor, and a filter there turns them into bank and pitch. The pod sends an answer, not raw samples, so the cabin's filter never touches them. What that buys:
 
 | | Cabin attitude | Pod attitude |
 | --- | --- | --- |
-| Sensor | BNO085 | ICM-42688-P, another maker's part |
+| Sensor | BNO085 | ICM-45686, another maker's part |
 | Processor | The panel's ESP32-P4 | The pod's ESP32-S3 |
 | Power | The panel's cell or USB | The pod's own cell and turbine |
 | Place | The cabin: its heat, its vibration, its magnetism | Outside, on the airframe |
@@ -59,7 +61,7 @@ The pod board's revision B carries a second gyro and accelerometer, an ICM-42688
 
 **2. The filter needs no GPS.** In a turn an accelerometer feels the turn as well as gravity. The pod removes that with its own airspeed and its own turn rate, both of which it already has. With the pitot failed it runs on the gyro alone and says so in its health word; a gyro alone holds for a minute or two, which is enough to compare with.
 
-**3. The link carries it.** The pod's reply gains, in a new version: the attitude, the three turn rates, the time the solution was made, and a health word (the sensor answered its self-test, no reading at its limit, the filter settled, the airspeed in use or not). The panel ages it like every other reading. The same reply should gain the pod's battery level and the cause of its last restart, which [the failure table](failures.md#the-pods-processor-and-power) finds missing.
+**3. The link carries it.** The pod sends, 50 times a second and without being asked (version 8): the attitude, the three turn rates, the time the solution was made, and a health word (the sensor answered its self-test, no reading at its limit, the filter settled, the airspeed in use or not). The panel ages it like every other reading. The same reply should gain the pod's battery level and the cause of its last restart, which [the failure table](failures.md#the-pods-processor-and-power) finds missing.
 
 **4. The panel turns it to the aircraft's axes.** The pod is not mounted square to the cabin. Two steps find the angle between them:
 
@@ -78,16 +80,16 @@ The mounting angles are then kept, and a change in them between flights is a not
 
 | Cabin and pod | GPS bank | The panel shows |
 | --- | --- | --- |
-| Agree | Any | The cabin's horizon |
-| Disagree | Agrees with the pod | The pod's horizon, marked **POD ATT**, with **ATT DISAGREE** |
-| Disagree | Agrees with the cabin | The cabin's horizon, with a notice that the pod's attitude is doubted |
-| Disagree | None, or agrees with neither | The horizon flagged as doubted across its face, not by a chip beside it, with **ATT DISAGREE** |
+| Agree | Any | The pod's horizon |
+| Disagree | Agrees with the pod | The pod's horizon, marked **NO ATT BACKUP** |
+| Disagree | Agrees with the cabin | The cabin's horizon, marked **PANEL ATT** |
+| Disagree | None, or agrees with neither | The horizon it had, with **ATT DISAGREE**. Flagging it across its face is not built |
 
-**7. A stand-in when the cabin sensor is lost.** With the cabin's attitude gone, the pod's can be drawn in its place, marked **POD ATT**, with the heading from the pod's magnetometer. The link sends about ten replies a second today, with holes. That is enough to compare and too slow to fly by, so a stand-in horizon needs the pod's attitude sent faster and without waiting to be asked. That is the larger half of this work and can come second: the comparison alone closes the misleading cases.
+**7. A stand-in when one is lost.** With the pod's attitude gone the panel's own is drawn in the same frame, and the other way round. With both gone there is no horizon, and the turn is shown from GPS, as a turn indicator.
 
 **8. What it still shares.**
 
-- **The link.** The pod's attitude is lost with the pod, which is when airspeed is lost too. The comparison then stands down and says so.
+- **The link.** The first source of attitude is lost with the pod, its radio or its cell, which is when airspeed is lost too. The panel's own then flies alone, with no comparison but the one against GPS, and **PANEL ATT** says so. This is the price of putting the pod first: a common, harmless failure now changes the source of the horizon.
 - **The panel's processor and screen**, which compare and draw both. The frozen display below is the cover.
 - **The pitot**, which helps the pod's filter in turns. An iced pitot weakens the second source; the health word says when.
 - **The level setting** made on the ground, used by both.
@@ -96,15 +98,16 @@ The mounting angles are then kept, and a change in them between flights is a not
 
 **9. The tests that prove it** ([readiness](../readiness.md) C-3 asks for a disagreement flagged within a stated time):
 
-- The cabin's attitude frozen in straight and level flight: flagged within the stated time, and the pod's horizon shown once GPS agrees with it.
-- A cabin gyro axis stuck; a slow pitch drift: flagged, where today's check does not see them.
-- The pod's gyro frozen: flagged, and the cabin's horizon kept.
-- The same with GPS lost: flagged, and the horizon marked doubted.
-- The link lost: the comparison stands down with a notice, and comes back.
-- The pod remounted at another angle between flights: noticed on the ground.
-- Rough air from the realism flights: no false flag.
+- The cabin's attitude frozen: flagged, the pod's horizon untouched. `flt-backup-frozen`, within 8 s.
+- A cabin gyro dead, an axis stuck, a pitch drift: flagged, where the check against GPS alone saw them late or not at all. `flt-backup-zero`, `flt-backup-axis` (in the next turn), `flt-backup-drift` (within 20 s).
+- The pod's gyro silent, frozen, drifting: the cabin's horizon. `flt-pod-gyro`, `flt-pod-frozen`, `flt-pod-drift`.
+- The two apart with GPS lost: said. `flt-att-differ`.
+- The link's holes: nothing flickers. `flt-pod-holes`.
+- Both lost, and both with GPS. `flt-att-both`, `flt-att-gps`.
+- **Not tested:** the pod remounted at another angle between flights, noticed on the ground. Nothing on the panel looks for it.
+- **Not flown yet:** the realism days' rough air for false flags with both sources.
 
-**Size.** Large: the revision B board built and carried, its firmware, a new version of the link's message, the comparison on the panel, the simulator's second sensor and the tests.
+**What is left.** The MK1-B sensors wired and its axes checked, its airspeed read, the swing about the vertical, the rates compared, and all of it in the air.
 
 ## A frozen display
 

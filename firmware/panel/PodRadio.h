@@ -33,6 +33,11 @@ struct PodStatus {
   // it does not: what a lost link had before it went. 0 before any is read.
   int signalDbm;
 
+  // The pod's attitude and compass, as it last sent them (PodLink::AttitudeFrame), when the gyro was read and when
+  // the frame came, cabin millis(): 0 before the first of this session.
+  PodLink::AttitudeFrame attitude;
+  uint32_t attitudeAt, attitudeHeardAt, attitudeFrames;
+
   // How old an airspeed the tape still shows. The link drops replies for up to a second at a time when it
   // is weak (measured outdoors, 2026-12-07); a reading that old is worth more than a blank tape.
   static constexpr uint32_t airspeedHoldMs = 1500;
@@ -55,6 +60,8 @@ struct PodStatus {
       case PodLink::Airspeed: return podAge(reply.airspeedMs) < airspeedHoldMs;
       case PodLink::Pressure: return podAge(reply.pressureMs) < 1000;
       case PodLink::AirTemp: return podAge(reply.airTempMs) < 3000;
+      case PodLink::Attitude: return attitudeAt && millis() - attitudeAt < 500 && (attitude.flags & PodLink::AttitudeGood);
+      case PodLink::Compass: return attitudeAt && millis() - attitudeAt < 500 && (attitude.flags & PodLink::FieldGood);
     }
     return false;
   }
@@ -83,3 +90,5 @@ PodStatus readPodStatus();
 bool selectPod(const char* id);
 // Ask the connected pod for a still-air pitot zero. Returns false when no pod is connected.
 bool requestPitotZero();
+// Tell the pod with each request whether its airspeed is doubted (PodLink::AirspeedDoubted).
+void doubtPodAirspeed(bool doubted);

@@ -2,6 +2,7 @@
 #include "../firmware/panel/Ahrs.h"
 #include "../firmware/panel/GpsAttitude.h"
 #include "../firmware/panel/ImuProcessing.h"
+#include "../firmware/panel/AttitudeChain.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +17,8 @@
       std::exit(1);                                                                      \
     }                                                                                    \
   } while (0)
+
+uint32_t hostMillis = 0;
 
 namespace {
 constexpr float rad = 0.017453292519943295f;
@@ -1094,6 +1097,27 @@ int main() {
         "%d and %d\n",
         every.first, every.second, one.first, one.second);
     CHECK(every.second == 0 && every.first <= 2 && one.second > 0);
+  }
+
+  // Proves SNS-185.
+  // The radio's task runs on the other core, and dates a frame up to a few milliseconds after the time the drawing
+  // loop's step began with. Such a frame is new and not old: the pod's attitude is kept, with no change of source.
+  for (int ahead : {-3, 0, 1, 3}) {
+    AttitudeChain chain;
+    PodStatus pod{};
+    pod.knownSensors = PodLink::Attitude | PodLink::Compass;
+    pod.attitude.flags = PodLink::AttitudeGood | PodLink::FieldGood;
+    pod.attitude.pose[3] = 32767;
+    for (uint32_t now = 100000; now < 130000; now += 17) {
+      pod.attitudeAt = now + ahead, ++pod.attitudeFrames;
+      pod.attitude.rate[0] = int16_t(pod.attitudeFrames % 7);
+      CabinImu panel{};
+      panel.rawPose = Rotation{0, 0, 0, 1};
+      panel.poseAt = now + ahead;
+      CabinImu shown = chain.step(pod, Mount{}, true, panel, Mount{}, 0, 0, 0, now);
+      CHECK(chain.source == AttitudeChain::Pod && chain.switches == 1);
+      CHECK(!chain.chip(now) && int32_t(now - shown.poseAt) >= 0 && now - shown.poseAt < 10);
+    }
   }
 
   std::puts("AHRS checks passed");

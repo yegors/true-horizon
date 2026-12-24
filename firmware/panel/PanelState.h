@@ -5,6 +5,8 @@
 // The aircraft the panel is in: its profile (AircraftData.h) and the figures the display flies by, the
 // profile's with the pilot's own changes from Settings, Aircraft (AircraftProfiles.h).
 #include "AircraftData.h"
+#include "AttitudeChain.h"
+#include "GpsTurn.h"
 // The profile's figures as stored before the FLC speeds, before the arrival height and the landing
 // distance, and before the speed tape's references: a panel stored them so before there were profiles,
 // and they become its first profile's changes (AircraftProfiles.h).
@@ -45,7 +47,10 @@ inline void fitSimulator() {
   flight.fitPerformance(*flownAircraft);
 }
 // What the instruments read: the cabin's sensors, or the simulator's (AirFeed.h takeReadings).
+// The attitude in use, whichever source it is from (AttitudeChain.h): the pod's, or the panel's own sensor's
+// standing in, both as the panel's sensor would report them. The compass has its own source there.
 CabinImu cabin;
+AttitudeChain attitudeChain;
 CabinPressure pressure;
 CabinLight light;
 CabinGps gps;
@@ -69,6 +74,8 @@ FieldCheck fieldCheck;  // The magnetometer's field against the world's model (A
 // The compass's installation calibration (CompassCal.h): kept for good once swung, the heading the gyro and
 // the installed field give with it, and the swing being taken (Settings, Calibrate), in PSRAM once begun.
 compass::Install compassInstall;
+// The pod's compass has its own, found in the same swing. In the air one of the two is in use at a time.
+compass::Install podCompassInstall;
 compass::HeadingFilter installedHeading;
 // The heading from the gyro, the compass and the GPS track together (HeadingFusion.h), and when its compass
 // card was last kept: one card for the car, one for the aircraft, as their iron is not the same.
@@ -76,6 +83,10 @@ compass::HeadingFusion headingFusion;
 uint32_t headingCardStoredAt = 0;
 int8_t headingCardDriving = -1;  // The card loaded: 0 the aircraft's, 1 the car's, -1 none yet.
 compass::Swing* compassSwing = nullptr;
+compass::Swing* podSwing = nullptr;  // The pod's compass, through the same turn.
+// The compass card learned for the compass not in use, swapped in with it.
+compass::Deviation spareHeadingCard;
+bool spareHeadingCardChanged = false, headingCardOfPod = false;
 char compassNote[96] = "";  // What the last swing came to, for its cell.
 bool confirmCompassClear = false, compassStorageError = false;
 AltitudeSource altitudeSource = AltitudeSource::None;
@@ -144,6 +155,8 @@ SensorNotice sensorNotice;
 // held 5 s is said once in flight, ATT DISAGREE (a caution for 8 s), and the chip on the outside view
 // says it until the two have agreed again for 3 s or the aircraft is on the ground.
 GpsAttitude gpsAttitude;
+// The turn GPS still knows, drawn when there is no attitude from the pod or the panel (GpsTurn.h).
+GpsTurn gpsTurn;
 float localFieldBearing = NAN, liveIas = NAN;
 // The pod's SHT41 (AirFeed.h): what it reads and the relative humidity, NAN when the pod has none. The
 // outside air's temperature, from the SHT41 or a stand-in for it (AirTempFeed, Ahrs.h), NAN with none.
@@ -182,6 +195,9 @@ enum Gesture { Idle, Raise, Lower, Levelling };
 Gesture gesture = Idle;
 uint32_t levelStartedAt = 0, levelSteadySince = 0;
 Mount mount;
+// The pod's gyro against the aircraft: how its box sits, from the same Set wings level as the panel's. Until it
+// has been set the pod's attitude is not used. Its pitot points ahead, so its nose is the aircraft's.
+Mount podMount;
 Preferences prefs;
 bool prefsReady = false;
 int frontCandidate = 0;

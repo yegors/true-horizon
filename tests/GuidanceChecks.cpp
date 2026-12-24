@@ -2000,6 +2000,21 @@ void alertChecks() {
     CHECK(!stallAt(64, 8, 2, 46) && stallAt(64, 8, 2, 50) && stallAt(64, 8, 2, -50));
     CHECK(stallAt(64, 20, 0, 58) && !stallAt(64, 20, 0, 62));        // Not judged past 60 degrees of bank.
     CHECK(!stallAt(70, 14, 2, 0));                                   // Only at AIRSPEED LOW's speed, under 68 kt.
+    // The second it is held for is counted through a dip of up to a degree: 9.4 degrees over the path with every
+    // third reading 8.4 is told, with every third 7.8 it is not.
+    auto dipping = [](float dip) {
+      PanelAlerts s;
+      AlertInputs at;
+      at.roll = 0, at.pitch = 2, at.pathDeg = 0, at.stallKt = 66, at.flapsStallKt = 60, at.flownKt = 72;
+      at.altitudeFt = 5000, at.aglFt = 4000, at.loadG = 1, at.ias = 90;
+      uint32_t t = 0;
+      for (; t < 6000; t += 50) s.update(at, t);
+      at.ias = 64;
+      for (; t < 9000; t += 50) s.update(at, t);
+      for (int i = 0; t < 10500; t += 50, i++) at.pitch = i % 3 == 2 ? dip : 9.4f, s.update(at, t);
+      return is(s.text, "STALL");
+    };
+    CHECK(dipping(8.4f) && !dipping(7.8f));
     // Once told it clears at 7 degrees: 7.5 over the path it stands, 6.5 it goes.
     in.roll = 0, in.pitch = 14, in.pathDeg = 2;
     run(64, 1500);

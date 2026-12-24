@@ -98,6 +98,11 @@ bool* fault(const std::string& what) {
   if (what == "pod-bus") return &f.podBus;
   if (what == "pod-cell") return &f.cell;
   if (what == "pod-monitor") return &f.cellMonitor;
+  if (what == "pod-gyro") return &f.podGyro;
+  if (what == "pod-gyro-frozen") return &f.podGyroFrozen;
+  if (what == "pod-gyro-drift") return &f.podGyroDrift;
+  if (what == "pod-compass") return &f.podCompass;
+  if (what == "pod-compass-turned") return &f.podCompassTurned;
   return nullptr;
 }
 bool alertUp(const std::string& text) {

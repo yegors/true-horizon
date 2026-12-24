@@ -23,6 +23,11 @@ constexpr uint8_t sdp33 = 0x21, ina228 = 0x40, sht41 = 0x44, bmp585 = 0x47, ms55
 constexpr int imuCs = 10, imuMosi = 11, imuSck = 12, imuMiso = 13, imuInterrupt = 9;
 constexpr int magCs = 42, magSck = 41, magMosi = 40, magMiso = 39, magReady = 8;
 constexpr int bmpInterrupt = 7;
+// How each sits in the pod: the part's axis along the pod's x (ahead), y (left) and z (up), 1 to 3, negative the
+// other way round (motion::Axes). NOT CHECKED: no board has been wired. Until each is, on the bench, by tilting the
+// pod with `m` on the console, the pod sends neither an attitude nor a field, and the panel flies on its own.
+constexpr int8_t imuAxes[3] = {1, 2, 3}, magAxes[3] = {1, 2, 3};
+constexpr bool imuAxesChecked = false, magAxesChecked = false;
 
 // The laser's serial port, named from the ESP's side: it receives on 16 (the laser's transmit, through 1 k)
 // and transmits on 15 (to the laser's receive).

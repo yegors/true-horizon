@@ -45,6 +45,16 @@ void loadPanelSettings() {
     prefs.getBytes("mount", &mount, sizeof(mount));
     if (!mount.valid()) mount = Mount{};
   }
+  podMount = Mount{};
+  if (prefs.getBytesLength("mount_pod") == sizeof(podMount)) {
+    prefs.getBytes("mount_pod", &podMount, sizeof(podMount));
+    if (!podMount.valid()) podMount = Mount{};
+  }
+  podCompassInstall = compass::Install{};
+  if (prefs.getBytesLength("compass_pod") == sizeof(podCompassInstall)) {
+    prefs.getBytes("compass_pod", &podCompassInstall, sizeof(podCompassInstall));
+    if (!podCompassInstall.valid()) podCompassInstall = compass::Install{};
+  }
   profiles::load();  // The aircraft flown, its figures and call sign (AircraftProfiles.h).
   // Stored waypoints are checked before anything is drawn from them.
   // A list stored when Recent held fewer is read as far as it goes.
@@ -187,10 +197,26 @@ void finishCompassSwing() {
   compass::Install fitted;
   compass::Swing::Result r = s.fit(fitted);
   s.stop();
+  // The pod's compass, from the same turn. Kept only if it fits: else the panel's, if that does, is the one used.
+  if (podSwing && podSwing->active) {
+    compass::Install podFitted;
+    compass::Swing::Result pr = podSwing->taken ? podSwing->fit(podFitted) : compass::Swing::Collecting;
+    podSwing->stop();
+    if (pr == compass::Swing::Fitted) {
+      podCompassInstall = podFitted;
+      installedHeading.reset();
+      if (headingCardOfPod) headingFusion.compassChanged();
+      else spareHeadingCard.clear(), spareHeadingCardChanged = true;
+      if (prefsReady) prefs.putBytes("compass_pod", &podCompassInstall, sizeof(podCompassInstall));
+    }
+    logNote("PANEL COMPASS pod swing: %s offset=%.1f uT scatter=%.1f deg samples=%lu", compass::Swing::name(pr),
+            podFitted.offsetUt(), podFitted.errorDeg, (unsigned long)podSwing->taken);
+  }
   if (r == compass::Swing::Fitted) {
     compassInstall = fitted;
     installedHeading.reset();
-    headingFusion.compassChanged();
+    if (!headingCardOfPod) headingFusion.compassChanged();
+    else spareHeadingCard.clear(), spareHeadingCardChanged = true;
     compassStorageError =
         !prefsReady || prefs.putBytes("compass", &compassInstall, sizeof(compassInstall)) != sizeof(compassInstall);
     setMagnetometerSelfCalibration(false);
@@ -591,6 +617,7 @@ void noticeAttitude(uint32_t now, float dt, AlertInputs& a) {
   const Shown& s = shown;
   if (simSettling) {
     gpsAttitude.reset();  // The aircraft is being moved, not flown.
+    gpsTurn.reset();
     return;
   }
   GpsAttitudeInputs in;
@@ -608,6 +635,7 @@ void noticeAttitude(uint32_t now, float dt, AlertInputs& a) {
   }
   in.slipDeg = s.load && s.slip ? s.slipDeg : 0;
   gpsAttitude.update(in, now, dt);
+  gpsTurn.update(in, now);
   // Owed until it has been on screen for its 8 s, however long a higher alert keeps it waiting.
   AttitudeNotice& n = attitudeNotice;
   uint32_t step = n.steppedAt ? now - n.steppedAt : 0;
@@ -617,7 +645,11 @@ void noticeAttitude(uint32_t now, float dt, AlertInputs& a) {
     n.shownMs = 0;
   } else if (alerts.text && !strcmp(alerts.text, "ATT DISAGREE"))
     n.shownMs += step;
-  a.attDisagree = positionKeeper.flying && gpsAttitude.disagree && n.shownMs < GpsAttitude::sayMs;
+  // The two sources apart with nothing to say which is wrong (AttitudeChain) is said the same way.
+  static bool differed = false;
+  if (attitudeChain.differ && !differed && !gpsAttitude.disagree) n.shownMs = 0;
+  differed = attitudeChain.differ;
+  a.attDisagree = positionKeeper.flying && (gpsAttitude.disagree || attitudeChain.differ) && n.shownMs < GpsAttitude::sayMs;
 }
 void noticeSensors(uint32_t now, AlertInputs& a) {
   SensorNotice& n = sensorNotice;
@@ -931,7 +963,7 @@ void stepPanel(uint32_t now) {
   // No attitude alert before the outside view is open: at power-on that is under a second. Nor from an
   // attitude GPS velocity says is wrong (GpsAttitude.h): the recovery it would ask for could be the wrong
   // way round. ATT DISAGREE is said instead, and its chip stays.
-  bool attitudeDoubted = positionKeeper.flying && gpsAttitude.disagree;
+  bool attitudeDoubted = positionKeeper.flying && (gpsAttitude.disagree || attitudeChain.differ);
   a.ias = s.ias ? s.iasKt : NAN;
   // Held a second past the pod's word, until the tape has an airspeed again: coming back down through the
   // top of the range the sensor reads at once and the tape takes three readings, and OVERSPEED went for
@@ -1671,6 +1703,8 @@ void act(Action action, int arg) {
     case ClearMount:
       if (confirmClear) {
         mount = Mount{};
+        podMount = Mount{};
+        if (prefsReady) prefs.putBytes("mount_pod", &podMount, sizeof(podMount));
         gesture = Idle;
         confirmClear = false;
         alignmentNote = "Factory sensor axes restored.";
@@ -1682,6 +1716,7 @@ void act(Action action, int arg) {
     case CompassSwing:
       if (compassSwing && compassSwing->active) {
         compassSwing->stop();
+        if (podSwing) podSwing->stop();
         snprintf(compassNote, sizeof(compassNote), "Swing cancelled.");
         logNote("PANEL COMPASS swing cancelled at %d deg", compassSwing->coveredDeg());
         break;
@@ -1692,6 +1727,10 @@ void act(Action action, int arg) {
         break;
       }
       compassSwing->start();
+      if (attitudeChain.compassExpected || framePod.has(PodLink::Compass)) {
+        if (!podSwing) podSwing = psram::make<compass::Swing>();
+        if (podSwing) podSwing->start();
+      }
       *compassNote = 0;
       logNote("PANEL COMPASS swing started");
       break;
@@ -1705,6 +1744,8 @@ void act(Action action, int arg) {
       }
       confirmCompassClear = false;
       compassInstall = compass::Install{};
+      podCompassInstall = compass::Install{};
+      if (prefsReady) prefs.putBytes("compass_pod", &podCompassInstall, sizeof(podCompassInstall));
       installedHeading.reset();
       headingFusion.compassChanged();
       compassStorageError =

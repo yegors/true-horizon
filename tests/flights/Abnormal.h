@@ -153,6 +153,7 @@ void gpsJammedInValleyTurn() {
 // The attitude sensor fails in a climbing turn after take-off.
 void attitudeFailsClimbingTurn() {
   startOnRunway("abn-att-climb", "KBFI", "14R");
+  simSensors.podHasGyro = false;  // The panel's own sensor the only one.
   pilot.task = Pilot::Takeoff;
   pilot.heading = north.shown(pilot.rwy.trueCourse);
   fly(90, [] { return truthAgl() > 600; });

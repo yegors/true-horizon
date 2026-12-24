@@ -1471,6 +1471,10 @@ int main(int argc, char** argv) {
     fill();
     assert((w.flags & WordsFlag::ViewWaiting) && !strcmp(w.viewLine, "ATTITUDE ALIGNING") && w.viewTone == Tone::Ice);
     bootStartedAt = frameNow - 7000;
+    attitudeChain.podExpected = true;
+    fill();
+    assert(!strcmp(w.viewDetail, "No attitude from the pod or the panel"));
+    attitudeChain.podExpected = false;
     fill();
     assert(!(w.flags & WordsFlag::ViewWaiting) && !strcmp(w.viewLine, "ATTITUDE") && !strcmp(w.viewDetail, "No data from the cabin attitude sensor") && w.viewTone == Tone::Amber);
     assert(!(w.flags & WordsFlag::ViewAligning));

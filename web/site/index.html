@@ -862,7 +862,7 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
     <section class="sec" id="features" aria-labelledby="features-title">
       <header class="sec-head">
         <p class="lbl"><span>01</span>Capabilities</p>
-        <h2 id="features-title">Seven things a pilot wants from a second screen.</h2>
+        <h2 id="features-title">Eight things a pilot wants from a second screen.</h2>
         <p>Every picture is the firmware’s own output, and each feature says where it stands.</p>
       </header>
 
@@ -991,7 +991,7 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
           <h3>One instruction, when it counts.</h3>
           <p>Past the limits, a warning is one word with chevrons the way to go. Every sensor is shown live; when one fails, the panel says which and flies on with the next best source.</p>
           <ul class="facts">
-            <li><b id="fault-count">42</b>sensor faults you can fail above</li>
+            <li><b id="fault-count">47</b>sensor faults you can fail above</li>
             <li><b>2</b>independent static sources, pod and cabin</li>
           </ul>
           <p class="state works">Working on the bench</p>
@@ -999,6 +999,24 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
         <div class="pics">
           <figure><img src="img/alert-roll-left.webp" width="800" height="480" alt=""><figcaption><b>ROLL LEFT.</b> Past the bank limit: one instruction, with chevrons the way to roll.</figcaption></figure>
           <figure><img src="img/systems.webp" width="800" height="480" alt=""><figcaption><b>Systems.</b> Every sensor, live, by where it is: the panel’s, then the pod’s.</figcaption></figure>
+        </div>
+      </article>
+
+      <article class="feat" id="gyros">
+        <div class="copy">
+          <p class="lbl"><span>08</span>Backup horizon</p>
+          <h3>Two gyros. Then GPS.</h3>
+          <p>The pod’s gyro draws the horizon. If it fails, the panel’s own takes over and the horizon stays. If both fail, the panel draws no horizon at all: GPS still measures the turn, and a bar shows which way and about how steep.</p>
+          <ul class="facts">
+            <li><b>2</b>gyros from two makers, TDK in the pod and CEVA in the panel</li>
+            <li><b>2</b>compasses, in the same order</li>
+          </ul>
+          <p class="state trial">On trial in this build</p>
+          <span class="caveat">In the simulator only. The pod’s gyro and compass are not wired yet.</span>
+        </div>
+        <div class="pics">
+          <figure><img src="img/gps-turn.webp" width="800" height="480" alt=""><figcaption><b>Both gyros gone.</b> No horizon is drawn. The bar is the turn from GPS: centre it and the turn stops.</figcaption></figure>
+          <figure><img src="img/panel-att.webp" width="800" height="480" alt=""><figcaption><b>On the backup.</b> The pod’s gyro has failed in a turn. The horizon is the panel’s, and PANEL ATT says so.</figcaption></figure>
         </div>
       </article>
       </div>
@@ -1066,13 +1084,13 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
         </ul>
         <ul class="a-grid" role="tabpanel" id="apane-3" aria-labelledby="atab-3" hidden>
           <li><figure><img src="img/alert-gps-lost.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">GPS LOST</b><i>Caution</i><q>GPS lost.</q><span>No fix in flight. It says what that costs: here the approach path is withdrawn.</span></figcaption></figure></li>
-          <li><figure><img src="img/alert-pod-lost.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">POD LOST</b><i>Caution</i><q>Pod lost.</q><span>No reply from the sensor pod: no airspeed or laser height. Cabin static stands in for the altitude.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-pod-lost.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">POD LOST</b><i>Caution</i><q>Pod lost.</q><span>No reply from the sensor pod: no airspeed or laser height. Cabin static stands in for the altitude, and the panel’s gyro for the pod’s.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-airspeed-fail.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">AIRSPEED FAIL</b><i>Caution</i><q>Airspeed failed.</q><span>The pod answers and has no airspeed to give. It says why, and that the stall warning has gone with it.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-pod-battery.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">POD BATTERY</b><i>Caution</i><q>Pod battery low.</q><span>The MK1-B pod’s cell is under 3.6 V: said before the laser, and then the pod, stop.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-ias-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">IAS DISAGREE</b><i>Caution</i><q>Airspeed disagree.</q><span>The pitot 25 kt from what GPS and the wind say. Fly pitch and power.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-alt-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ALT DISAGREE</b><i>Caution</i><q>Altitude disagree.</q><span>The pod’s and the cabin’s static ports apart; GPS altitude says which to believe.</span></figcaption></figure></li>
-          <li><figure><img src="img/alert-att-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ATT DISAGREE</b><i>Caution</i><q>Attitude disagree.</q><span>The attitude and the bank GPS velocity gives grossly apart.</span></figcaption></figure></li>
-          <li><figure><img src="img/alert-attitude-fail.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ATTITUDE FAIL</b><i>Caution</i><q>Attitude failed.</q><span>No attitude from the cabin sensor. Fly the standby.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-att-disagree.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ATT DISAGREE</b><i>Caution</i><q>Attitude disagree.</q><span>The pod’s gyro and the panel’s apart with GPS unable to say which is right, or the only one left far from the bank GPS gives. Fly the standby.</span></figcaption></figure></li>
+          <li><figure><img src="img/alert-attitude-fail.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">ATTITUDE FAIL</b><i>Caution</i><q>Attitude failed.</q><span>No attitude from the pod or the panel. Fly the standby, or centre the turn bar GPS still gives.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-check-altimeter.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate advisory">CHECK ALTIMETER</b><i>Advisory</i><q>Check altimeter setting.</q><span>GPS altitude and the altimeter steadily apart; GPS suggests the setting.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-terrain-na.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">TERRAIN N/A</b><i>Caution</i><q>Terrain not available.</q><span>No position to look ahead from. The laser still watches the ground below.</span></figcaption></figure></li>
           <li><figure><img src="img/alert-terrain-fail.webp" width="800" height="480" loading="lazy" alt=""><figcaption><b class="plate caution">TERRAIN FAIL</b><i>Caution</i><q>Terrain system failed.</q><span>The terrain store failed its checks: the ground alerts cannot be trusted, and say so.</span></figcaption></figure></li>
@@ -1166,7 +1184,7 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
           <p class="chips"><span>ESP32-S3</span><span>BMP585</span><span>MS5525DSO</span><span>SDP33</span><span>ICM-45686</span><span>RM3100</span><span>SHT41</span><span>INA228</span><span>LR1200E2</span><span>RunCam</span></p>
           <p class="tag designed"><i class="dot"></i>Unbuilt design</p>
         </article>
-        <div class="wire"><span><b>Wi-Fi</b>10 Hz · ~10 ms</span></div>
+        <div class="wire"><span><b>Wi-Fi</b>10 Hz · attitude 50 Hz</span></div>
         <article class="node core">
           <p class="lbl">Core unit · v2</p>
           <h3>The standby, always on</h3>
@@ -1476,12 +1494,12 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
       <div class="board">
         <div class="board-head">
           <p class="lbl">Readiness</p>
-          <p class="tally"><span><i class="dot st-works"></i><b>9</b> working</span><span><i class="dot st-trial"></i><b>3</b> on trial</span><span><i class="dot st-later"></i><b>8</b> open</span></p>
+          <p class="tally"><span><i class="dot st-works"></i><b>9</b> working</span><span><i class="dot st-trial"></i><b>4</b> on trial</span><span><i class="dot st-later"></i><b>7</b> open</span></p>
         </div>
         <table class="ready">
         <tbody>
           <tr class="group"><th colspan="3" scope="rowgroup">Flight display<span>9</span></th></tr>
-          <tr><th scope="row">Attitude and heading</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>BNO085 on the v1 unit</td></tr>
+          <tr><th scope="row">Attitude and heading</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>BNO085 on the v1 unit, the backup once the pod’s sensors are wired</td></tr>
           <tr><th scope="row">Altimeter and airspeed</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>MK0 and MK1 air data, with cabin pressure as a fallback</td></tr>
           <tr><th scope="row">Laser height above ground</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>MK1’s downward laser, with GPS and terrain above its range. MK1-B’s rearward beam measures a different distance.</td></tr>
           <tr><th scope="row">Synthetic vision</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>90 m terrain from the card, 17 fps</td></tr>
@@ -1492,16 +1510,16 @@ input[type="range"]:disabled { opacity: .35; cursor: default; }
           <tr><th scope="row">Flight recorder</th><td><span class="pill works"><i class="dot"></i>Working</span></td><td>To the card, with a viewer for its logs</td></tr>
         </tbody>
         <tbody>
-          <tr class="group"><th colspan="3" scope="rowgroup">On trial in this build<span>3</span></th></tr>
+          <tr class="group"><th colspan="3" scope="rowgroup">On trial in this build<span>4</span></th></tr>
+          <tr><th scope="row">Attitude and compass from the pod</th><td><span class="pill trial"><i class="dot"></i>Trial</span></td><td>First in use, the panel’s second, GPS’s turn last. In the simulator; MK1-B’s sensors are still to be wired and checked</td></tr>
           <tr><th scope="row">Engine-out glide</th><td><span class="pill trial"><i class="dot"></i>Trial</span></td><td>Reach on the map, the Emergency page, Glide to</td></tr>
           <tr><th scope="row">Instrument approaches</th><td><span class="pill trial"><i class="dot"></i>Trial</span></td><td>Briefed from the plates, flown on GPS, callouts at the minimums</td></tr>
           <tr><th scope="row">Android app</th><td><span class="pill trial"><i class="dot"></i>Trial</span></td><td>Paired to the panel by a code on its screen: the same display, larger, on a phone or tablet</td></tr>
         </tbody>
         <tbody>
-          <tr class="group"><th colspan="3" scope="rowgroup">Not there yet<span>8</span></th></tr>
+          <tr class="group"><th colspan="3" scope="rowgroup">Not there yet<span>7</span></th></tr>
           <tr><th scope="row">Traffic</th><td><span class="pill proposed"><i class="dot"></i>Proposed</span></td><td>Two receivers proposed. No traffic display yet.</td></tr>
-          <tr><th scope="row">Pod firmware for the ESP32-S3</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>MK1-B has bench firmware for checking sensor identities. Logging and the panel link are pending</td></tr>
-          <tr><th scope="row">Pod heading and second gyro</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>MK1-B’s planned compass and motion board still need panel support</td></tr>
+          <tr><th scope="row">Pod firmware for the ESP32-S3</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>MK1-B’s firmware reads its gyro and compass and answers the panel, not yet run on wired sensors. Its air data, laser, cell and logging are pending</td></tr>
           <tr><th scope="row">Monitor processor</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>Board and gyro selected. Firmware pending.</td></tr>
           <tr><th scope="row">Angle of attack</th><td><span class="pill open"><i class="dot"></i>No sensor</span></td><td>So no stall warning from the air</td></tr>
           <tr><th scope="row">Ice</th><td><span class="pill open"><i class="dot"></i>Open</span></td><td>The MK2 probe is unheated</td></tr>
@@ -1586,14 +1604,17 @@ let image = null, imageBuffer = null;
 const parts = [
   [50.2, 9.8, "<b>Heading</b>, magnetic. Turning, the rate is written beside it, and the time to the heading set."],
   [58.6, 11.4, "<b>Heading bug.</b> The heading set reads after HDG and rides the tape. On a leg it reads NAV, and the leg’s course is the magenta mark beside it."],
-  [6.2, 21, "<b>Airspeed</b> from the pod’s pitot, on the aircraft’s arcs, with best glide marked, and a bar to where the speed will be in six seconds. True airspeed, groundspeed and the wind at its foot."],
+  [6.2, 21, "<b>Airspeed</b> from the pod’s pitot, on the aircraft’s arcs, with best glide marked, and a bar to where the speed will be in six seconds. True airspeed, groundspeed and the outside air’s temperature at its foot."],
+  [44, 41.5, "<b>Wind</b>, under the wings as what it does to you: ahead or behind on the left, across on the right."],
+  [79, 9.6, "<b>Track</b> over the ground, from GPS, with its mark on the heading tape. The gap to the heading is the drift."],
   [15, 37.6, "<b>Speed bug.</b> The speed set reads after SPD, at the head of the tape, with its mark on the tape’s edge. A climb or descent in FLC holds it."],
   [94, 21, "<b>Altitude</b> from the pod’s static port, the vertical speed beside it. Cabin static stands in when the pod is lost."],
   [84.6, 9.4, "<b>Altitude bug.</b> The altitude set reads after ALT, at the head of the tape; its mark waits at the tape’s end until the altitude comes onto the tape. The time to reach it counts down beside the vertical speed."],
-  [54.8, 44.5, "<b>Attitude</b> from the cabin IMU, over the outside view. With a bug set, the box is where to put the marker. Each bug is ice while you fly to it, and green once held."],
+  [54.8, 44.5, "<b>Attitude</b> from the pod’s gyro, or the panel’s when that fails, over the outside view. With a bug set, the box is where to put the marker. Each bug is ice while you fly to it, and green once held."],
   [77.5, 29, "<b>Terrain</b> from the card at 90 m. Ground above you is amber; ground you would hit turns red."],
   [87.3, 78, "<b>Height above ground</b> from the pod’s laser. Above its reach, GPS height over the terrain."],
-  [34, 87.6, "<b>The leg</b>: distance, bearing and time to run, and when to start down. With nothing chosen, the four nearest aerodromes, then the track and the GPS fix."],
+  [34, 87.6, "<b>The leg</b>: distance, bearing and time to run, and when to start down. With nothing chosen, the four nearest aerodromes."],
+  [19.5, 86.5, "<b>Times</b>: a timer, the time now, when you took off and when you arrive, each with how long."],
   [8, 86.5, "<b>Keys</b>: the menu (settings, approaches, Emergency). Direct-to is on the right."],
 ];
 
@@ -1639,6 +1660,17 @@ const scenes = [
     } },
   // The final is five miles long. The tour flies up to its start, then cuts to the last mile. It begins well
   // outside the final fix (4.8 NM): close to it, the panel adds a point to join at, behind the aircraft.
+  { name: "Both gyros fail", tag: "Sensors", at: [47.475, -121.80, 4200, 110], length: 36,
+    text: "A steady right turn. The pod’s gyro draws the horizon.",
+    // The turn is held by the aircraft's own bank, as the panel has none to give once both are gone.
+    fly: (t, s) => {
+      const say = text => caption("Both gyros fail", text, `Tour · ${tour.at + 1} of ${scenes.length}`);
+      once(s, "pod", t > 6, () => { fail("Pod gyro", "Goes silent"); say("The pod’s gyro has failed. The panel’s took over, and the horizon stayed. PANEL ATT says which is in use."); });
+      once(s, "panel", t > 15, () => { fail("Panel gyro", "Goes silent"); say("Now the panel’s has failed too. No horizon is drawn, but GPS still knows the turn."); });
+      once(s, "centre", t > 23, () => say("Centre the bar and the turn stops."));
+      once(s, "mend", t > 30, () => { mend(); say("Both gyros back, and the horizon with them."); });
+      return { bank: t < 2 || t > 23 ? 0 : 22, alt: 4200 };
+    } },
   { name: "RNAV 14R, Boeing Field", tag: "Approach", at: [...onFinal(6.3), 1600, FINAL], length: 55, taps: [[9, 78, 446]],
     text: "The brief read off the plate, its profile, then the director down the path. The tour cuts to the last mile for the minimums and the missed approach.",
     fly: (t, s) => {
@@ -1673,6 +1705,20 @@ const scenes = [
 ];
 function once(state, key, when, run) {
   if (when && !state[key]) { state[key] = true; run(); }
+}
+// A fault the tour sets, by its name and what it does in the panel's list; mended when its scene is left.
+const failed = [];
+function fail(name, does) {
+  const f = faults.find(f => f.name === name && f.bad === does);
+  if (!f) return;
+  panel.set(f.id, 1);
+  failed.push(f.id);
+  sync();
+}
+function mend() {
+  if (!failed.length) return;
+  for (const id of failed.splice(0)) panel.set(id, 0);
+  sync();
 }
 // The simulator's own presets (WebPanel.cpp simulatorScene), the ones that raise an alert.
 const upsets = [
@@ -1824,6 +1870,7 @@ function startScene(i, here = false) {
   tour.at = (i + scenes.length) % scenes.length;
   tour.started = performance.now();
   tour.state = {};
+  mend();
   const s = scenes[tour.at];
   if (here) lastScene = s;  // Already there: flown since power-on, so no cut.
   else place(s);
@@ -1857,6 +1904,7 @@ const TOUCH = matchMedia("(hover: none)").matches;
 function stopTour() {
   if (!tour.on) return;
   tour.on = false;
+  mend();
   caption("", "", "Free flight");
   $("tour").setAttribute("aria-pressed", "false");
   $("tour-label").textContent = "Play the tour";

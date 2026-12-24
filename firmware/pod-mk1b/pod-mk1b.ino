@@ -1,7 +1,8 @@
 // MK1-B's pod on the Olimex ESP32-S3-DevKit-LiPo: the bench firmware that brings its parts up one at a time
 // (hardware/breakout-build/README.md, "Order of work", step 2). It starts the board safely, reads its own
-// power, and says over the console which of MK1-B's parts answer on their bus and what they are. It does not
-// talk to the panel yet: MK1's pod (firmware/pod) still does that.
+// power, and says over the console which of MK1-B's parts answer on their bus and what they are. Then it reads the
+// gyro and the compass, works out the attitude and answers the panel (PodFlight.h). The airspeed, the pressure and
+// the laser are not read yet: MK1's pod (firmware/pod) still does that.
 //
 // Console at 115200 on the board's USB-C (the CH340X): `h` lists the commands.
 #include <Arduino.h>
@@ -13,6 +14,7 @@
 #include <driver/gpio.h>
 #include <FirmwareVersion.h>
 #include "PodBoard.h"
+#include "PodFlight.h"
 #include "PodProbes.h"
 
 SPIClass imuSpi(FSPI), magSpi(HSPI);
@@ -61,7 +63,7 @@ void scanI2c() {
 }
 
 void printHelp() {
-  Serial.println("POD commands: s chip and power, i I2C scan, p probe every part, h this");
+  Serial.println("POD commands: s chip and power, i I2C scan, p probe every part, m attitude and field, h this");
 }
 
 void setup() {
@@ -82,6 +84,7 @@ void setup() {
   printPower();
   scanI2c();
   probeAll(imuSpi, magSpi);
+  pod::start(imuSpi, magSpi);
   printHelp();
 }
 
@@ -99,7 +102,12 @@ void loop() {
     switch (Serial.read()) {
       case 's': printChip(), printPower(); break;
       case 'i': scanI2c(); break;
-      case 'p': probeAll(imuSpi, magSpi); break;
+      case 'p':
+        xSemaphoreTake(pod::buses, portMAX_DELAY);  // The attitude stops for as long as this takes.
+        probeAll(imuSpi, magSpi);
+        xSemaphoreGive(pod::buses);
+        break;
+      case 'm': pod::printMotion(); break;
       case 'h': printHelp(); break;
       default: break;
     }

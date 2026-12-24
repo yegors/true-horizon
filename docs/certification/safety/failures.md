@@ -14,11 +14,30 @@ Every answer was read from the firmware in `firmware/panel`, `firmware/pod` and 
 
 **Could not tell** marks what the code in this repository does not answer. They are gathered [at the end](#what-could-not-be-told-from-the-code).
 
+## The pod's attitude and compass
+
+MK1-B's ICM-45686 and RM3100, the first source of attitude and heading ([Sensors](../../systems/sensors.md#the-attitudes-sources)). Tested in the simulator, whose pod runs the real pod's filter. The parts themselves have not been wired.
+
+| Failure | How it shows | Caught by | How long | The pilot sees | Test |
+| --- | --- | --- | --- | --- | --- |
+| The gyro silent, or the pod, its cell or its link lost | No attitude comes | Its age | 0.2 s | The panel's horizon, with no moment without one; **PANEL ATT** after 5 s. **POD LOST** if it is the pod | `Flights` `flt-pod-gyro`, `flt-pod-link` |
+| The gyro repeats itself | The same six figures | The pod's filter after 0.5 s; the panel after a second of the same frames | Under 1.5 s | As above | `Flights` `flt-pod-frozen`; `PodChecks` |
+| The gyro drifts | Its horizon leaves the panel's | Over 8° apart for 2 s, GPS's bank says which; or the pod's filter finds it beyond correction | Within 20 s | The bank wrong until then, then the panel's and **PANEL ATT** | `Flights` `flt-pod-drift` |
+| As above with no GPS | As above | Over 8° apart for 4 s, no referee | Within 30 s | **ATT DISAGREE**, "Pod and panel differ · fly the standby". The horizon it had stays | `Flights` `flt-att-differ` |
+| Both sources gone | No attitude | Both ages | 0.5 s | **ATTITUDE FAIL**, and the turn from GPS | `Flights` `flt-att-both` |
+| The panel's found wrong, then the pod's gone | Only a doubted source is left | The doubt is kept | At once | **ATTITUDE FAIL**: the doubted one is not drawn | `Flights` `flt-att-doubted` |
+| The magnetometer silent | No field | Its age | 0.5 s | The panel's compass, **PANEL COMPASS** after 5 s | `Flights` `flt-pod-compass` |
+| The magnetometer wrong | The heading turned | GPS's heading in a turn, borne out by the panel's compass | The next turn | A wrong heading until then; then **PANEL COMPASS** | `Flights` `flt-pod-compass-turned` |
+| The pod moved on its mount after **Set wings level** | A steady lean, the same in every attitude | The two apart, past 8° | At once if so far, else not at all | **PANEL ATT**, or nothing under 8° | None |
+| A board fitted another way round than its firmware says | A bank or pitch the wrong way | Only the bench check before it is marked as checked | | Nothing, once so marked, until the two are 8° apart | `PodChecks` (never a mirror image; not sent until marked) |
+
 ## Cabin sensors
 
 ### Attitude sensor
 
 The BNO085, read by its own task on the panel. The panel takes its raw gyro and accelerometer and works out the attitude in its own filter. [What the instruments read](../../systems/sensors.md#what-the-instruments-read)
+
+**This table is for a pod with no gyro (MK1), where it is the only source.** With an MK1-B it is the backup: each failure here leaves the pod's horizon as it was and is marked **NO ATT BACKUP** (`Flights` `flt-backup-silent`, `flt-backup-frozen`, `flt-backup-zero`, `flt-backup-axis`, `flt-backup-drift`). [The attitude's sources](../../systems/sensors.md#the-attitudes-sources)
 
 | Failure | How it shows | Caught by | How long | The pilot sees | Test |
 | --- | --- | --- | --- | --- | --- |
